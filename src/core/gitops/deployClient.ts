@@ -6,6 +6,8 @@ import { asArray, asRecord, extractJsonPayload, readString } from "../parsers/js
 export interface DeployClientSession {
   /** The bot user that Qlik Cloud creates at the client's first sign-in. */
   userId: string;
+  /** The name that license assignments use for the bot user. */
+  subject: string;
   canOpenApp(appId: string): Promise<boolean>;
 }
 
@@ -51,12 +53,14 @@ export function deployClientSignIn(fetcher: typeof fetch = fetch): SignInDeployC
 
     const headers = { Authorization: `Bearer ${token}`, Accept: "application/json" };
     const me = await request("/api/v1/users/me", { headers });
-    const userId = readString(await readRecord(me), ["id"]);
+    const user = await readRecord(me);
+    const userId = readString(user, ["id"]);
     if (!me.ok || !userId) {
       throw signInError(await describe(me));
     }
     return {
       userId,
+      subject: readString(user, ["subject"]) ?? `qlikbot\\${clientId}`,
       canOpenApp: async (appId) =>
         (await request(`/api/v1/apps/${encodeURIComponent(appId)}`, { headers })).ok,
     };

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deployClientSignIn } from "../src/core/gitops/deployClient";
+import { findLicenseProblem } from "../src/core/gitops/deployLicense";
 import { NotTenantAdminError, planDeploySetup, runDeploySetup } from "../src/core/gitops/deploySetup";
 import { GitHubAccessError, parseGitHubRemote, type GitHubCli } from "../src/core/gitops/github";
 import { GITHUB_DEPLOY_WORKFLOW_PATH } from "../src/core/gitops/workflow";
@@ -40,6 +41,7 @@ interface Tenant {
   clients: unknown[];
   assignments: unknown[];
   fail?: Record<string, string>;
+  licenses: { assigned?: unknown[]; used?: number; overage?: number; automatic?: boolean };
 }
 
 function tenantCli(tenant: Partial<Tenant> = {}): FakeCli {
@@ -60,6 +62,12 @@ function tenantCli(tenant: Partial<Tenant> = {}): FakeCli {
     }
     if (command.startsWith("oauth-client client-secret create")) {
       return answer({ clientId: "client-1", clientSecret: SECRET, hint: "new" });
+    }
+    const { assigned = [], used = 6, overage = 0, automatic = true } = tenant.licenses ?? {};
+    if (command.startsWith("license assignment")) return answer(assigned);
+    if (command.startsWith("license settings")) return answer({ autoAssignProfessional: automatic });
+    if (command.startsWith("license overview")) {
+      return answer({ allotments: [{ name: "professional", units: 7, unitsUsed: used, overage }] });
     }
     if (command.startsWith("space assignment ls")) return answer(tenant.assignments ?? []);
     if (command.startsWith("space ls")) {
@@ -104,7 +112,7 @@ function fakeGitHub(existing: string[] = [], failOn?: string): FakeGitHub {
   return { gh, calls, saved };
 }
 
-const signIn = async () => ({ userId: "bot-1", canOpenApp: async () => true });
+const signIn = async () => ({ userId: "bot-1", subject: "qlikbot\\client-1", canOpenApp: async () => true });
 const sleep = async () => undefined;
 
 async function addApps(...apps: Array<Partial<DownloadedApp>>): Promise<void> {
@@ -268,7 +276,7 @@ describe("running the GitHub setup", () => {
     await addApps({});
     const cli = tenantCli({ fail: { "space assignment create": "403 Forbidden" } });
     const { gh, saved } = fakeGitHub();
-    const closed = async () => ({ userId: "bot-1", canOpenApp: async () => false });
+    const closed = async () => ({ userId: "bot-1", subject: "qlikbot\\client-1", canOpenApp: async () => false });
     const plan = await planDeploySetup(cli, root, gh);
     const { problems } = await runDeploySetup(cli, plan, { gh, signIn: closed, sleep });
     expect(problems[0]).toContain("to the space Sales dev with Can edit");
@@ -285,6 +293,53 @@ describe("running the GitHub setup", () => {
   });
 });
 
+describe("the license of the deploy user", () => {
+  const check = (licenses: Tenant["licenses"], fail?: Tenant["fail"]) => {
+    const cli = tenantCli({ licenses, fail });
+    return findLicenseProblem(cli, "qlikbot\\client-1", CLIENT).then((problem) => {
+      // Assigning a license is for a person.
+      expect(cli.invocations().every((call) => /^license (assignment ls|settings ls|overview) /.test(call))).toBe(true);
+      return problem;
+    });
+  };
+  const own = (type: string, excess = false) => [
+    { subject: "someone\\else", type: "professional", excess: false },
+    { subject: "qlikbot\\client-1", type, excess },
+  ];
+
+  it("accepts a license, or one that Qlik Cloud can assign automatically", async () => {
+    expect(await check({ assigned: own("professional"), used: 7 })).toBeUndefined();
+    expect(await check({ used: 6 })).toBeUndefined();
+    expect(await check({ used: 9, overage: -1 })).toBeUndefined();
+  });
+
+  it("says what to do when no license is free", async () => {
+    const problem = await check({ used: 7 });
+    expect(problem).toContain(`"${CLIENT}" has no Qlik license`);
+    expect(problem).toContain("All 7 Professional licenses are in use. Free one or add more");
+    expect(await check({ assigned: own("professional", true), used: 8 })).toContain("are in use");
+  });
+
+  it("asks for an assignment when it is not automatic", async () => {
+    const problem = await check({ used: 6, automatic: false });
+    expect(problem).toContain("Give it Professional in Qlik Cloud under Administration");
+    expect(problem).not.toContain("are in use");
+    expect(await check({ assigned: own("analyzer") })).toContain("only an Analyzer license");
+  });
+
+  it("lets the setup finish when the check cannot run", async () => {
+    expect(await check({}, { "license overview": "403 Forbidden" })).toMatch(
+      /^Could not check whether .* has a Qlik license: 403 Forbidden\./,
+    );
+    const cli = tenantCli({ fail: { "license assignment": "500 Server Error" } });
+    const { gh, saved } = fakeGitHub();
+    const plan = await planDeploySetup(cli, root, gh);
+    const { problems } = await runDeploySetup(cli, plan, { gh, signIn, sleep });
+    expect(problems).toEqual([expect.stringContaining("Could not check")]);
+    expect(Object.keys(saved)).toHaveLength(3);
+  });
+});
+
 describe("signing in as the client", () => {
   const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 
@@ -292,11 +347,11 @@ describe("signing in as the client", () => {
     const fetcher = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
       if (String(url).endsWith("/oauth/token")) return json(200, { access_token: "token" });
       expect(init?.headers).toMatchObject({ Authorization: "Bearer token" });
-      if (String(url).endsWith("/users/me")) return json(200, { id: "bot-1" });
+      if (String(url).endsWith("/users/me")) return json(200, { id: "bot-1", subject: "qlikbot\\id" });
       return json(String(url).endsWith("/open") ? 200 : 404, {});
     });
     const session = await deployClientSignIn(fetcher)("https://tenant.example", "id", SECRET);
-    expect(session.userId).toBe("bot-1");
+    expect(session).toMatchObject({ userId: "bot-1", subject: "qlikbot\\id" });
     expect(await session.canOpenApp("open")).toBe(true);
     expect(await session.canOpenApp("closed")).toBe(false);
     expect(fetcher.mock.calls.map(([url]) => String(url)).join()).not.toContain(SECRET);

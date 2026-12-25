@@ -3,6 +3,8 @@
 ## Unreleased
 
 - **Generate GitHub Deploy Workflow** adds the workflow to the repository in a pull request that contains only that file. Before, you had to commit and push it yourself. Your branch and your other changes stay as they are. If GitHub refuses the pull request, the file is written to the open folder as before.
+- The GitHub setup checks whether the deploy user has, or can automatically get, a Professional license, and says what to do if not. It does not assign or remove licenses.
+- When Qlik Cloud refuses an app with `403 Forbidden`, the deploy workflow names the two likely causes: the space role and a missing license. Choose **Update Workflow Only** to add this to an existing repository.
 
 ## 0.13.1
 
