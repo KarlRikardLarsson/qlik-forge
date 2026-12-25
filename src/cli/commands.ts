@@ -11,7 +11,7 @@ import { getDataProduct } from "../core/dataProducts/catalog";
 import { downloadAllDataProducts, downloadDataProduct } from "../core/dataProducts/download";
 import { DataProductsUnlicensedError } from "../core/errors";
 import { inspectUnbuiltApp } from "../core/inspect/reader";
-import { appSrcPath, appScriptPath } from "../core/layout/paths";
+import { resolveDownloadPaths } from "../core/layout/manifest";
 import {
   listDownloadedDataProducts,
   readDataProductFile,
@@ -118,6 +118,7 @@ async function runUnbuild(
     throw new UsageError("unbuild requires an app id");
   }
   const app = await resolveAppForUnbuild(runtime.cli, appId);
+  const paths = await resolveDownloadPaths(workspaceRoot, { appId: app.id, appName: app.name });
   const result = await cleanUnbuild(
     runtime.cli,
     {
@@ -125,8 +126,8 @@ async function runUnbuild(
       appName: app.name,
       spaceId: app.spaceId,
       workspaceRoot,
-      directory: appSrcPath(workspaceRoot, app.name),
-      scriptPath: appScriptPath(workspaceRoot, app.name),
+      directory: paths.srcDir,
+      scriptPath: paths.scriptPath,
       requireCleanGit: parsed.requireCleanGit,
     },
     runtime.git,

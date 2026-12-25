@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanupUnbuiltApp, DEFAULT_CLEANUP_OPTIONS } from "../src/core/unbuild/cleanup";
 import { cleanUnbuild } from "../src/core/unbuild/pipeline";
-import { DirtyGitError } from "../src/core/errors";
+import { GitCheckError, DirtyGitError } from "../src/core/errors";
 import { FakeCli } from "./helpers/fakeCli";
 
 const fixtureDir = join(__dirname, "fixtures", "sample-unbuild");
@@ -157,5 +157,29 @@ describe("clean unbuild pipeline", () => {
       srcPath: "apps/Sales Overview/src",
       scriptPath: "qlik cloud/Sales Overview.app.qvs",
     });
+  });
+
+  it.each([
+    ["status", "true\n", 0],
+    ["rev-parse", "", 128],
+  ])("aborts when git %s itself fails", async (_name, stdout, exitCode) => {
+    const dir = await copyFixture();
+    const cli = new FakeCli(() => ({ stdout: "ok" }));
+    const request = { appId: "app-1", directory: dir, requireCleanGit: true };
+    await expect(
+      cleanUnbuild(cli, request, async (args) =>
+        args[0] === "rev-parse"
+          ? { stdout, stderr: "fatal: detected dubious ownership", exitCode }
+          : { stdout: "", stderr: "fatal: index file corrupt", exitCode: 128 },
+      ),
+    ).rejects.toBeInstanceOf(GitCheckError);
+    expect(cli.calls).toHaveLength(0);
+  });
+
+  it("allows a folder that is not a git repository", async () => {
+    const dir = await copyFixture();
+    const cli = new FakeCli(() => ({ stdout: "ok" }));
+    await cleanUnbuild(cli, { appId: "app-1", directory: dir, requireCleanGit: true });
+    expect(cli.calls[0]?.args).toContain("unbuild");
   });
 });

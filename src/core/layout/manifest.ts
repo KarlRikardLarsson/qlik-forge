@@ -9,6 +9,7 @@ import {
   appScriptPath,
   appSrcPath,
   relativeWorkspacePath,
+  sanitizeAppFolderName,
 } from "./paths";
 import { downloadedAppsFromResourceMap, readResourceMap } from "./resourceMap";
 
@@ -58,12 +59,8 @@ export async function upsertDownloadedApp(
   app: DownloadedApp,
 ): Promise<ForgeManifest> {
   const manifest = await readForgeManifest(workspaceRoot);
-  const existing = manifest.apps.find(
-    (entry) => entry.appId === app.appId || entry.appName === app.appName,
-  );
-  const nextApps = manifest.apps.filter(
-    (entry) => entry.appId !== app.appId && entry.appName !== app.appName,
-  );
+  const existing = manifest.apps.find((entry) => entry.appId === app.appId);
+  const nextApps = manifest.apps.filter((entry) => entry.appId !== app.appId);
   nextApps.push(preservePublishSettings(existing, app));
   nextApps.sort((left, right) => left.appName.localeCompare(right.appName));
   const next: ForgeManifest = {
@@ -95,8 +92,14 @@ export async function discoverDownloadedApps(workspaceRoot: string): Promise<Dow
   const resourceMap = await readResourceMap(workspaceRoot);
   if (resourceMap) {
     for (const app of downloadedAppsFromResourceMap(workspaceRoot, resourceMap)) {
-      const existing = byKey.get(app.appId) ?? [...byKey.values()].find((item) => item.appName === app.appName);
-      byKey.set(app.appId, mergeDownloadedApp(existing, app));
+      const paths = resolveAppPaths(workspaceRoot, app, [...byKey.values()]);
+      byKey.set(
+        app.appId,
+        mergeDownloadedApp(byKey.get(app.appId), {
+          ...app,
+          srcPath: relativeWorkspacePath(workspaceRoot, paths.srcDir),
+        }),
+      );
     }
   }
 
@@ -105,19 +108,80 @@ export async function discoverDownloadedApps(workspaceRoot: string): Promise<Dow
     if (!(await isDirectory(srcPath))) {
       continue;
     }
-    const existing = [...byKey.values()].find((item) => item.appName === folderName);
-    if (existing) {
+    const relativeSrc = relativeWorkspacePath(workspaceRoot, srcPath);
+    if ([...byKey.values()].some((item) => samePath(item.srcPath, relativeSrc))) {
       continue;
     }
     byKey.set(`folder:${folderName}`, {
       appId: "",
       appName: folderName,
-      srcPath: relativeWorkspacePath(workspaceRoot, appSrcPath(workspaceRoot, folderName)),
+      srcPath: relativeSrc,
       scriptPath: relativeWorkspacePath(workspaceRoot, appScriptPath(workspaceRoot, folderName)),
     });
   }
 
   return [...byKey.values()].sort((left, right) => left.appName.localeCompare(right.appName));
+}
+
+export interface AppPaths {
+  srcDir: string;
+  scriptPath: string;
+}
+
+/**
+ * Local paths for an app. A downloaded app keeps its recorded paths. A new app
+ * whose folder already belongs to another app id gets the id in its folder name.
+ */
+export function resolveAppPaths(
+  workspaceRoot: string,
+  app: { appId: string; appName: string },
+  known: DownloadedApp[],
+): AppPaths {
+  const recorded = known.find((entry) => entry.appId === app.appId);
+  if (recorded) {
+    return {
+      srcDir: join(workspaceRoot, recorded.srcPath),
+      scriptPath: join(workspaceRoot, recorded.scriptPath),
+    };
+  }
+  const candidates = [app.appName, appNameWithId(app.appName, app.appId.slice(0, 8))];
+  for (const name of candidates) {
+    const paths = {
+      srcDir: appSrcPath(workspaceRoot, name),
+      scriptPath: appScriptPath(workspaceRoot, name),
+    };
+    const srcPath = relativeWorkspacePath(workspaceRoot, paths.srcDir);
+    const scriptPath = relativeWorkspacePath(workspaceRoot, paths.scriptPath);
+    const taken = known.some(
+      (entry) =>
+        entry.appId &&
+        (samePath(entry.srcPath, srcPath) || samePath(entry.scriptPath, scriptPath)),
+    );
+    if (!taken) {
+      return paths;
+    }
+  }
+  const fullName = appNameWithId(app.appName, app.appId);
+  return {
+    srcDir: appSrcPath(workspaceRoot, fullName),
+    scriptPath: appScriptPath(workspaceRoot, fullName),
+  };
+}
+
+export async function resolveDownloadPaths(
+  workspaceRoot: string,
+  app: { appId: string; appName: string },
+): Promise<AppPaths> {
+  return resolveAppPaths(workspaceRoot, app, (await readForgeManifest(workspaceRoot)).apps);
+}
+
+function appNameWithId(appName: string, id: string): string {
+  return `${sanitizeAppFolderName(appName).slice(0, 80)} (${id})`;
+}
+
+/** Windows and macOS folders ignore case and Unicode form, so compare the same way. */
+function samePath(left: string, right: string): boolean {
+  return left.normalize("NFC").toLowerCase() === right.normalize("NFC").toLowerCase();
 }
 
 function preservePublishSettings(
@@ -241,9 +305,7 @@ export async function updateSandboxApp(
   sandbox: { sandboxAppId: string; sandboxAppName: string },
 ): Promise<DownloadedApp> {
   const manifest = await readForgeManifest(workspaceRoot);
-  const existing = manifest.apps.find(
-    (entry) => entry.appId === app.appId || entry.appName === app.appName,
-  );
+  const existing = manifest.apps.find((entry) => entry.appId === app.appId);
   const next: DownloadedApp = {
     ...(existing ?? {
       appId: app.appId,

@@ -111,7 +111,7 @@ ${envBlock}
           if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
             BEFORE="$(git rev-list --max-parents=0 HEAD)"
           fi
-          git diff --name-only "$BEFORE" "$AFTER" -- \\
+          git diff -z --name-only --diff-filter=d "$BEFORE" "$AFTER" -- \\
             'apps/*/src/measures.json' \\
             'apps/*/src/dimensions.json' \\
             'apps/*/src/objects/*.json' > /tmp/qlik-changed-files.txt
@@ -126,20 +126,20 @@ ${envBlock}
               re.compile(r"^apps/([^/]+)/src/objects/[^/]+\\.json$"),
           ]
           apps = {}
-          for raw in pathlib.Path("/tmp/qlik-changed-files.txt").read_text(encoding="utf-8").splitlines():
-              path = raw.strip().replace("\\\\", "/")
+          for raw in pathlib.Path("/tmp/qlik-changed-files.txt").read_text(encoding="utf-8").split("\\0"):
+              path = raw
               for pattern in patterns:
                   match = pattern.match(path)
                   if not match:
                       continue
                   name = match.group(1)
-                  current = apps.setdefault(name, {"appName": name, "measures": False, "dimensions": False, "objects": False})
+                  current = apps.setdefault(name, {"appName": name, "measures": False, "dimensions": False, "objects": []})
                   if path.endswith("/measures.json"):
                       current["measures"] = True
                   elif path.endswith("/dimensions.json"):
                       current["dimensions"] = True
                   else:
-                      current["objects"] = True
+                      current["objects"].append(path)
           pathlib.Path("/tmp/qlik-changed-apps.json").write_text(json.dumps(list(apps.values())), encoding="utf-8")
           print(f"Changed apps: {len(apps)}")
           PY
@@ -152,6 +152,10 @@ ${envBlock}
           import json
           import pathlib
           import sys
+          import unicodedata
+
+          def same(left, right):
+              return unicodedata.normalize("NFC", left or "") == unicodedata.normalize("NFC", right or "")
 
           changed = json.loads(pathlib.Path("/tmp/qlik-changed-apps.json").read_text(encoding="utf-8"))
           manifest_apps = []
@@ -174,7 +178,14 @@ ${envBlock}
           missing = []
           for app in changed:
               name = app["appName"]
-              manifest_entry = next((entry for entry in manifest_apps if entry.get("appName") == name), None)
+              manifest_entry = next(
+                  (
+                      entry
+                      for entry in manifest_apps
+                      if same(entry.get("srcPath") or f"apps/{entry.get('appName')}/src", f"apps/{name}/src")
+                  ),
+                  None,
+              )
               app_id = manifest_entry.get("appId") if manifest_entry else None
               if not app_id:
                   app_id = next(
@@ -182,7 +193,7 @@ ${envBlock}
                           entry.get("appId") or entry.get("id")
                           for entry in bindings
                           if (entry.get("resourceType") or "app") == "app"
-                          and entry.get("appName") == name
+                          and same(entry.get("appName"), name)
                           and (entry.get("appId") or entry.get("id"))
                       ),
                       None,
@@ -235,9 +246,14 @@ ${authStep}
           python3 - <<'PY' > /tmp/qlik-deploy-plan.txt
           import json
           import pathlib
+          import shutil
+          import tempfile
 
+          # Fields are joined with the unit separator because bash read merges
+          # neighbouring tabs, which would shift values past an empty field.
           apps = json.loads(pathlib.Path("/tmp/qlik-deploy-apps.json").read_text(encoding="utf-8"))
           for app in apps:
+              objects_dir = ""
               flags = []
               if app.get("measures"):
                   flags.append("measures")
@@ -245,10 +261,13 @@ ${authStep}
                   flags.append("dimensions")
               if app.get("objects"):
                   flags.append("objects")
+                  objects_dir = tempfile.mkdtemp(prefix="qlik-objects-")
+                  for index, path in enumerate(app["objects"]):
+                      shutil.copyfile(path, f"{objects_dir}/{index}.json")
               auto_publish = "1" if app.get("autoPublish") else "0"
               published_app_id = app.get("publishedAppId") or ""
               target_space_id = app.get("targetSpaceId") or ""
-              print(f"{app['appId']}\\t{app['appName']}\\t{','.join(flags)}\\t{auto_publish}\\t{published_app_id}\\t{target_space_id}")
+              print("\\x1f".join([app["appId"], app["appName"], ",".join(flags), objects_dir, auto_publish, published_app_id, target_space_id]))
           PY
 
           if [ ! -s /tmp/qlik-deploy-plan.txt ]; then
@@ -260,7 +279,7 @@ ${authStep}
             grep -qiE 'access[[:space:]_-]*denied|access[[:space:]_-]*forbidden|permission[[:space:]_-]*denied|not authorized|unauthorized|you do not have access|insufficient privileges|\\b403\\b'
           }
 
-          while IFS=$'\\t' read -r APP_ID APP_NAME FLAGS AUTO_PUBLISH PUBLISHED_APP_ID TARGET_SPACE_ID; do
+          while IFS=$'\\x1f' read -r -u 3 APP_ID APP_NAME FLAGS OBJECTS_DIR AUTO_PUBLISH PUBLISHED_APP_ID TARGET_SPACE_ID; do
             SRC="apps/\${APP_NAME}/src"
             echo "Safe Build \${APP_NAME} (\${APP_ID})"
 
@@ -314,7 +333,7 @@ ${authStep}
 
             BUILD_ARGS=(app build --app "$APP_ID" --no-reload)
             case ",$FLAGS," in
-              *,objects,*) BUILD_ARGS+=(--objects "objects/*.json") ;;
+              *,objects,*) BUILD_ARGS+=(--objects "$OBJECTS_DIR/*.json") ;;
             esac
             case ",$FLAGS," in
               *,dimensions,*)
@@ -395,7 +414,7 @@ ${authStep}
               echo "Set publishedAppId to republish an existing managed-space app, or targetSpaceId to publish for the first time."
               exit 1
             fi
-          done < /tmp/qlik-deploy-plan.txt
+          done 3< /tmp/qlik-deploy-plan.txt
 `;
 }
 
