@@ -124,6 +124,29 @@ export async function setGitHubSecret(
   }
 }
 
+/** Undefined when the repository does not have the variable. */
+export async function readGitHubVariable(
+  gh: GitHubCli,
+  repository: string,
+  name: string,
+): Promise<string | undefined> {
+  const result = await gh(["api", `repos/${repository}/actions/variables/${name}`]);
+  return result.exitCode === 0
+    ? readString(asRecord(extractJsonPayload(result.stdout)), ["value"])
+    : undefined;
+}
+
+/** Whether GitHub saved it. Variables are readable, so never pass a secret. */
+export async function setGitHubVariable(
+  gh: GitHubCli,
+  repository: string,
+  name: string,
+  value: string,
+): Promise<boolean> {
+  const result = await gh(["variable", "set", name, "--repo", repository, "--body", value]).catch(() => undefined);
+  return result?.exitCode === 0;
+}
+
 async function ghOutput(gh: GitHubCli, args: string[], repository: string): Promise<string> {
   const result = await gh(args);
   if (result.exitCode === 0) {

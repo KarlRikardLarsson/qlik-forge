@@ -21,6 +21,8 @@ export interface ConnectTenantRequest {
   apiKey?: string;
   clientId?: string;
   clientSecret?: string;
+  /** Replaces the context that already has this name. */
+  replace?: boolean;
 }
 
 export interface ConnectTenantResult {
@@ -38,6 +40,9 @@ export async function connectTenant(
   const createArgs = buildCreateArgs(name, tenantUrl, request);
   const secrets = secretValuesFromArgs(createArgs);
 
+  if (request.replace) {
+    await removeContext(cli, name);
+  }
   const created = await cli.run(createArgs, { timeoutMs: 30_000 });
   if (created.exitCode !== 0) {
     throw new CliCommandError(

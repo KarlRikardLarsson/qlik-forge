@@ -1,47 +1,38 @@
-import {
-  oauthClientCreateArgs,
-  oauthClientListArgs,
-  oauthClientSecretCreateArgs,
-  oauthClientSecretRemoveArgs,
-  spaceAssignmentCreateArgs,
-  spaceAssignmentListArgs,
-  spaceAssignmentUpdateArgs,
-} from "../cli/commands";
 import { redactSecretsInText } from "../cli/redact";
-import { combinedOutput } from "../cli/runner";
+import {
+  defaultSleep,
+  grantAccess,
+  issueSecret,
+  listClients,
+  pinContext,
+  removeSecret,
+  retry,
+  RETRIES,
+  RETRY_DELAY_MS,
+  roleLabels,
+  SHARED_CLIENT_NAME,
+  type ClientSpace,
+  type OauthClient,
+  type Sleep,
+} from "../cloud/oauthClient";
 import { listApps, listContexts, listSpaces } from "../catalog";
 import { tenantHost } from "../context/mismatch";
 import { normalizeTenantUrl } from "../context/tenant";
-import { CliCommandError, QlikForgeError } from "../errors";
+import { QlikForgeError } from "../errors";
 import { discoverDownloadedApps, readForgeManifest } from "../layout/manifest";
-import { isAccessDeniedText } from "../parsers/access";
-import { asArray, asRecord, extractJsonPayload, readString } from "../parsers/json";
-import type { CliExecutor, CliResult } from "../types";
+import type { CliExecutor } from "../types";
 import { deployClientSignIn, type DeployClientSession, type SignInDeployClient } from "./deployClient";
 import { findLicenseProblem } from "./deployLicense";
 import {
   defaultGitHubCli,
   readGitHubRepository,
+  readGitHubVariable,
   setGitHubSecret,
+  setGitHubVariable,
   type GitHubCli,
   type GitHubRepository,
 } from "./github";
 import { requiredGitHubSecrets } from "./workflow";
-
-const RETRIES = 5;
-const RETRY_DELAY_MS = 2_000;
-
-const SPACE_ROLE_LABELS: Record<string, string> = {
-  producer: "Can edit",
-  codeveloper: "Can edit data in applications",
-  publisher: "Can publish",
-};
-
-export interface DeploySpace {
-  id: string;
-  name: string;
-  roles: string[];
-}
 
 /** What the setup will do. Making a plan changes nothing. */
 export interface DeploySetupPlan {
@@ -50,9 +41,13 @@ export interface DeploySetupPlan {
   tenantHost: string;
   repository: GitHubRepository;
   clientName: string;
-  /** Set when an earlier run created the client. */
-  existingClient?: { id: string; secretHints: string[] };
-  spaces: DeploySpace[];
+  /** Set when an earlier run, or Create Team Login, created the client. */
+  existingClient?: OauthClient;
+  /** The secrets that only this repository uses. They are deleted once GitHub has a new one. */
+  replacedSecrets: string[];
+  /** The client that this repository had before it moved to the shared one. */
+  previousClient?: string;
+  spaces: ClientSpace[];
   /** Apps the client must be able to open. */
   apps: Array<{ id: string; name: string }>;
   warnings: string[];
@@ -67,18 +62,8 @@ export interface DeploySetupResult {
 export interface DeploySetupDeps {
   gh?: GitHubCli;
   signIn?: SignInDeployClient;
-  sleep?: (ms: number) => Promise<void>;
+  sleep?: Sleep;
   onProgress?: (message: string) => void;
-}
-
-export class NotTenantAdminError extends QlikForgeError {
-  constructor(host: string) {
-    super(
-      "NOT_TENANT_ADMIN",
-      `Only a tenant admin can create OAuth clients in ${host}. Nothing was created.`,
-    );
-    this.name = "NotTenantAdminError";
-  }
 }
 
 /** The setup stopped after it had changed something. */
@@ -102,12 +87,11 @@ class DeploySetupError extends QlikForgeError {
   }
 }
 
-/** The active context can change in a terminal at any time, so every command names its context. */
-function pinContext(cli: CliExecutor, contextName: string): CliExecutor {
-  return { run: (args, options) => cli.run([...args, "--context", contextName], options) };
-}
+/** The Actions variable that says which of the shared client's secrets belongs to the repository. */
+const SECRET_HINT_VARIABLE = "QLIK_OAUTH_SECRET_HINT";
 
-function deployClientName(repository: string): string {
+/** Earlier versions gave every repository a client of its own. */
+function repositoryClientName(repository: string): string {
   return `Qlik Forge deploy: ${repository}`;
 }
 
@@ -123,17 +107,29 @@ export async function planDeploySetup(
   }
   const repository = await readGitHubRepository(root, gh);
   const pinned = pinContext(cli, context.name);
-  const clientName = deployClientName(repository.name);
+  const clients = await listClients(pinned, host);
+  const shared = clients.find(({ name }) => name === SHARED_CLIENT_NAME);
+  const own = clients.find(({ name }) => name === repositoryClientName(repository.name));
+  const existingClient = shared ?? own;
 
   return {
     contextName: context.name,
     tenantUrl: normalizeTenantUrl(context.server),
     tenantHost: host,
     repository,
-    clientName,
-    existingClient: await findClient(pinned, clientName, host),
+    clientName: existingClient?.name ?? SHARED_CLIENT_NAME,
+    existingClient,
+    replacedSecrets: shared
+      ? await secretsOfRepository(gh, repository.name, shared)
+      : (own?.secretHints ?? []),
+    previousClient: shared && own?.name,
     ...(await planAccess(pinned, root)),
   };
+}
+
+async function secretsOfRepository(gh: GitHubCli, repository: string, client: OauthClient): Promise<string[]> {
+  const [clientId, hint] = (await readGitHubVariable(gh, repository, SECRET_HINT_VARIABLE))?.split(" ") ?? [];
+  return clientId === client.id && hint && client.secretHints.includes(hint) ? [hint] : [];
 }
 
 export async function runDeploySetup(
@@ -144,17 +140,17 @@ export async function runDeploySetup(
   const pinned = pinContext(cli, plan.contextName);
   const gh = deps.gh ?? defaultGitHubCli;
   const signIn = deps.signIn ?? deployClientSignIn();
-  const sleep = deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+  const sleep = deps.sleep ?? defaultSleep;
   const progress = deps.onProgress ?? (() => undefined);
 
   progress(plan.existingClient ? "Creating a new secret for the OAuth client" : "Creating the OAuth client");
-  const client = await issueSecret(pinned, plan);
+  const client = await issueSecret(pinned, plan.tenantHost, plan.clientName, plan.existingClient);
   const done = plan.existingClient ? [] : [`created the OAuth client "${plan.clientName}"`];
 
   try {
     progress("Checking that the client can sign in");
     // A new client can take a few seconds to work.
-    const session = await retry(sleep, () => signIn(plan.tenantUrl, client.id, client.secret));
+    const session = await retry(sleep, () => signIn(plan.tenantUrl, client.clientId, client.secret));
 
     progress("Giving the client access to spaces");
     const problems: string[] = [];
@@ -177,61 +173,52 @@ export async function runDeploySetup(
     }
 
     progress(`Saving secrets in ${plan.repository.name}`);
-    const values = [plan.tenantUrl, client.id, client.secret];
+    const values = [plan.tenantUrl, client.clientId, client.secret];
     for (const [index, name] of requiredGitHubSecrets("oauth").entries()) {
       await setGitHubSecret(gh, plan.repository.name, name, values[index]!);
       done.push(`saved ${name}`);
     }
 
-    // GitHub now has the new secret, so nothing uses the earlier ones.
-    for (const hint of plan.existingClient?.secretHints ?? []) {
-      const removed = await pinned
-        .run(oauthClientSecretRemoveArgs(client.id, hint))
-        .catch(() => undefined);
-      if (removed?.exitCode !== 0) {
+    if (client.hint) {
+      const saved = await setGitHubVariable(
+        gh,
+        plan.repository.name,
+        SECRET_HINT_VARIABLE,
+        `${client.clientId} ${client.hint}`,
+      );
+      if (!saved) {
+        problems.push(
+          `GitHub did not save ${SECRET_HINT_VARIABLE}, so the next setup cannot tell which secret of "${plan.clientName}" to delete. The one it uses now is ${client.hint}.`,
+        );
+      }
+    }
+
+    // GitHub now has the new secret, so nothing uses its earlier one.
+    for (const hint of plan.replacedSecrets) {
+      if (!(await removeSecret(pinned, client.clientId, hint))) {
         problems.push(
           `Delete the old secret (${hint}) of "${plan.clientName}" in Qlik Cloud under Administration > OAuth.`,
         );
       }
     }
-    return { clientId: client.id, problems };
+    if (plan.previousClient) {
+      problems.push(
+        `GitHub no longer uses "${plan.previousClient}". Delete it in Qlik Cloud under Administration > OAuth, and its user under Users, to free its license.`,
+      );
+    }
+    return { clientId: client.clientId, problems };
   } catch (error) {
     // Without this, repeated attempts would reach the limit of five secrets for each client.
     if (client.hint) {
-      await pinned.run(oauthClientSecretRemoveArgs(client.id, client.hint)).catch(() => undefined);
+      await removeSecret(pinned, client.clientId, client.hint);
     }
     throw new DeploySetupError(
       redactSecretsInText(errorText(error), [client.secret]),
       plan,
-      client.id,
+      client.clientId,
       done,
     );
   }
-}
-
-export function roleLabels(space: DeploySpace): string {
-  return space.roles.map((role) => SPACE_ROLE_LABELS[role] ?? role).join(" and ");
-}
-
-async function findClient(
-  cli: CliExecutor,
-  clientName: string,
-  host: string,
-): Promise<DeploySetupPlan["existingClient"]> {
-  const result = await cli.run(oauthClientListArgs());
-  assertAdminResult("qlik oauth-client ls", result, host);
-  const client = asArray(extractJsonPayload(result.stdout))
-    .map(asRecord)
-    .find((entry) => readString(entry, ["clientName"]) === clientName);
-  const id = readString(client, ["clientId"]);
-  return id
-    ? {
-        id,
-        secretHints: asArray(client?.clientSecrets).flatMap(
-          (secret) => readString(asRecord(secret), ["hint"]) ?? [],
-        ),
-      }
-    : undefined;
 }
 
 /** The spaces the workflow writes to, and the roles it needs there. */
@@ -253,7 +240,7 @@ async function planAccess(
 
   const spaces = new Map((await listSpaces(cli)).map((space) => [space.id, space]));
   const cloudApps = new Map((await listApps(cli)).map((app) => [app.id, app]));
-  const granted = new Map<string, DeploySpace>();
+  const granted = new Map<string, ClientSpace>();
   const grant = (spaceId: string, role: string): void => {
     const space = granted.get(spaceId) ?? {
       id: spaceId,
@@ -305,65 +292,10 @@ async function planAccess(
   return { spaces: [...granted.values()], apps, warnings };
 }
 
-async function issueSecret(
-  cli: CliExecutor,
-  plan: DeploySetupPlan,
-): Promise<{ id: string; secret: string; hint?: string }> {
-  const { existingClient } = plan;
-  const command = existingClient ? "qlik oauth-client client-secret create" : "qlik oauth-client create";
-  const result = await cli.run(
-    existingClient
-      ? oauthClientSecretCreateArgs(existingClient.id)
-      : oauthClientCreateArgs(
-          plan.clientName,
-          `Created by Qlik Forge. GitHub Actions in ${plan.repository.name} uses it to deploy apps.`,
-        ),
-  );
-  assertAdminResult(command, result, plan.tenantHost);
-
-  const record = asRecord(extractJsonPayload(result.stdout));
-  const id = existingClient?.id ?? readString(record, ["clientId"]);
-  const secret = readString(record, ["clientSecret"]);
-  if (!id || !secret) {
-    // The output can hold the secret, so it must not be part of the message.
-    throw new CliCommandError(
-      command,
-      `Qlik Cloud did not return a client ID and secret. Look for "${plan.clientName}" under Administration > OAuth, and run the command again.`,
-    );
-  }
-  return { id, secret, hint: readString(record, ["hint"]) };
-}
-
-async function grantAccess(cli: CliExecutor, space: DeploySpace, userId: string): Promise<void> {
-  const listed = await cli.run(spaceAssignmentListArgs(space.id));
-  assertResult("qlik space assignment ls", listed);
-  const existing = asArray(extractJsonPayload(listed.stdout))
-    .map(asRecord)
-    .find((entry) => readString(entry, ["assigneeId"]) === userId);
-  const id = readString(existing, ["id"]);
-  if (!id) {
-    assertResult(
-      "qlik space assignment create",
-      await cli.run(spaceAssignmentCreateArgs(space.id, userId, space.roles)),
-    );
-    return;
-  }
-  const current = asArray(existing?.roles).filter(
-    (role): role is string => typeof role === "string",
-  );
-  const roles = [...new Set([...current, ...space.roles])];
-  if (roles.length > current.length) {
-    assertResult(
-      "qlik space assignment update",
-      await cli.run(spaceAssignmentUpdateArgs(space.id, id, roles)),
-    );
-  }
-}
-
 async function findClosedApps(
   session: DeployClientSession,
   plan: DeploySetupPlan,
-  sleep: (ms: number) => Promise<void>,
+  sleep: Sleep,
 ): Promise<string[]> {
   let closed = plan.apps;
   for (let attempt = 0; closed.length > 0 && attempt < RETRIES; attempt += 1) {
@@ -381,36 +313,6 @@ async function findClosedApps(
   return closed.map(
     (app) => `"${plan.clientName}" cannot open ${app.name}. Check its role in the space of that app.`,
   );
-}
-
-async function retry<T>(
-  sleep: (ms: number) => Promise<void>,
-  task: () => Promise<T>,
-): Promise<T> {
-  for (let attempt = 1; ; attempt += 1) {
-    try {
-      return await task();
-    } catch (error) {
-      if (attempt >= RETRIES) {
-        throw error;
-      }
-      await sleep(RETRY_DELAY_MS);
-    }
-  }
-}
-
-function assertAdminResult(command: string, result: CliResult, host: string): void {
-  if (result.exitCode !== 0 && isAccessDeniedText(combinedOutput(result))) {
-    throw new NotTenantAdminError(host);
-  }
-  assertResult(command, result);
-}
-
-function assertResult(command: string, result: CliResult): void {
-  if (result.exitCode !== 0) {
-    // stdout can hold a new secret. qlik-cli writes errors to stderr.
-    throw new CliCommandError(command, result.stderr.trim() || `exit ${result.exitCode}`);
-  }
 }
 
 function errorText(error: unknown): string {
