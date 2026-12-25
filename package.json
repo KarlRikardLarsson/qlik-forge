@@ -2,7 +2,7 @@
   "name": "qlik-forge",
   "displayName": "Qlik Forge",
   "description": "A modern, git- and AI-agent-friendly VS Code / Cursor extension that wraps qlik-cli for unbuild, safe build, reload, automations, data products, and app inspection.",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "publisher": "qlik-forge",
   "icon": "media/icon.png",
   "license": "MIT",
@@ -128,6 +128,11 @@
       }
     ],
     "commands": [
+      {
+        "command": "qlikForge.checkForUpdates",
+        "title": "Check for Updates",
+        "category": "Qlik Forge"
+      },
       {
         "command": "qlikForge.refresh",
         "title": "Refresh",
@@ -572,6 +577,12 @@
           "type": "boolean",
           "default": true,
           "description": "Check downloaded apps for broken references, duplicates, missing descriptions, and passwords in load scripts, and list the results in the Problems panel."
+        },
+        "qlikForge.updates.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "Check GitHub for a new version of Qlik Forge once a day, and offer to install it."
         },
         "qlikForge.build.publishSheets": {
           "type": "boolean",
