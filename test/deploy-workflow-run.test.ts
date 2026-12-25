@@ -13,7 +13,7 @@ afterEach(async () => {
 
 /** Returns the shell script of one workflow step, with /tmp moved to a private folder. */
 function stepScript(name: string, tmp: string): string {
-  const yaml = generateGitHubDeployWorkflow("oauth");
+  const yaml = generateGitHubDeployWorkflow("oauth", "1.2.3");
   const step = yaml.split(`- name: ${name}\n`)[1]?.split(/\n\s+- name: |\n {2}deploy:\n/)[0] ?? "";
   const body = step.split("run: |\n")[1] ?? "";
   return body

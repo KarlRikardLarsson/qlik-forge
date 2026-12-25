@@ -10,7 +10,11 @@ export function requiredGitHubSecrets(authMode: GitHubDeployAuthMode): string[] 
   return ["QLIK_TENANT_URL", "QLIK_API_KEY"];
 }
 
-export function generateGitHubDeployWorkflow(authMode: GitHubDeployAuthMode): string {
+/** The pull request check downloads the Qlik Forge release with this version. */
+export function generateGitHubDeployWorkflow(
+  authMode: GitHubDeployAuthMode,
+  forgeVersion: string,
+): string {
   const secrets = requiredGitHubSecrets(authMode);
   const envBlock = secrets.map((name) => `      ${name}: \${{ secrets.${name} }}`).join("\n");
   const authStep = authMode === "oauth" ? oauthAuthStep() : apiKeyAuthStep();
@@ -42,6 +46,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # The merge commit and its parents. The first parent is main.
+          fetch-depth: 2
 
       - name: Fail on forbidden files under apps/*/src
         run: |
@@ -84,6 +91,13 @@ jobs:
           if failed:
               sys.exit(1)
           PY
+
+      - name: Check apps for new problems
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/qlik-forge.vsix "https://github.com/KarlRikardLarsson/qlik-forge/releases/download/v${forgeVersion}/qlik-forge.vsix"
+          python3 -m zipfile -e /tmp/qlik-forge.vsix /tmp/qlik-forge
+          node /tmp/qlik-forge/extension/dist/cli.js check --since HEAD^1 --github
 
   deploy:
     name: Deploy changed apps

@@ -14,6 +14,7 @@ Commands:
   push-script <appId>                 Replace the cloud load script with the local one; does not reload
   reload <appId> [--wait]             Start a reload; poll until finished when --wait is set
   inspect <appDir>                    List master measures, master dimensions, and sheets
+  check [appIdOrName]                 Find broken references, duplicates, and passwords in local files
   automations pull [automationId]     Download one automation or every automation
   data-products pull [productId]      Download one data product or every data product
   sandbox <appIdOrName> [--no-reload] Build and reload a personal sandbox copy of the full app
@@ -26,6 +27,8 @@ Global flags:
   --no-require-clean-git Allow unbuild over uncommitted changes
   --no-reload            Skip the personal sandbox reload after build
   --force                Build or push even if it overwrites cloud changes you have not downloaded
+  --since <commit>       check: report only what the commit does not already have
+  --github               check: write GitHub Actions annotations
   --help, -h             Show this help
   --version, -v          Show the qlik-forge version
 
@@ -41,4 +44,5 @@ Exit codes:
   8  qlik-cli not found
   9  sandboxAppId is not in the personal space
   10 build or push-script would overwrite cloud changes
+  11 check found errors
 `;
