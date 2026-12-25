@@ -37,8 +37,9 @@ Use Qlik Code when you mainly edit script in the IDE. Use Qlik Forge when you ve
 - **Contexts view** — at the bottom of the sidebar. Lists `qlik context ls`, highlights the active context, and switches with one click.
 - **Connect Tenant** — guided in-extension flow that creates a `qlik-cli` context with a personal API key or OAuth M2M client, activates it, and verifies `qlik user me`. No terminal `qlik context init` required.
 - **Remove Context** — delete a local context from the Contexts view after confirmation.
-- **Spaces & Apps view** — browse `qlik space ls` and `qlik app ls`, with Download App, Compare with Cloud, Safe Build, Test in Personal Sandbox, Reload, and Open Inspector on each app.
-- **Download All Apps in Space** — inline and context-menu action on every space. Continues after a dirty git tree or a failed app and reports succeeded / skipped / failed.
+- **Spaces & Apps view** — browse `qlik space ls` and `qlik app ls`, with **Download App** on each app that is not downloaded, and **Show Files in Explorer** and **Safe Build** on each app that is. Right-click an app for Open Inspector, Compare with Cloud, Push Load Script, Test in Personal Sandbox, Reload, and Publish Sheet.
+- **Published apps** — apps in managed spaces have no buttons on the row, because you change them in the development app and publish again. Right-click one to download a copy, or to reload it after a confirmation. If the development app has the same name, the copy gets its own folder. See [Workspace layout](#workspace-layout).
+- **Download All Apps in Space** — button and right-click action on every space, and right-click only for managed spaces. Continues after a dirty git tree or a failed app and reports succeeded / skipped / failed.
 - **Update All Downloaded Apps** — toolbar button and Command Palette command `Qlik Forge: Update All Downloaded Apps`. Re-unbuilds every app found in `.qlik-forge/manifest.json`, `resource-map.json`, or `apps/*/src`.
 - **Downloaded apps** — apps with files in the open folder are marked **local** in Spaces & Apps, with **Show Files in Explorer**. In the VS Code Explorer, right-click an app folder or load script to inspect, compare, build, push, or test it.
 - **Automations view** — list `qlik automation ls` (JSON, with table and `qlik workflows automation` fallback) and download one or all automations to `automations/<Automation name>.json`.
@@ -53,7 +54,7 @@ Use Qlik Code when you mainly edit script in the IDE. Use Qlik Forge when you ve
 - **Publish Sheet** — publish unpublished sheets after build.
 - **Inspector** — a searchable overview of a downloaded app: load script tabs, connections, sources and stored files, sheets with the fields and expressions of each object, and master items. Click a name to open it in the file.
 - **Onboarding** — empty state when `qlik` is missing, plus `qlikForge.cliPath`.
-- **App checks** — broken references, duplicates, missing descriptions, and passwords in load scripts appear in the Problems panel for every downloaded app. See [App checks](#app-checks).
+- **App checks** — broken references, duplicates, missing descriptions, and passwords in load scripts appear in the Problems panel for every downloaded app. VS Code shows files with errors, and their folders, in red. The app row shows the number of errors or warnings, and **Show Problems** opens them. See [App checks](#app-checks).
 - **Set Up AI Agents** — adds instructions so that Claude Code, Cursor, Copilot, and Codex use Qlik Forge and write files in the download format. See [AI agents](#ai-agents).
 - **Generate GitHub Deploy Workflow** — writes `.github/workflows/qlik-deploy.yml` so pull requests are checked and merges to `main` Safe Build changed apps to Qlik Cloud.
 
@@ -195,7 +196,7 @@ Safe Build never passes `--config`, `--script`, `--variables`, `--connections`, 
 
 Qlik Code can reload a working copy in your personal space. Qlik Forge goes further: **Test in Personal Sandbox (Build & Reload)** pushes the full local app — `qlik cloud/<App name>.app.qvs` plus `measures.json`, `dimensions.json`, and `objects/*.json` — into a personal-space app named `[Sandbox] <App name>`, then reloads it.
 
-The first run creates the sandbox with `qlik app create --attributes-name "[Sandbox] <App name>"` and stores `sandboxAppId` / `sandboxAppName` on the app entry in `.qlik-forge/manifest.json`. Later runs reuse that same sandbox app. If the sandbox was deleted, Qlik Forge recreates it. Reuse reads `qlik app get --json` and checks `attributes`, `resourceAttributes`, and space metadata. A missing `spaceId` is not treated as personal by itself. If the app is in a shared or managed space, or personal-space membership cannot be verified, the command aborts.
+The first run creates the sandbox with `qlik app create --attributes-name "[Sandbox] <App name>"` and stores `sandboxAppId` / `sandboxAppName` on the app entry in `.qlik-forge/manifest.json` right away, so a retry after a failure reuses the same app. Later runs reuse that same sandbox app. If the sandbox was deleted, Qlik Forge recreates it. Reuse reads `qlik app get --json` and checks `attributes`, `resourceAttributes`, and space metadata. Qlik Cloud leaves out the space for apps in the personal space, so when it is missing, the app must also be in the list from `qlik app ls --spaceId personal`. A missing `spaceId` is not treated as personal by itself, except for an app that Qlik Forge has just created there. If the app is in a shared or managed space, or personal-space membership cannot be verified, the command aborts.
 
 Right-click an app in **Spaces & Apps**, a `qlik cloud/*.app.qvs` file, or an `apps/<App>/src` folder, or run the Command Palette command. On success, use **Open in Qlik Cloud**. Agents can run `qlik-forge sandbox <appIdOrName> --json`.
 

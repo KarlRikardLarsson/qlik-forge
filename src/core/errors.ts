@@ -109,7 +109,7 @@ export class SandboxSpaceError extends QlikForgeError {
     super(
       "SANDBOX_NOT_PERSONAL",
       spaceId === "unverified"
-        ? `sandboxAppId ${sandboxAppId} could not be verified as a personal-space app from qlik app get metadata. Point sandboxAppId at a personal-space app or clear it so Qlik Forge can create [Sandbox] in your personal space.`
+        ? `sandboxAppId ${sandboxAppId} was not found in your personal space. If the sandbox was just created, wait a minute and try again. Otherwise, remove sandboxAppId from .qlik-forge/manifest.json so Qlik Forge can create [Sandbox] in your personal space.`
         : `sandboxAppId ${sandboxAppId} is in space ${spaceId}, not the personal space. Point sandboxAppId at a personal-space app or clear it so Qlik Forge can create [Sandbox] in your personal space.`,
     );
     this.name = "SandboxSpaceError";
