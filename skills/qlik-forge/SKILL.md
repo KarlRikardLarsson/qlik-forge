@@ -23,7 +23,6 @@ Batch and catalog commands:
 - `qlik-forge update-all --json`
 - `qlik-forge automations pull [automationId] --json`
 - `qlik-forge data-products pull [productId] --json`
-- `qlik-forge semantic-layer init <productIdOrPath> --json`
 
 ## Guardrails
 

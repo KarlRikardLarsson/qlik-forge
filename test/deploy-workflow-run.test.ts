@@ -14,7 +14,7 @@ afterEach(async () => {
 /** Returns the shell script of one workflow step, with /tmp moved to a private folder. */
 function stepScript(name: string, tmp: string): string {
   const yaml = generateGitHubDeployWorkflow("oauth");
-  const step = yaml.split(`- name: ${name}\n`)[1]?.split("\n      - name: ")[0] ?? "";
+  const step = yaml.split(`- name: ${name}\n`)[1]?.split(/\n\s+- name: |\n {2}deploy:\n/)[0] ?? "";
   const body = step.split("run: |\n")[1] ?? "";
   return body
     .split("\n")
@@ -95,5 +95,46 @@ describe.skipIf(process.platform === "win32")("generated deploy workflow, execut
     expect(calls).not.toContain("dev-1");
     expect(calls).toContain("app publish create app-f --spaceId space-9 --json");
     expect(calls).not.toContain("publish update");
+  });
+
+  async function runStep(name: string, files: Record<string, string>): Promise<string> {
+    const root = await mkdtemp(join(tmpdir(), "qlik-forge-check-"));
+    temps.push(root);
+    for (const [path, text] of Object.entries(files)) {
+      await mkdir(join(root, path, ".."), { recursive: true });
+      await writeFile(join(root, path), text);
+    }
+    const env = { ...process.env, GITHUB_OUTPUT: join(root, "out") };
+    const options = { cwd: root, env, encoding: "utf8" } as const;
+    try {
+      return `ok ${execFileSync("bash", ["-c", stepScript(name, root)], options)}`;
+    } catch (error) {
+      return `failed ${(error as { stdout: string }).stdout}`;
+    }
+  }
+
+  it("fails the PR check on forbidden files and invalid JSON", async () => {
+    const clean = { "apps/Sales/src/measures.json": "[]" };
+    const forbidden = "Fail on forbidden files under apps/*/src";
+    const json = "Validate JSON under apps/*/src";
+    expect(await runStep(forbidden, clean)).toMatch(/^ok/);
+    expect(await runStep(json, clean)).toMatch(/^ok/);
+    expect(
+      await runStep(forbidden, { ...clean, "apps/Sales/src/objects/script.qvs": "" }),
+    ).toMatch(/^failed .*apps\/Sales\/src\/objects\/script\.qvs/s);
+    expect(
+      await runStep(json, { ...clean, "apps/Sales/src/objects/broken.json": "{" }),
+    ).toMatch(/^failed .*broken\.json/s);
+  });
+
+  it("resolves app ids from resource-map.json and fails when an app is unknown", async () => {
+    const files = {
+      "qlik-changed-apps.json": JSON.stringify([{ appName: "Finance", measures: true }]),
+      "resource-map.json": JSON.stringify({ bindings: [{ appId: "map-1", appName: "Finance" }] }),
+    };
+    expect(await runStep("Resolve app ids", files)).toContain("Resolved 1 app(s)");
+    expect(await runStep("Resolve app ids", { ...files, "resource-map.json": "{}" })).toMatch(
+      /^failed .*Could not resolve appId for: Finance/s,
+    );
   });
 });

@@ -3,7 +3,6 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import * as vscode from "vscode";
 import { isUnbuiltAppDirectory } from "../core/inspect/reader";
 import { discoverDownloadedApps, resolveAppPaths } from "../core/layout/manifest";
-import { relativeWorkspacePath } from "../core/layout/paths";
 
 export function workspaceRoot(): string | undefined {
   return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
@@ -57,10 +56,6 @@ export async function findAnyUnbuiltDirectory(): Promise<string | undefined> {
     }
   }
   return undefined;
-}
-
-export function workspaceRelative(absolutePath: string, configuredDirectory: string): string {
-  return relativeWorkspacePath(layoutRoot(configuredDirectory), absolutePath);
 }
 
 async function looksLikeUnbuiltApp(directory: string): Promise<boolean> {

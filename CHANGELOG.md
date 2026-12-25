@@ -9,6 +9,9 @@
 - Abort a download when git cannot report the state of the working tree, instead of treating it as clean.
 - List more than 100 spaces, apps, automations, and data products.
 - Generated deploy workflow: include app names with non-ASCII characters, publish correctly when only `targetSpaceId` is set, and find apps by their manifest `srcPath`. Run Generate GitHub Deploy Workflow again to update an existing workflow file.
+- Remove the semantic layer generator: the **Create Semantic Layer from Data Product** command, `qlik-forge semantic-layer init`, and `--overwrite`. Existing `semantic-layers/` files are left alone.
+- Remove the `qlikForge.build.noReload` setting, which had no effect. Safe Build always passes `--no-reload`.
+- Ship one copy of the compiled code in the `.vsix` instead of two.
 
 ## 0.8.0
 

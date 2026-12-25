@@ -90,7 +90,6 @@ export async function testInPersonalSandbox(
   await safeBuild(cli, {
     appId: sandbox.sandboxAppId,
     directory: srcDirectory,
-    noReload: true,
   });
 
   let reload: ReloadRecord | undefined;

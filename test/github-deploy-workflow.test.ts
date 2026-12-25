@@ -1,13 +1,7 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  changedAppBuildsFromDiff,
-  findForbiddenAppSrcFiles,
-  resolveAppId,
-  validateAppSrcJson,
-} from "../src/core/gitops/checks";
 import {
   generateGitHubDeployWorkflow,
   requiredGitHubSecrets,
@@ -67,84 +61,6 @@ describe("GitHub deploy workflow generator", () => {
 
     const overwritten = await writeGitHubDeployWorkflow(root, "api-key", { overwrite: true });
     expect(await readFile(overwritten.path, "utf8")).toContain("API key secret");
-  });
-});
-
-describe("GitHub deploy PR checks", () => {
-  it("finds forbidden script and variable files under apps/*/src", async () => {
-    const root = await tempWorkspace();
-    const src = join(root, "apps", "Sales", "src");
-    await mkdir(join(src, "objects"), { recursive: true });
-    await writeFile(join(src, "measures.json"), "[]\n", "utf8");
-    await writeFile(join(src, "script.qvs"), "LOAD *;\n", "utf8");
-    await writeFile(join(src, "variables.json"), "{}\n", "utf8");
-
-    expect(await findForbiddenAppSrcFiles(root)).toEqual([
-      "apps/Sales/src/script.qvs",
-      "apps/Sales/src/variables.json",
-    ]);
-  });
-
-  it("reports JSON files under apps/*/src that do not parse", async () => {
-    const root = await tempWorkspace();
-    const src = join(root, "apps", "Sales", "src", "objects");
-    await mkdir(src, { recursive: true });
-    await writeFile(join(root, "apps", "Sales", "src", "measures.json"), "[]\n", "utf8");
-    await writeFile(join(src, "broken.json"), "{not-json", "utf8");
-
-    expect(await validateAppSrcJson(root)).toEqual(["apps/Sales/src/objects/broken.json"]);
-  });
-
-  it("detects changed apps from measures, dimensions, and objects diffs", () => {
-    expect(
-      changedAppBuildsFromDiff([
-        "apps/Sales/src/measures.json",
-        "apps/Sales/src/objects/chart.json",
-        "apps/Finance/src/dimensions.json",
-        "apps/Sales/src/script.qvs",
-        "README.md",
-      ]),
-    ).toEqual([
-      { appName: "Finance", measures: false, dimensions: true, objects: false },
-      { appName: "Sales", measures: true, dimensions: false, objects: true },
-    ]);
-  });
-
-  it("resolves appId from the forge manifest and falls back to resource-map.json", async () => {
-    const root = await tempWorkspace();
-    await mkdir(join(root, ".qlik-forge"), { recursive: true });
-    await writeFile(
-      join(root, ".qlik-forge", "manifest.json"),
-      `${JSON.stringify({
-        version: 1,
-        apps: [
-          {
-            appId: "manifest-app",
-            appName: "Sales",
-            srcPath: "apps/Sales/src",
-            scriptPath: "qlik cloud/Sales.app.qvs",
-          },
-        ],
-      })}\n`,
-      "utf8",
-    );
-    await writeFile(
-      join(root, "resource-map.json"),
-      `${JSON.stringify({
-        bindings: [
-          {
-            localPath: "qlik cloud/Finance.app.qvs",
-            resourceType: "app",
-            appId: "resource-map-app",
-            appName: "Finance",
-          },
-        ],
-      })}\n`,
-      "utf8",
-    );
-
-    expect(await resolveAppId(root, "Sales")).toBe("manifest-app");
-    expect(await resolveAppId(root, "Finance")).toBe("resource-map-app");
   });
 });
 

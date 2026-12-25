@@ -5,7 +5,6 @@ export const SRC_DIR = "src";
 export const SCRIPT_DIR = "qlik cloud";
 export const AUTOMATIONS_DIR = "automations";
 export const DATA_PRODUCTS_DIR = "data-products";
-export const SEMANTIC_LAYERS_DIR = "semantic-layers";
 export const OTHER_PRIVATE_DIR = "other-private";
 export const CLI_PRIVATE_DIR = "cli-private";
 export const MANIFEST_RELATIVE_PATH = ".qlik-forge/manifest.json";
@@ -56,18 +55,6 @@ export function automationFilePath(workspaceRoot: string, automationName: string
 
 export function dataProductFolderPath(workspaceRoot: string, productName: string): string {
   return join(workspaceRoot, DATA_PRODUCTS_DIR, sanitizeFileName(productName));
-}
-
-export function semanticLayerFolderPath(workspaceRoot: string, productName: string): string {
-  return join(workspaceRoot, SEMANTIC_LAYERS_DIR, sanitizeFileName(productName));
-}
-
-export function semanticLayerScriptPath(workspaceRoot: string, productName: string): string {
-  return join(
-    workspaceRoot,
-    SCRIPT_DIR,
-    `${sanitizeFileName(productName)} Semantic Layer.app.qvs`,
-  );
 }
 
 export function relativeWorkspacePath(workspaceRoot: string, absolutePath: string): string {

@@ -31,21 +31,6 @@ export const defaultGitRunner: GitRunner = async (args, cwd) => {
   }
 };
 
-export async function getGitStatus(
-  targetPath: string,
-  git: GitRunner = defaultGitRunner,
-): Promise<GitStatusResult> {
-  return getGitStatusForPaths([targetPath], git);
-}
-
-export async function assertCleanGit(
-  targetPath: string,
-  requireCleanGit: boolean,
-  git: GitRunner = defaultGitRunner,
-): Promise<GitStatusResult> {
-  return assertCleanGitPaths([targetPath], requireCleanGit, git);
-}
-
 export async function getGitStatusForPaths(
   targetPaths: string[],
   git: GitRunner = defaultGitRunner,
