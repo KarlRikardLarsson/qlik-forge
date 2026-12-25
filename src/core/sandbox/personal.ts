@@ -1,6 +1,6 @@
 import { access } from "node:fs/promises";
 import { join } from "node:path";
-import { listContexts } from "../catalog";
+import { listApps, listContexts } from "../catalog";
 import {
   appCreatePersonalArgs,
   appGetArgs,
@@ -150,18 +150,20 @@ async function createAndPersistSandbox(
   if (!sandboxAppId) {
     throw new CliCommandError("qlik app create", "Could not parse the new sandbox app id.");
   }
+  // Saved before the checks, so that a retry after a failure reuses this app instead of creating another.
+  await updateSandboxApp(workspaceRoot, app, { sandboxAppId, sandboxAppName });
   const verified = await getSandboxApp(cli, sandboxAppId);
-  if (verified.status === "found") {
-    await assertPersonalSpace(cli, sandboxAppId, verified);
-  } else {
+  if (verified.status === "missing") {
     throw new SandboxSpaceError(sandboxAppId, "unverified");
   }
-  await updateSandboxApp(workspaceRoot, app, { sandboxAppId, sandboxAppName });
+  await assertPersonalSpace(cli, sandboxAppId, verified, { justCreated: true });
   return { sandboxAppId, sandboxAppName, created: true };
 }
 
 interface SandboxAppLookup {
   status: "found";
+  /** The output describes the requested app. */
+  recognized: boolean;
   spaceId?: string;
   spaceIdPresent: boolean;
   spaceType?: string;
@@ -185,6 +187,7 @@ async function getSandboxApp(
   const metadata = parseAppSpaceMetadata(output);
   return {
     status: "found",
+    recognized: parseAppId(output) === sandboxAppId,
     spaceId: metadata.spaceId,
     spaceIdPresent: metadata.spaceIdPresent,
     spaceType: metadata.spaceType,
@@ -195,6 +198,7 @@ async function assertPersonalSpace(
   cli: CliExecutor,
   sandboxAppId: string,
   lookup: SandboxAppLookup,
+  options: { justCreated?: boolean } = {},
 ): Promise<void> {
   const spaceType = lookup.spaceType?.toLowerCase();
   if (spaceType && spaceType !== "personal") {
@@ -214,6 +218,17 @@ async function assertPersonalSpace(
     return;
   }
   if (lookup.spaceIdPresent && (!spaceId || spaceId.toLowerCase() === "personal")) {
+    return;
+  }
+
+  // Qlik Cloud leaves the space out for an app in the personal space. That alone is not proof, so an
+  // existing app must also be in the personal app list. An app that was just created without a space
+  // is personal, and may not be in the list yet.
+  if (options.justCreated && lookup.recognized) {
+    return;
+  }
+  const personalApps = await listApps(cli, "personal");
+  if (personalApps.some((app) => app.id === sandboxAppId)) {
     return;
   }
   throw new SandboxSpaceError(sandboxAppId, "unverified");
