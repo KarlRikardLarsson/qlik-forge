@@ -44,7 +44,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
-          cache: npm
-      - run: npm ci --prefer-offline --no-audit --no-fund
+      # Reuses the installed packages when neither package file has changed.
+      # Matches exactly or not at all, so a change always gets a clean npm ci.
+      - uses: actions/cache@v4
+        id: modules
+        with:
+          path: node_modules
+          key: modules-${{ runner.os }}-${{ runner.arch }}-node${{ matrix.node }}-${{ hashFiles('package.json', 'package-lock.json') }}
+      - if: steps.modules.outputs.cache-hit != 'true'
+        run: npm ci --no-audit --no-fund
       - name: Run checks
         run: ${{ matrix.run }}
