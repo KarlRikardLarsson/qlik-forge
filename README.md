@@ -46,7 +46,7 @@ Use Qlik Code when you mainly edit script in the IDE. Use Qlik Forge when you ve
 - **Safe Build** — list your changes, warn about cloud changes that would be overwritten, and ask before building. Only files with local changes are pushed. Then refuse leftover `script.qvs`, `script.txt`, `variables.json`, or `variable.json` under `apps/<App>/src/`, pre-flight `qlik app object properties` with data, `qlik app build --app <id> --no-reload`, then `qlik app ls --name "<id>"` to catch stray apps.
 - **Push Load Script** — compare `qlik cloud/<App name>.app.qvs` with the script in the cloud, ask, then replace it with `qlik app script set`. The app does not reload until you run **Reload App**.
 - **Test in Personal Sandbox (Build & Reload)** — create or reuse `[Sandbox] <App name>` in your personal space, push the load script plus measures, dimensions, and sheets, then reload. The sandbox app id stays in `.qlik-forge/manifest.json` and is never used by GitHub Actions deploy.
-- **Reload App** — `qlik reload create --appId <id>` with `qlik reload get` polling.
+- **Reload App** — `qlik reload create --appId <id>` with `qlik reload get` polling. If the reload fails, **Show Log** opens the full script log.
 - **Publish Sheet** — publish unpublished sheets after build.
 - **Inspector** — a searchable overview of a downloaded app: load script tabs, connections, sources and stored files, sheets with the fields and expressions of each object, and master items. Click a name to open it in the file.
 - **Onboarding** — empty state when `qlik` is missing, plus `qlikForge.cliPath`.
@@ -150,6 +150,8 @@ qlik-forge sandbox <app-id-or-name> --json
 The bundled skill is `skills/qlik-forge/SKILL.md`. Copy it into Cursor, Claude Code, Codex, or herdr so agents follow `unbuild` → inspect/edit → `build --files` → `reload` only for script or data changes.
 
 `build` and `push-script` compare with the cloud app first and exit with `10` if they would overwrite changes you have not downloaded. Run `qlik-forge compare <app-id> --json` to see them, and pass `--force` to push anyway.
+
+If a reload fails, `reload --wait` and `sandbox` print the last 20 lines of the script log. With `--json`, `error.log` holds the full log.
 
 Exit codes: `3` dirty git, `4` Access Denied, `5` stray app, `6` forbidden file, `7` unlicensed Data Products, `8` qlik-cli not found, `9` sandbox app is not in the personal space, `10` build or push-script would overwrite cloud changes.
 

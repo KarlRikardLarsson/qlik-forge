@@ -5,6 +5,7 @@ import {
   DirtyGitError,
   ForbiddenFileError,
   QlikForgeError,
+  ReloadFailedError,
   SandboxSpaceError,
 } from "../core/errors";
 import { CloudChangedError } from "../core/compare/cloud";
@@ -15,6 +16,7 @@ export interface MappedCliError {
   code: string;
   message: string;
   exitCode: ExitCode;
+  log?: string[];
 }
 
 export function mapCliError(error: unknown): MappedCliError {
@@ -41,6 +43,9 @@ export function mapCliError(error: unknown): MappedCliError {
   }
   if (error instanceof CliNotFoundError) {
     return { code: error.code, message: error.message, exitCode: EXIT.CLI_NOT_FOUND };
+  }
+  if (error instanceof ReloadFailedError) {
+    return { code: error.code, message: error.message, exitCode: EXIT.ERROR, log: error.logLines };
   }
   if (error instanceof QlikForgeError) {
     return { code: error.code, message: error.message, exitCode: EXIT.ERROR };

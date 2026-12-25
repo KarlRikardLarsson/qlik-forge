@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { reloadApp } from "../src/core/build/reload";
 import { buildFilesFromPaths, safeBuild, StrayAppError } from "../src/core/build/safeBuild";
 import { ForbiddenFileError, InvalidJsonError } from "../src/core/errors";
+import { runCli } from "../src/cli/run";
+import { QlikCliRunner } from "../src/core/cli/runner";
 import { FakeCli } from "./helpers/fakeCli";
 
 const fixtureDir = join(__dirname, "fixtures", "sample-unbuild");
@@ -128,6 +130,50 @@ describe("safe build and reload", () => {
     expect(cli.invocations().some((line) => line.startsWith("reload create --appId app-1"))).toBe(
       true,
     );
+  });
+
+  describe("a failed reload", () => {
+    const failedReload = (log: { stdout?: string; stderr?: string; exitCode?: number }): FakeCli =>
+      new FakeCli((args) => {
+        if (args[0] === "raw") {
+          return log;
+        }
+        if (args[0] === "reload") {
+          return {
+            stdout:
+              '{"id":"reload-1","status":"FAILED","errorMessage":"Script error","log":"The error occurred at line 45."}',
+          };
+        }
+        return { stdout: "[]" };
+      });
+
+    it("reports the end of the script log, and all of it as JSON", async () => {
+      const lines = Array.from({ length: 30 }, (_, index) => `line ${index + 1}`);
+      const cli = failedReload({ stdout: `${lines.join("\r\n")}\r\n` });
+      const human = await runCli(["reload", "app-1", "--wait"], { cli });
+      expect(human.exitCode).toBe(1);
+      expect(human.stderr).toBe(
+        `Reload of app app-1 ended with status FAILED: Script error\n${lines.slice(-20).join("\n")}\n`,
+      );
+      expect(cli.invocations()).toContain("raw get v1/apps/app-1/reloads/logs/reload-1");
+      const json = await runCli(["reload", "app-1", "--wait", "--json"], { cli });
+      expect(JSON.parse(json.stdout).error).toMatchObject({ code: "RELOAD_FAILED", log: lines });
+    });
+
+    it("falls back to the summary when the full log is not available", async () => {
+      const cli = failedReload({ stderr: "404", exitCode: 1 });
+      await expect(reloadApp(cli, "app-1")).rejects.toMatchObject({
+        name: "ReloadFailedError",
+        logLines: ["The error occurred at line 45."],
+      });
+    });
+  });
+
+  it("keeps multi-byte characters that are split between output chunks", async () => {
+    const script =
+      "const b = Buffer.from('å'); process.stdout.write(b.subarray(0, 1)); setTimeout(() => process.stdout.write(b.subarray(1)), 50)";
+    const result = await new QlikCliRunner(process.execPath).run(["-e", script]);
+    expect(result.stdout).toBe("å");
   });
 
   async function buildableFixture(): Promise<string> {
