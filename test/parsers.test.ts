@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { isAccessDeniedResult, isAccessDeniedText } from "../src/core/parsers/access";
 import { parseAppId, parseAppSpaceMetadata, parseApps } from "../src/core/parsers/apps";
-import { parseContexts, parseContextsTable } from "../src/core/parsers/contexts";
+import { parseContexts } from "../src/core/parsers/contexts";
 import { parseAppObjects, unpublishedSheets } from "../src/core/parsers/objects";
 import { parseReloadRecord } from "../src/core/parsers/reload";
 import { parseSpaces } from "../src/core/parsers/spaces";
@@ -15,26 +15,22 @@ function readFixture(name: string): string {
 }
 
 describe("context parser", () => {
-  it("parses JSON context lists and marks the active context", () => {
-    const contexts = parseContexts(readFixture("contexts.json"));
-    expect(contexts).toHaveLength(2);
-    expect(contexts[0]).toMatchObject({ name: "development", current: true });
-    expect(contexts[1]).toMatchObject({ name: "staging", current: false });
+  it("reads the table of qlik-cli 4.1", () => {
+    expect(parseContexts(readFixture("contexts-4.1.txt"))).toEqual([
+      { name: "demo", current: true, server: "https://demo.example.com" },
+      { name: "other one", current: false, server: "https://other.example.com" },
+    ]);
   });
 
-  it("parses table output when JSON is unavailable", () => {
-    const contexts = parseContextsTable(readFixture("contexts-table.txt"));
-    expect(contexts.map((item) => item.name)).toEqual(["development", "staging"]);
-    expect(contexts[0]?.current).toBe(true);
+  it("reads a table that marks the context in front of its name", () => {
+    expect(parseContexts(readFixture("contexts-table.txt"))).toMatchObject([
+      { name: "development", current: true },
+      { name: "staging", current: false },
+    ]);
   });
 
-  it("recovers JSON wrapped in CLI warnings", () => {
-    const wrapped = `warning: experimental\n${readFixture("contexts.json")}\n`;
-    expect(parseContexts(wrapped)[0]?.name).toBe("development");
-  });
-
-  it("does not treat CLI error objects as contexts", () => {
-    expect(parseContexts('{"status":404,"title":"Not found"}')).toEqual([]);
+  it("finds no contexts in an empty table", () => {
+    expect(parseContexts("name     server     current     comment\n")).toEqual([]);
   });
 });
 

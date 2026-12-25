@@ -7,7 +7,7 @@ import { readForgeManifest, upsertDownloadedApp } from "../src/core/layout/manif
 import { testInPersonalSandbox } from "../src/core/sandbox/personal";
 import { runCli } from "../src/cli/run";
 import { EXIT } from "../src/cli/exitCodes";
-import { FakeCli } from "./helpers/fakeCli";
+import { contextTable, FakeCli } from "./helpers/fakeCli";
 
 const fixtureDir = join(__dirname, "fixtures", "sample-unbuild");
 const temps: string[] = [];
@@ -64,7 +64,7 @@ function sandboxCli(options: {
   return new FakeCli((args) => {
     if (args[0] === "context") {
       return {
-        stdout: JSON.stringify([{ name: "cloud", current: true, server: "https://example.qlikcloud.com" }]),
+        stdout: contextTable([{ name: "cloud", current: true, server: "https://example.qlikcloud.com" }]),
       };
     }
     if (args[0] === "app" && args[1] === "create") {

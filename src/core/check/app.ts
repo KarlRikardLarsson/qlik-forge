@@ -1,5 +1,6 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { mapParallel, PARALLEL_FILES } from "../parallel";
 import { asArray, asRecord, readString } from "../parsers/json";
 import type { DownloadedApp } from "../types";
 import { findScriptSecrets, IGNORE_MARKER } from "./secrets";
@@ -60,14 +61,11 @@ export async function checkApp(root: string, app: DownloadedApp): Promise<Findin
 
   const measures = await read(`${app.srcPath}/measures.json`);
   const dimensions = await read(`${app.srcPath}/dimensions.json`);
-  const objects: SourceFile[] = [];
   const names = await readdir(join(root, app.srcPath, "objects")).catch(() => [] as string[]);
-  for (const name of names.filter((entry) => entry.toLowerCase().endsWith(".json")).sort()) {
-    const object = await read(`${app.srcPath}/objects/${name}`);
-    if (object) {
-      objects.push(object);
-    }
-  }
+  const objectNames = names.filter((name) => name.toLowerCase().endsWith(".json")).sort();
+  const objects = (
+    await mapParallel(objectNames, PARALLEL_FILES, (name) => read(`${app.srcPath}/objects/${name}`))
+  ).filter((object) => object !== undefined);
 
   const measureItems = masterItems(measures, readMeasure);
   const dimensionItems = masterItems(dimensions, readDimension);

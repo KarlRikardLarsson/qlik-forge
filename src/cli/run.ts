@@ -1,6 +1,6 @@
 import { parseCliArgs } from "./args";
-import { createCliExecutor, executeCommand, UsageError } from "./commands";
-import { mapCliError } from "./errors";
+import { createCliExecutor, executeCommand } from "./commands";
+import { mapCliError, UsageError } from "./errors";
 import { EXIT } from "./exitCodes";
 import { HELP_TEXT } from "./help";
 import { formatHumanSuccess, formatJson } from "./output";
@@ -11,8 +11,6 @@ import type { GitRunner } from "../core/unbuild/gitCheck";
 export interface CliRuntime {
   cli?: CliExecutor;
   git?: GitRunner;
-  stdout?: (text: string) => void;
-  stderr?: (text: string) => void;
 }
 
 export interface CliRunResult {
@@ -22,102 +20,47 @@ export interface CliRunResult {
 }
 
 export async function runCli(argv: string[], runtime: CliRuntime = {}): Promise<CliRunResult> {
-  let stdout = "";
-  let stderr = "";
-  const writeOut = runtime.stdout ?? ((text: string) => {
-    stdout += text;
-  });
-  const writeErr = runtime.stderr ?? ((text: string) => {
-    stderr += text;
-  });
-
   const parsed = parseCliArgs(argv);
+  const succeed = (command: string, data: unknown, human: string): CliRunResult => ({
+    exitCode: EXIT.OK,
+    stdout: parsed.json ? formatJson({ ok: true, command, data }) : human,
+    stderr: "",
+  });
   if (parsed.version) {
     const version = readCliVersion();
-    writeOut(parsed.json ? formatJson({ ok: true, command: "version", data: { version } }) : `${version}\n`);
-    return { exitCode: EXIT.OK, stdout, stderr };
+    return succeed("version", { version }, `${version}\n`);
   }
   if (parsed.help || argv.length === 0) {
-    writeOut(parsed.json ? formatJson({ ok: true, command: "help", data: { help: HELP_TEXT } }) : HELP_TEXT);
-    return { exitCode: EXIT.OK, stdout, stderr };
-  }
-  if (parsed.error) {
-    return writeFailure(parsed.json, parsed.command ?? "qlik-forge", "USAGE", parsed.error, EXIT.USAGE, writeOut, writeErr, () => ({
-      exitCode: EXIT.USAGE,
-      stdout,
-      stderr,
-    }));
+    return succeed("help", { help: HELP_TEXT }, HELP_TEXT);
   }
 
   try {
-    const result = await executeCommand(parsed, {
+    if (parsed.error) {
+      throw new UsageError(parsed.error);
+    }
+    const { command, data, human, failure, exitCode = EXIT.OK } = await executeCommand(parsed, {
       cli: runtime.cli ?? createCliExecutor(parsed.qlikPath),
       git: runtime.git,
     });
-    const exitCode = result.exitCode ?? EXIT.OK;
-    if (parsed.json) {
-      if (exitCode === EXIT.OK) {
-        writeOut(formatJson({ ok: true, command: result.command, data: result.data }));
-      } else {
-        writeOut(
-          formatJson({
-            ok: false,
-            command: result.command,
-            data: result.data,
-            error: {
-              ...(result.failure ?? { code: "BATCH_FAILED", message: "One or more items failed" }),
-              exitCode,
-            },
-          }),
-        );
-      }
-    } else {
-      writeOut(result.human ?? formatHumanSuccess(result.command, result.data));
+    if (exitCode === EXIT.OK) {
+      return succeed(command, data, human ?? formatHumanSuccess(command, data));
     }
-    return { exitCode, stdout, stderr };
-  } catch (error) {
-    if (error instanceof UsageError) {
-      return writeFailure(
-        parsed.json,
-        parsed.command ?? "qlik-forge",
-        "USAGE",
-        error.message,
-        EXIT.USAGE,
-        writeOut,
-        writeErr,
-        () => ({ exitCode: EXIT.USAGE, stdout, stderr }),
-      );
-    }
-    const mapped = mapCliError(error);
-    return writeFailure(
-      parsed.json,
-      [parsed.command, parsed.subcommand].filter(Boolean).join(" ") || "qlik-forge",
-      mapped.code,
-      mapped.message,
-      mapped.exitCode,
-      writeOut,
-      writeErr,
-      () => ({ exitCode: mapped.exitCode, stdout, stderr }),
-      mapped.log,
-    );
+    const error = { ...(failure ?? { code: "BATCH_FAILED", message: "One or more items failed" }), exitCode };
+    return {
+      exitCode,
+      stdout: parsed.json
+        ? formatJson({ ok: false, command, data, error })
+        : (human ?? formatHumanSuccess(command, data)),
+      stderr: "",
+    };
+  } catch (thrown) {
+    const error = mapCliError(thrown);
+    const label = thrown instanceof UsageError ? [parsed.command] : [parsed.command, parsed.subcommand];
+    const command = label.filter(Boolean).join(" ") || "qlik-forge";
+    return {
+      exitCode: error.exitCode,
+      stdout: parsed.json ? formatJson({ ok: false, command, error }) : "",
+      stderr: parsed.json ? "" : `${error.message}\n`,
+    };
   }
-}
-
-function writeFailure(
-  json: boolean,
-  command: string,
-  code: string,
-  message: string,
-  exitCode: number,
-  writeOut: (text: string) => void,
-  writeErr: (text: string) => void,
-  done: () => CliRunResult,
-  log?: string[],
-): CliRunResult {
-  if (json) {
-    writeOut(formatJson({ ok: false, command, error: { code, message, exitCode, log } }));
-  } else {
-    writeErr(`${message}\n`);
-  }
-  return done();
 }

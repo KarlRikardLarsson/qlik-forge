@@ -2,9 +2,9 @@ import { join } from "node:path";
 
 export const APPS_DIR = "apps";
 export const SRC_DIR = "src";
-export const SCRIPT_DIR = "qlik cloud";
-export const AUTOMATIONS_DIR = "automations";
-export const DATA_PRODUCTS_DIR = "data-products";
+const SCRIPT_DIR = "qlik cloud";
+const AUTOMATIONS_DIR = "automations";
+const DATA_PRODUCTS_DIR = "data-products";
 export const OTHER_PRIVATE_DIR = "other-private";
 export const CLI_PRIVATE_DIR = "cli-private";
 export const MANIFEST_RELATIVE_PATH = ".qlik-forge/manifest.json";
@@ -37,7 +37,7 @@ export function toPosixPath(value: string): string {
   return value.replace(/\\/g, "/");
 }
 
-export function appFolderPath(workspaceRoot: string, appName: string): string {
+function appFolderPath(workspaceRoot: string, appName: string): string {
   return join(workspaceRoot, APPS_DIR, sanitizeAppFolderName(appName));
 }
 

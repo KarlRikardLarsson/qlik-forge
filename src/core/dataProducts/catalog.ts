@@ -2,20 +2,15 @@ import {
   dataProductExportDocumentationArgs,
   dataProductGetArgs,
   dataProductItemListArgs,
-  dataProductListProbeArgs,
   dataProductRawExportPath,
   dataProductRawGetPath,
   dataProductRawListPath,
   rawGetArgs,
 } from "../cli/commands";
-import { combinedOutput } from "../cli/runner";
 import { parseDataProduct, parseDataProducts } from "../parsers/dataProducts";
 import { extractJsonPayload } from "../parsers/json";
 import type { CliExecutor, CliResult, QlikDataProduct } from "../types";
-import {
-  isDataProductsUnavailableResult,
-  isMissingCliCommand,
-} from "./availability";
+import { isDataProductsUnavailableResult } from "./availability";
 
 export interface DataProductCatalogResult {
   available: boolean;
@@ -23,23 +18,13 @@ export interface DataProductCatalogResult {
 }
 
 export async function listDataProducts(cli: CliExecutor): Promise<DataProductCatalogResult> {
-  const attempts = [
-    dataProductListProbeArgs(),
-    dataProductItemListArgs(),
-    rawGetArgs(dataProductRawListPath()),
-  ];
-
-  for (const args of attempts) {
-    const result = await cli.run(args, { timeoutMs: 30_000 });
-    const text = combinedOutput(result);
-    if (result.exitCode === 0 && extractJsonPayload(result.stdout || result.stderr) !== undefined) {
-      return { available: true, products: parseDataProducts(result.stdout || result.stderr) };
-    }
-    if (isMissingCliCommand(text) || isDataProductsUnavailableResult(result.stdout, result.stderr, result.exitCode)) {
-      continue;
+  for (const args of [dataProductItemListArgs(), rawGetArgs(dataProductRawListPath())]) {
+    const { stdout, stderr, exitCode } = await cli.run(args, { timeoutMs: 30_000 });
+    const output = stdout || stderr;
+    if (exitCode === 0 && extractJsonPayload(output) !== undefined) {
+      return { available: true, products: parseDataProducts(output) };
     }
   }
-
   return { available: false, products: [] };
 }
 

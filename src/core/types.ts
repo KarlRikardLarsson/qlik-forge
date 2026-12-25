@@ -186,12 +186,6 @@ export interface UnbuiltAppInspection {
   script?: ScriptInspection;
 }
 
-export interface UnbuildCleanupOptions {
-  stripTimestamps: boolean;
-  timestampFields: string[];
-  redactSecrets: boolean;
-}
-
 export interface GitStatusResult {
   isRepo: boolean;
   clean: boolean;
@@ -200,17 +194,6 @@ export interface GitStatusResult {
   error?: string;
 }
 
-export const DEFAULT_TIMESTAMP_FIELDS = [
-  "createdDate",
-  "modifiedDate",
-  "publishTime",
-  "lastReloadTime",
-  "qLastReloadTime",
-  "qSavedInProductVersion",
-  "modifiedByUserId",
-  "createdByUserId",
-  "qFileTime",
-] as const;
 
 export const AUTOMATION_NOISY_FIELDS = [
   "createdAt",

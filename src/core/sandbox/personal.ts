@@ -7,7 +7,7 @@ import {
   appScriptSetArgs,
   spaceGetArgs,
 } from "../cli/commands";
-import { combinedOutput } from "../cli/runner";
+import { combinedOutput, runChecked } from "../cli/runner";
 import { AccessDeniedError, CliCommandError, ReloadFailedError, SandboxReloadError, SandboxSpaceError } from "../errors";
 import { discoverDownloadedApps, updateSandboxApp } from "../layout/manifest";
 import { relativeWorkspacePath, toPosixPath } from "../layout/paths";
@@ -43,7 +43,7 @@ export interface PersonalSandboxResult {
   reloadLog: string[];
 }
 
-export function sandboxAppNameFor(appName: string): string {
+function sandboxAppNameFor(appName: string): string {
   return `[Sandbox] ${appName}`;
 }
 
@@ -142,10 +142,7 @@ async function createAndPersistSandbox(
   app: DownloadedApp,
   sandboxAppName: string,
 ): Promise<{ sandboxAppId: string; sandboxAppName: string; created: boolean }> {
-  const created = await cli.run(appCreatePersonalArgs(sandboxAppName), { timeoutMs: 30_000 });
-  if (created.exitCode !== 0) {
-    throw new CliCommandError("qlik app create", combinedOutput(created) || `exit ${created.exitCode}`);
-  }
+  const created = await runChecked(cli, "qlik app create", appCreatePersonalArgs(sandboxAppName), 30_000);
   const sandboxAppId = parseAppId(created.stdout || created.stderr) ?? parseApp(created.stdout || created.stderr)?.id;
   if (!sandboxAppId) {
     throw new CliCommandError("qlik app create", "Could not parse the new sandbox app id.");

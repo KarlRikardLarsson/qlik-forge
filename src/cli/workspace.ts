@@ -1,22 +1,14 @@
 import { stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { appGetArgs } from "../core/cli/commands";
-import { combinedOutput } from "../core/cli/runner";
-import { CliCommandError } from "../core/errors";
+import { runChecked } from "../core/cli/runner";
 import { discoverDownloadedApps } from "../core/layout/manifest";
 import { appSrcPath } from "../core/layout/paths";
 import { parseApp } from "../core/parsers/apps";
 import type { CliExecutor, DownloadedApp, QlikApp } from "../core/types";
 
-export async function resolveWorkspaceRoot(cwd?: string): Promise<string> {
-  return resolve(cwd ?? process.cwd());
-}
-
 export async function resolveAppForUnbuild(cli: CliExecutor, appId: string): Promise<QlikApp> {
-  const result = await cli.run(appGetArgs(appId), { timeoutMs: 30_000 });
-  if (result.exitCode !== 0) {
-    throw new CliCommandError("qlik app get", combinedOutput(result) || `exit ${result.exitCode}`);
-  }
+  const result = await runChecked(cli, "qlik app get", appGetArgs(appId), 30_000);
   const parsed = parseApp(result.stdout || result.stderr);
   if (parsed) {
     return { ...parsed, id: parsed.id || appId };

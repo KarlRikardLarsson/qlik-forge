@@ -10,7 +10,6 @@ import {
 import {
   isDataProductsUnavailableResult,
   isDataProductsUnavailableText,
-  isMissingCliCommand,
 } from "../src/core/dataProducts/availability";
 import { detectDataProductsCapability } from "../src/core/dataProducts/capability";
 import { listDataProducts } from "../src/core/dataProducts/catalog";
@@ -54,9 +53,6 @@ describe("data product capability detection", () => {
       if (command === dataProductItemListArgs().join(" ")) {
         return { stdout: JSON.stringify({ data: [PRODUCT] }) };
       }
-      if (args[0] === "data-governance" && args[2] === "ls") {
-        return { exitCode: 1, stderr: "unknown command" };
-      }
       return { exitCode: 1, stderr: "not found" };
     });
 
@@ -85,9 +81,6 @@ describe("data product capability detection", () => {
       if (args[0] === "license") {
         return { exitCode: 1, stderr: "403 Forbidden" };
       }
-      if (args.includes("ls") && args[0] === "data-governance") {
-        return { exitCode: 1, stderr: "unknown command" };
-      }
       return { exitCode: 1, stderr: "404 not found" };
     });
 
@@ -98,16 +91,12 @@ describe("data product capability detection", () => {
     expect(isDataProductsUnavailableText("403 Forbidden")).toBe(true);
     expect(isDataProductsUnavailableText("404 not found")).toBe(true);
     expect(isDataProductsUnavailableText("feature is unlicensed")).toBe(true);
-    expect(isMissingCliCommand("unknown command data-product")).toBe(true);
     expect(isDataProductsUnavailableResult("", "unknown subcommand", 1)).toBe(true);
     expect(isDataProductsUnavailableResult('{"data":[]}', "", 0)).toBe(false);
   });
 
-  it("lists products from item ls after a missing list subcommand", async () => {
+  it("lists products from item ls", async () => {
     const cli = new FakeCli((args) => {
-      if (args[0] === "data-governance" && args[2] === "ls") {
-        return { exitCode: 1, stderr: "unknown command" };
-      }
       if (args.join(" ") === dataProductItemListArgs().join(" ")) {
         return {
           stdout: JSON.stringify({

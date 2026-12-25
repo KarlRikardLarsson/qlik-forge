@@ -10,7 +10,7 @@ import type { QlikContext } from "../src/core/types";
 import { findAppForPath } from "../src/extension/paths";
 import type { Session } from "../src/extension/session";
 import { TenantStatus } from "../src/extension/tenantStatus";
-import { FakeCli } from "./helpers/fakeCli";
+import { contextTable, FakeCli } from "./helpers/fakeCli";
 
 const { item, workspace } = vi.hoisted(() => ({
   item: { text: "", command: "", backgroundColor: undefined, show: vi.fn(), hide: vi.fn() },
@@ -129,15 +129,15 @@ describe("folder and tenant mismatch", () => {
     ["sandbox", "a"],
   ])("stops qlik-forge %s before it reaches the cloud", async (...args) => {
     await addApp("a", "acme.eu.qlikcloud.com");
-    const cli = new FakeCli(() => ({ stdout: JSON.stringify([other]) }));
+    const cli = new FakeCli(() => ({ stdout: contextTable([other]) }));
     const result = await runCli([...args, "--cwd", root, "--json"], { cli });
     expect(result.exitCode).toBe(13);
     expect(JSON.parse(result.stdout)).toMatchObject({ ok: false, error: { code: "TENANT_MISMATCH" } });
-    expect(cli.invocations()).toEqual(["context ls --json"]);
+    expect(cli.invocations()).toEqual(["context ls"]);
   });
 
   it("reads the host of the active context", async () => {
-    const cli = new FakeCli(() => ({ stdout: JSON.stringify([{ ...other, current: false }, prod]) }));
+    const cli = new FakeCli(() => ({ stdout: contextTable([{ ...other, current: false }, prod]) }));
     expect(await activeTenantHost(cli)).toBe("acme.eu.qlikcloud.com");
     expect(await activeTenantHost(new FakeCli(() => ({ exitCode: 1 })))).toBeUndefined();
   });

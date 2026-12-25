@@ -123,7 +123,11 @@ function run() {
 
 function context(contexts) {
   const [, action, name] = argv;
-  if (action === "ls") return print(contexts);
+  if (action === "ls") {
+    // The real command prints a table, also with --json.
+    const rows = contexts.map((entry) => [entry.name, entry.server, entry.current ? "*" : "", ""]);
+    return print([["name", "server", "current", "comment"], ...rows].map((row) => row.join("     ")).join("\n"));
+  }
   if (action === "get") return print(contexts.find((entry) => entry.current)?.name ?? "");
   if (action === "create") {
     return writeJson("contexts.json", [...contexts, { name, server: flag("--server"), current: false }]);

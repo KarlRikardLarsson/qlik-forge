@@ -73,7 +73,7 @@ export async function sortPrivateSheets(options: {
   return moves;
 }
 
-export function isPrivateSheet(document: unknown): boolean {
+function isPrivateSheet(document: unknown): boolean {
   const record = unwrap(document);
   if (!record || !isSheet(record, document)) {
     return false;

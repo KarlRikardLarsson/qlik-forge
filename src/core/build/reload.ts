@@ -1,5 +1,5 @@
 import { reloadCreateArgs, reloadGetArgs, reloadLogArgs } from "../cli/commands";
-import { combinedOutput } from "../cli/runner";
+import { runChecked } from "../cli/runner";
 import { CliCommandError, ReloadFailedError } from "../errors";
 import {
   isReloadActive,
@@ -20,13 +20,7 @@ export interface ReloadOptions {
 export async function createReload(cli: CliExecutor, appId: string): Promise<ReloadRecord> {
   await assertAppAccess(cli, appId);
 
-  const created = await cli.run(reloadCreateArgs(appId), { timeoutMs: 30_000 });
-  if (created.exitCode !== 0) {
-    throw new CliCommandError(
-      "qlik reload create",
-      combinedOutput(created) || `exit ${created.exitCode}`,
-    );
-  }
+  const created = await runChecked(cli, "qlik reload create", reloadCreateArgs(appId), 30_000);
 
   const initial = parseReloadRecord(created.stdout || created.stderr);
   if (!initial) {
@@ -65,7 +59,7 @@ export function logLines(log = ""): string[] {
     .filter((line) => line.length > 0);
 }
 
-export async function pollReload(
+async function pollReload(
   cli: CliExecutor,
   appId: string,
   reloadId: string,
@@ -77,13 +71,7 @@ export async function pollReload(
   const started = Date.now();
 
   while (Date.now() - started <= timeoutMs) {
-    const result = await cli.run(reloadGetArgs(reloadId), { timeoutMs: 30_000 });
-    if (result.exitCode !== 0) {
-      throw new CliCommandError(
-        "qlik reload get",
-        combinedOutput(result) || `exit ${result.exitCode}`,
-      );
-    }
+    const result = await runChecked(cli, "qlik reload get", reloadGetArgs(reloadId), 30_000);
     const record = parseReloadRecord(result.stdout || result.stderr);
     if (!record) {
       throw new CliCommandError("qlik reload get", "Could not parse reload status.");

@@ -25,6 +25,7 @@ Preconditions: Sales is downloaded and committed.
 - **Click Safe Build, then Build.** A notification confirms it, and the simulated app has the new formula. See `built.png`.
 - **Change the same sheet in the cloud and locally, then Safe Build.** The dialog warns about the cloud change. After Cancel, the cloud version is still there.
 - **Edit the script, then Push Load Script.** After Push, the simulated app has the new script.
+- **Compare with Cloud from the command palette.** It lists the downloaded apps, and picking Sales lists the differences. See `compare.png`.
 - **Switch to other, then Safe Build.** The dialog says that the folder belongs to another tenant, and names it.
 
 ## Gotchas
