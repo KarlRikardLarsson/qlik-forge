@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add **Compare with Cloud** and `qlik-forge compare <appId>`: list what differs between the local files and the cloud app, and which side changed since the last download or build. The extension opens a diff for each item.
+- Safe Build in the extension now lists the changes and asks before it builds. It warns when the cloud app changed since the last download, and pushes only files with local changes.
+- `qlik-forge build` exits with code `10` when it would overwrite cloud changes that were not downloaded. Pass `--force` to build anyway.
 - Safe Build never falls back to another app's folder. An app without local source must be downloaded first.
 - Give two apps with the same name separate folders, and match manifest entries by app id. The second app is written to `apps/<App name> (<short id>)/src`.
 - Refuse Safe Build when a measures, dimensions, bookmarks, or object file is not valid JSON.
