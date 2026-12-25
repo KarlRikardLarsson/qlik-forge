@@ -11,6 +11,7 @@ export const EXIT = {
   SANDBOX_SPACE: 9,
   CLOUD_CHANGED: 10,
   CHECK_FAILED: 11,
+  TENANT_MISMATCH: 13,
 } as const;
 
 export type ExitCode = (typeof EXIT)[keyof typeof EXIT];

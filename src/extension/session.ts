@@ -1,12 +1,15 @@
 import * as vscode from "vscode";
+import { listContexts } from "../core/catalog";
 import { detectCli } from "../core/cli/detect";
 import { QlikCliRunner } from "../core/cli/runner";
 import { QlikForgeError, ReloadFailedError } from "../core/errors";
+import type { QlikContext } from "../core/types";
 import { readConfig } from "./config";
 
 export class Session {
   private runner: QlikCliRunner;
   private cliAvailable = false;
+  private knownContexts: QlikContext[] = [];
 
   constructor(private readonly output: vscode.OutputChannel) {
     this.runner = new QlikCliRunner(readConfig().cliPath);
@@ -14,6 +17,28 @@ export class Session {
 
   cli(): QlikCliRunner {
     return this.runner;
+  }
+
+  contexts(): QlikContext[] {
+    return this.knownContexts;
+  }
+
+  /** The active tenant when it was last read. */
+  tenant(): QlikContext | undefined {
+    return this.knownContexts.find((context) => context.current);
+  }
+
+  /**
+   * Reads the contexts from qlik-cli. The active one is shared with terminals and
+   * other windows, so it can change without this extension.
+   */
+  async loadContexts(): Promise<void> {
+    this.knownContexts = this.cliAvailable ? await listContexts(this.cli()) : [];
+    await vscode.commands.executeCommand(
+      "setContext",
+      "qlikForge.noContexts",
+      this.cliAvailable && this.knownContexts.length === 0,
+    );
   }
 
   async refreshCliState(): Promise<boolean> {

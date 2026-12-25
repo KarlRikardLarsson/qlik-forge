@@ -187,6 +187,7 @@ function preservePublishSettings(
   }
   return {
     ...incoming,
+    tenant: incoming.tenant ?? existing.tenant,
     autoPublish: existing.autoPublish ?? incoming.autoPublish,
     deployScript: existing.deployScript ?? incoming.deployScript,
     publishedAppId: existing.publishedAppId || incoming.publishedAppId,
@@ -207,6 +208,7 @@ function mergeDownloadedApp(
     appId: existing.appId || incoming.appId,
     appName: existing.appName || incoming.appName,
     spaceId: existing.spaceId || incoming.spaceId,
+    tenant: existing.tenant ?? incoming.tenant,
     srcPath: existing.srcPath || incoming.srcPath,
     scriptPath: existing.scriptPath || incoming.scriptPath,
     autoPublish: existing.autoPublish ?? incoming.autoPublish,
@@ -231,6 +233,7 @@ function downloadedAppFromUnknown(entry: unknown): DownloadedApp | undefined {
     appId,
     appName,
     spaceId: readString(record, ["spaceId"]),
+    tenant: readString(record, ["tenant"]),
     srcPath,
     scriptPath,
   };
@@ -281,6 +284,9 @@ function serializeApp(app: DownloadedApp): Record<string, unknown> {
   };
   if (app.spaceId) {
     serialized.spaceId = app.spaceId;
+  }
+  if (app.tenant) {
+    serialized.tenant = app.tenant;
   }
   if (app.autoPublish !== undefined) {
     serialized.autoPublish = app.autoPublish;

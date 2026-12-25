@@ -2,6 +2,7 @@ import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { appScriptGetArgs, appUnbuildArgs, userMeArgs } from "../cli/commands";
 import { combinedOutput } from "../cli/runner";
+import { activeTenantHost } from "../context/mismatch";
 import { AccessDeniedError, CliCommandError } from "../errors";
 import {
   CLI_PRIVATE_DIR,
@@ -105,6 +106,7 @@ export async function cleanUnbuild(
       appId: request.appId,
       appName: layout.appName,
       spaceId: request.spaceId,
+      tenant: await activeTenantHost(cli),
       srcPath: relativeWorkspacePath(layout.workspaceRoot, layout.srcDir),
       scriptPath: relativeWorkspacePath(layout.workspaceRoot, scriptPath),
     });
