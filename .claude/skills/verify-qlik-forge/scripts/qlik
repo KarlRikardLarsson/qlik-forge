@@ -52,6 +52,12 @@ function run() {
     writeJson(at("clients.json"), clients);
     return print({ ...client, hint, clientSecret: `secret-${hint}` });
   }
+  if (starts("oauth-client client-secret rm")) {
+    const clients = readJson(at("clients.json"), []);
+    const client = clients.find((entry) => entry.clientId === flag("--oauth-clientId"));
+    client.clientSecrets = client.clientSecrets.filter(({ hint }) => hint !== argv[3]);
+    return writeJson(at("clients.json"), clients);
+  }
   if (starts("user ls")) return print([{ id: "bot-1", subject: "qlikbot\\team-client" }]);
   if (starts("space assignment ls")) return print([]);
   if (starts("space assignment create")) return print({ id: "assignment-1" });

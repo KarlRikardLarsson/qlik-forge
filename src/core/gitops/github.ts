@@ -14,7 +14,14 @@ export interface GitHubCliResult {
 /** Runs the GitHub CLI. `input` goes to stdin, so a secret never becomes an argument. */
 export type GitHubCli = (args: string[], input?: string) => Promise<GitHubCliResult>;
 
-export type GitHubAccessProblem = "no-cli" | "signed-out" | "no-access" | "no-repository";
+export type GitHubAccessProblem =
+  | "no-folder"
+  | "no-cli"
+  | "signed-out"
+  | "no-access"
+  /** A git repository that belongs elsewhere, or the wrong folder in one. */
+  | "no-repository"
+  | "not-published";
 
 /** GitHub cannot be set up from here. The person can still add the secrets by hand. */
 export class GitHubAccessError extends QlikForgeError {
@@ -35,12 +42,12 @@ export interface GitHubRepository {
   secretNames: string[];
 }
 
-export const defaultGitHubCli: GitHubCli = (args, input) =>
+const runGitHubCli = (args: string[], input: string | undefined, timeout: number): Promise<GitHubCliResult> =>
   new Promise((resolve, reject) => {
     const child = spawn("gh", args, {
       env: { ...process.env, GH_PROMPT_DISABLED: "1", NO_COLOR: "1" },
       windowsHide: true,
-      timeout: DEFAULT_TIMEOUT_MS,
+      timeout,
       stdio: ["pipe", "pipe", "pipe"],
     });
     let stdout = "";
@@ -59,6 +66,11 @@ export const defaultGitHubCli: GitHubCli = (args, input) =>
     child.stdin.on("error", () => undefined);
     child.stdin.end(input ?? "");
   });
+
+export const defaultGitHubCli: GitHubCli = (args, input) => runGitHubCli(args, input, DEFAULT_TIMEOUT_MS);
+
+/** For an upload, which can take minutes. */
+export const slowGitHubCli: GitHubCli = (args, input) => runGitHubCli(args, input, 600_000);
 
 /** owner/name for a github.com remote, including SSH host aliases such as github.com-work. */
 export function parseGitHubRemote(remote: string): string | undefined {
@@ -82,11 +94,14 @@ export async function readGitHubRepository(
     );
   }
   const remote = await git(["remote", "get-url", "origin"], root);
-  const requested = remote.exitCode === 0 ? parseGitHubRemote(remote.stdout) : undefined;
+  if (remote.exitCode !== 0) {
+    throw new GitHubAccessError("not-published", "The open folder is not connected to a repository on github.com.");
+  }
+  const requested = parseGitHubRemote(remote.stdout);
   if (!requested) {
     throw new GitHubAccessError(
       "no-repository",
-      "The open folder is not connected to a repository on github.com.",
+      "The open folder belongs to a repository that is not on github.com. Open a folder that is.",
     );
   }
 
@@ -147,7 +162,7 @@ export async function setGitHubVariable(
   return result?.exitCode === 0;
 }
 
-async function ghOutput(gh: GitHubCli, args: string[], repository: string): Promise<string> {
+export async function ghOutput(gh: GitHubCli, args: string[], repository: string): Promise<string> {
   const result = await gh(args);
   if (result.exitCode === 0) {
     return result.stdout;

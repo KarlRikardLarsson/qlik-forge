@@ -281,8 +281,10 @@ function drive(t, page) {
     for (const part of [contains].flat()) {
       assert.ok(text.includes(part), `The dialog does not say "${part}":\n${text}`);
     }
+    // The next dialog can follow at once, so this waits for this one only.
+    const shown = await dialog.elementHandle();
     await dialog.getByRole("button", { name: button, exact: true }).click();
-    await dialog.waitFor({ state: "detached" });
+    await shown.waitForElementState("hidden");
   };
   t.notice = async (text) => {
     await page.locator(".notifications-toasts .notification-list-item-message").filter({ hasText: text }).first().waitFor();
@@ -388,10 +390,10 @@ async function browse(t) {
 async function setup(t) {
   const tenant = await signInServer(t);
   await writeFile(join(t.sim, "contexts.json"), "[]");
-  await writeFile(join(t.sim, "github.json"), "{}");
-  t.git("remote", "add", "origin", "https://github.com/acme/reports.git");
   await t.launch();
   const list = t.page.locator(".quick-input-list");
+  const dialog = t.page.locator(".monaco-dialog-box");
+  const github = async () => JSON.parse(await readFile(join(t.sim, "github.json"), "utf8"));
   const accept = () => t.page.keyboard.press("Enter");
   const connect = async () => {
     await t.page.getByText("You need to be a tenant admin").waitFor();
@@ -418,46 +420,75 @@ async function setup(t) {
   await t.page.locator(".monaco-dialog-box").waitFor();
   await t.shot("needs-context");
   await t.dialog("The GitHub integration needs a context first", "Create Both");
+
+  // GitHub comes first: this folder is not on GitHub, and nobody is signed in.
+  await writeFile(t.path("notes.txt"), "notes");
+  await writeFile(t.path(".gitignore"), "private.txt\n");
+  await writeFile(t.path("private.txt"), "private");
+  await dialog.waitFor();
+  await t.shot("not-published");
+  await t.dialog(["GitHub is not ready yet", "not connected to a repository on github.com"], "Publish to GitHub");
+  await t.dialog("The GitHub CLI is not signed in", "Sign In to GitHub");
+  await t.dialog("not connected to a repository on github.com", "Publish to GitHub");
+  await t.page.getByText("Name of the new private repository").waitFor();
+  await t.type("acme/reports");
+  await dialog.waitFor();
+  await t.shot("publish");
+  await t.dialog(["Publish this folder to acme/reports?", "notes.txt", "The repository is private"], "Publish as Private");
   await connect();
+  assert.deepEqual((await github()).created, { name: "acme/reports", private: true, files: [".gitignore", "notes.txt"] });
   const popup = t.page.waitForEvent("popup");
   await t.page.getByRole("button", { name: "Open Tenant" }).click();
   await (await popup).close();
   await t.shot("api-key");
   await t.type("admin-key");
-  await list.getByText("GitHub integration for acme/reports").waitFor();
-  await t.shot("choose-parts");
-  assert.equal(await list.locator("input:checked").count(), 2, "both parts are preselected");
-  await accept();
   await list.getByText("Development").click();
   await accept();
-  await t.page.locator(".monaco-dialog-box").waitFor();
+  await dialog.waitFor();
   await t.shot("confirm");
   assert.ok(!(await t.calls()).some((call) => / (create|rm) /.test(call.replace("context create", ""))), "nothing before the confirmation");
+
+  // GitHub fails after the client was created. Only that part is tried again.
+  await writeFile(join(t.sim, "github.json"), JSON.stringify({ ...(await github()), refuseSecrets: true }));
   await t.dialog(["Create the trusted OAuth client", "Create a secret of its own for GitHub", "GitHub, acme/reports", "Development: Can edit"], "Set Up");
-  await t.page.locator(".monaco-dialog-box").filter({ hasText: "is set up." }).waitFor();
+  await dialog.filter({ hasText: "GitHub is not connected yet." }).waitFor();
+  await t.shot("github-failed");
+  await writeFile(join(t.sim, "github.json"), JSON.stringify({ ...(await github()), refuseSecrets: false }));
+  await t.dialog(["GitHub integration: not done.", "HTTP 502", "Team login: done."], "Try GitHub Again");
+  await dialog.filter({ hasText: "is set up." }).waitFor();
   await t.shot("done");
-  await t.dialog(["uses it, as 127-team", "acme/reports is connected", "Opened a pull request", "you can delete the key"], "Copy Team Login");
-  await t.notice("Copied the team login");
+  await t.dialog(["GitHub integration: done. acme/reports is connected", "Opened a pull request", "Team login: done.", "uses it, as 127-team", "you can delete the key", "View Pull Request", "View GitHub Secrets"], "Copy Team Login");
+  await t.dialog("Copied the team login", "Cancel");
   await t.page.getByText("Tenant: 127-team").waitFor();
   const created = (await t.calls()).filter((call) => call.startsWith("oauth-client") && call.includes("create"));
-  assert.deepEqual(created.map((call) => call.split(" --")[0]), ["oauth-client create", "oauth-client client-secret create"], "one client, two secrets");
-  const github = JSON.parse(await readFile(join(t.sim, "github.json"), "utf8"));
-  assert.deepEqual(Object.keys(github.secrets), ["QLIK_TENANT_URL", "QLIK_OAUTH_CLIENT_ID", "QLIK_OAUTH_CLIENT_SECRET"]);
-  assert.equal(github.variables.QLIK_OAUTH_SECRET_HINT, "team-client s2");
-  assert.equal(github.pulls.length, 1);
+  assert.deepEqual(
+    created.map((call) => call.split(" --")[0]),
+    ["oauth-client create", "oauth-client client-secret create", "oauth-client client-secret create"],
+    "one client, also after the retry",
+  );
+  const [client] = JSON.parse(await readFile(join(t.sim, new URL(tenant).host, "clients.json"), "utf8"));
+  assert.equal(client.clientSecrets.length, 2, "the secret of the failed attempt is gone");
+  const saved = await github();
+  assert.deepEqual(Object.keys(saved.secrets), ["QLIK_TENANT_URL", "QLIK_OAUTH_CLIENT_ID", "QLIK_OAUTH_CLIENT_SECRET"]);
+  assert.match(saved.variables.QLIK_OAUTH_SECRET_HINT, /^team-client s/);
+  assert.equal(saved.pulls.length, 1);
 
-  // Without a GitHub sign-in, and with a team login that exists, nothing is preselected and nothing is required.
+  // Without a GitHub sign-in, it goes on only when the person says so.
   await rm(join(t.sim, "github.json"));
   await writeFile(join(t.sim, "contexts.json"), "[]");
   await t.command("Qlik Forge: Create Both");
+  await dialog.waitFor();
+  await t.shot("signed-out");
+  await t.dialog(["GitHub is not ready yet", "The GitHub CLI is not signed in"], "Continue Without GitHub");
   await connect();
   await t.type("admin-key");
-  await list.getByText("This tenant already has one").waitFor();
-  await t.notice("The GitHub integration is not available: The GitHub CLI is not signed in. Run gh auth login");
+  await t.pick("Create One More Secret for the Team Login");
+  await list.getByText("Development").waitFor();
+  await accept();
+  await t.dialog("Create a new secret", "Set Up");
+  await dialog.filter({ hasText: "is set up, without GitHub." }).waitFor();
   await t.shot("without-github");
-  assert.equal(await list.locator("input:checked").count(), 0);
-  await t.page.keyboard.press("Escape");
-  await t.notice("Connected 127 as Demo User");
+  await t.dialog(["GitHub integration: not done, as you chose", "Team login: done."], "Cancel");
 
   // Create Context offers an admin the team login, and nothing about GitHub.
   await writeFile(join(t.sim, "contexts.json"), "[]");
@@ -476,7 +507,8 @@ async function setup(t) {
   const done = t.page.locator(".monaco-dialog-box").filter({ hasText: "is set up." });
   await done.waitFor();
   assert.ok(!(await done.innerText()).includes("GitHub"));
-  await t.dialog("The team login is ready", "Copy Team Login");
+  await t.dialog("Team login: done.", "Copy Team Login");
+  await t.notice("Copied the team login");
 }
 
 /** With a tenant connected, no key is asked for, and a folder of another tenant is left alone. */
@@ -497,12 +529,10 @@ async function connected(t) {
   await list.getByText("Connect Another Tenant").waitFor();
   await t.shot("choose-tenant");
   await t.pick("Use the Connected Tenant (demo)");
-  await list.getByText("GitHub integration for acme/reports").waitFor();
-  await t.page.keyboard.press("Enter");
   await list.getByText("Development").click();
   await t.page.keyboard.press("Enter");
   await t.dialog("Create the trusted OAuth client", "Set Up");
-  await t.dialog(["as 127-team", "acme/reports is connected"], "Copy Team Login");
+  await t.dialog(["as 127-team", "acme/reports is connected"], "Cancel");
   assert.ok(!(await t.calls()).some((call) => call.includes("--api-key")), "no key was needed");
 
   // The team login is active now, and it cannot create clients. The admin's context still can.
