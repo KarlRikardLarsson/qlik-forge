@@ -14,8 +14,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Each check gets its own runner, so CI takes as long as the slowest check
-  # instead of the sum of all of them.
+  # Starting a runner and installing packages takes longer than any single check,
+  # so each job runs its checks at the same time instead of using a runner for each.
   check:
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest
@@ -24,26 +24,21 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Node 24 is preinstalled on the runner. Node 20 has to be downloaded, so
-          # only the checks that depend on the oldest supported version use it.
-          - name: typecheck
-            node: 24
-            run: npm run typecheck
-          - name: lint
-            node: 24
-            run: npm run lint
-          - name: test (node 20)
-            node: 20
-            run: npm test
-          - name: test (node 24)
-            node: 24
-            run: npm test
+          # Oldest supported version, and the one the release workflow uses.
           # vsce runs the vscode:prepublish script, which compiles out/ and dist/.
-          - name: package
+          - name: test and package (node 20)
             node: 20
-            run: |
-              npx vsce package --no-dependencies
-              node dist/cli.js --help
+            run: >-
+              scripts/parallel.sh
+              "npm test"
+              "npx vsce package --no-dependencies && node dist/cli.js --help"
+          - name: typecheck, lint and test (node 24)
+            node: 24
+            run: >-
+              scripts/parallel.sh
+              "npm run typecheck"
+              "npm run lint"
+              "npm test"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -51,5 +46,5 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci --prefer-offline --no-audit --no-fund
-      - name: ${{ matrix.name }}
+      - name: Run checks
         run: ${{ matrix.run }}
