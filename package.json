@@ -164,6 +164,11 @@
         "icon": "$(cloud-download)"
       },
       {
+        "command": "qlikForge.downloadPublishedApp",
+        "title": "Download Published Copy",
+        "category": "Qlik Forge"
+      },
+      {
         "command": "qlikForge.downloadSpace",
         "title": "Download All Apps in Space",
         "category": "Qlik Forge",
@@ -242,6 +247,11 @@
         "icon": "$(play)"
       },
       {
+        "command": "qlikForge.reloadPublishedApp",
+        "title": "Reload Published App...",
+        "category": "Qlik Forge"
+      },
+      {
         "command": "qlikForge.showInExplorer",
         "title": "Show Files in Explorer",
         "category": "Qlik Forge",
@@ -252,6 +262,12 @@
         "title": "Open Inspector",
         "category": "Qlik Forge",
         "icon": "$(inspect)"
+      },
+      {
+        "command": "qlikForge.showProblems",
+        "title": "Show Problems",
+        "category": "Qlik Forge",
+        "icon": "$(warning)"
       },
       {
         "command": "qlikForge.publishSheet",
@@ -324,16 +340,6 @@
           "group": "1_modify"
         },
         {
-          "command": "qlikForge.downloadSpace",
-          "when": "view == qlikForge.spacesApps && viewItem == space",
-          "group": "inline"
-        },
-        {
-          "command": "qlikForge.downloadSpace",
-          "when": "view == qlikForge.spacesApps && viewItem == space",
-          "group": "1_modify"
-        },
-        {
           "command": "qlikForge.downloadAutomation",
           "when": "view == qlikForge.automationList && viewItem == automation",
           "group": "inline"
@@ -359,78 +365,93 @@
           "group": "1_modify"
         },
         {
-          "command": "qlikForge.cleanUnbuild",
-          "when": "view == qlikForge.spacesApps && viewItem == app",
+          "command": "qlikForge.downloadSpace",
+          "when": "view == qlikForge.spacesApps && viewItem == space",
+          "group": "inline"
+        },
+        {
+          "command": "qlikForge.downloadSpace",
+          "when": "view == qlikForge.spacesApps && viewItem =~ /^(space|managedSpace)$/",
+          "group": "1_modify"
+        },
+        {
+          "command": "qlikForge.showProblems",
+          "when": "view == qlikForge.spacesApps && viewItem =~ /WithProblems$/",
           "group": "inline@1"
         },
         {
-          "command": "qlikForge.reloadApp",
+          "command": "qlikForge.cleanUnbuild",
           "when": "view == qlikForge.spacesApps && viewItem == app",
           "group": "inline@2"
         },
         {
           "command": "qlikForge.showInExplorer",
-          "when": "view == qlikForge.spacesApps && viewItem == downloadedApp",
-          "group": "inline@1"
-        },
-        {
-          "command": "qlikForge.openInspector",
-          "when": "view == qlikForge.spacesApps && viewItem == downloadedApp",
+          "when": "view == qlikForge.spacesApps && viewItem =~ /^downloadedApp/",
           "group": "inline@2"
-        },
-        {
-          "command": "qlikForge.compareWithCloud",
-          "when": "view == qlikForge.spacesApps && viewItem == downloadedApp",
-          "group": "inline@3"
         },
         {
           "command": "qlikForge.safeBuild",
-          "when": "view == qlikForge.spacesApps && viewItem == downloadedApp",
-          "group": "inline@4"
+          "when": "view == qlikForge.spacesApps && viewItem =~ /^downloadedApp/",
+          "group": "inline@3"
         },
         {
           "command": "qlikForge.showInExplorer",
-          "when": "view == qlikForge.spacesApps && viewItem == downloadedApp",
+          "when": "view == qlikForge.spacesApps && viewItem =~ /^downloaded/",
           "group": "1_local@1"
         },
         {
           "command": "qlikForge.openInspector",
-          "when": "view == qlikForge.spacesApps && viewItem == downloadedApp",
+          "when": "view == qlikForge.spacesApps && viewItem =~ /^downloaded/",
           "group": "1_local@2"
         },
         {
-          "command": "qlikForge.cleanUnbuild",
-          "when": "view == qlikForge.spacesApps && viewItem =~ /^(app|downloadedApp)$/",
+          "command": "qlikForge.showProblems",
+          "when": "view == qlikForge.spacesApps && viewItem =~ /WithProblems$/",
           "group": "1_local@3"
         },
         {
+          "command": "qlikForge.cleanUnbuild",
+          "when": "view == qlikForge.spacesApps && viewItem =~ /^(app$|downloadedApp)/",
+          "group": "1_local@4"
+        },
+        {
+          "command": "qlikForge.downloadPublishedApp",
+          "when": "view == qlikForge.spacesApps && viewItem =~ /^(managedApp|downloadedManagedApp)/",
+          "group": "1_local@4"
+        },
+        {
           "command": "qlikForge.compareWithCloud",
-          "when": "view == qlikForge.spacesApps && viewItem == downloadedApp",
+          "when": "view == qlikForge.spacesApps && viewItem =~ /^downloaded/",
           "group": "2_push@1"
         },
         {
           "command": "qlikForge.safeBuild",
-          "when": "view == qlikForge.spacesApps && viewItem == downloadedApp",
+          "when": "view == qlikForge.spacesApps && viewItem =~ /^downloadedApp/",
           "group": "2_push@2"
         },
         {
           "command": "qlikForge.pushScript",
-          "when": "view == qlikForge.spacesApps && viewItem == downloadedApp",
+          "when": "view == qlikForge.spacesApps && viewItem =~ /^downloadedApp/",
           "group": "2_push@3"
         },
         {
           "command": "qlikForge.testPersonalSandbox",
-          "when": "view == qlikForge.spacesApps && viewItem == downloadedApp",
+          "when": "view == qlikForge.spacesApps && viewItem =~ /^downloadedApp/",
           "group": "3_run@1"
         },
         {
           "command": "qlikForge.reloadApp",
-          "when": "view == qlikForge.spacesApps && viewItem =~ /^(app|downloadedApp)$/",
+          "when": "view == qlikForge.spacesApps && viewItem =~ /^(app$|downloadedApp)/",
+          "group": "3_run@2"
+        },
+        {
+          "command": "qlikForge.reloadPublishedApp",
+          "when": "view == qlikForge.spacesApps && viewItem =~ /^(managedApp|downloadedManagedApp)/",
           "group": "3_run@2"
         },
         {
           "command": "qlikForge.publishSheet",
-          "when": "view == qlikForge.spacesApps && viewItem =~ /^(app|downloadedApp)$/",
+          "when": "view == qlikForge.spacesApps && viewItem =~ /^(app$|managedApp$|downloaded)/",
           "group": "4_publish"
         }
       ],
@@ -485,6 +506,18 @@
         },
         {
           "command": "qlikForge.showInExplorer",
+          "when": "false"
+        },
+        {
+          "command": "qlikForge.showProblems",
+          "when": "false"
+        },
+        {
+          "command": "qlikForge.downloadPublishedApp",
+          "when": "false"
+        },
+        {
+          "command": "qlikForge.reloadPublishedApp",
           "when": "false"
         }
       ]

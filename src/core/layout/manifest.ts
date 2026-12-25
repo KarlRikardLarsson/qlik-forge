@@ -166,7 +166,7 @@ export async function resolveDownloadPaths(
   workspaceRoot: string,
   app: { appId: string; appName: string },
 ): Promise<AppPaths> {
-  return resolveAppPaths(workspaceRoot, app, (await readForgeManifest(workspaceRoot)).apps);
+  return resolveAppPaths(workspaceRoot, app, await discoverDownloadedApps(workspaceRoot));
 }
 
 function appNameWithId(appName: string, id: string): string {
