@@ -197,18 +197,6 @@ export function appObjectPublishArgs(objectId: string, appId: string): string[] 
   return args;
 }
 
-export function appPublishCreateArgs(appId: string, spaceId: string): string[] {
-  const args = ["app", "publish", "create", appId, "--spaceId", spaceId, "--json"];
-  assertNoDataFlagAbsent(args);
-  return args;
-}
-
-export function appPublishUpdateArgs(appId: string, publishedAppId: string): string[] {
-  const args = ["app", "publish", "update", appId, "--targetId", publishedAppId, "--json"];
-  assertNoDataFlagAbsent(args);
-  return args;
-}
-
 export function licenseOverviewArgs(): string[] {
   return ["license", "overview", "--json"];
 }
@@ -261,10 +249,6 @@ export function assertNoDataFlagAbsent(args: string[]): void {
   if (args.includes("--no-data")) {
     throw new Error("Refusing to pass --no-data on a write/build/verify command.");
   }
-}
-
-export function containsNoDataFlag(args: string[]): boolean {
-  return args.includes("--no-data");
 }
 
 export function assertSafeBuildArgs(args: string[]): void {

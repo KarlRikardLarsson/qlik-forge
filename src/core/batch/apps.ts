@@ -1,4 +1,3 @@
-import { join } from "node:path";
 import { listApps } from "../catalog";
 import { DirtyGitError } from "../errors";
 import { discoverDownloadedApps, resolveDownloadPaths } from "../layout/manifest";
@@ -6,7 +5,6 @@ import type {
   BatchItemResult,
   BatchSummary,
   CliExecutor,
-  DownloadedApp,
   QlikApp,
   QlikUser,
   UnbuildCleanupOptions,
@@ -130,8 +128,4 @@ export function formatBatchSummary(title: string, summary: BatchSummary): string
     lines.push(`failed ${item.name}: ${item.reason ?? "failed"}`);
   }
   return lines.join("\n");
-}
-
-export function downloadedAppDirectory(workspaceRoot: string, app: DownloadedApp): string {
-  return join(workspaceRoot, app.srcPath);
 }

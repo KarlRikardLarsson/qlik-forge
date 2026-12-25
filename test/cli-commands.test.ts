@@ -4,8 +4,6 @@ import {
   appListByNameArgs,
   appObjectPropertiesArgs,
   appObjectPublishArgs,
-  appPublishCreateArgs,
-  appPublishUpdateArgs,
   appUnbuildArgs,
   dataProductGetArgs,
   dataProductItemListArgs,
@@ -15,7 +13,6 @@ import {
   automationGetArgs,
   LIST_LIMIT,
   automationListArgs,
-  containsNoDataFlag,
   reloadCreateArgs,
   reloadGetArgs,
   userMeArgs,
@@ -41,7 +38,7 @@ describe("CLI argument builders", () => {
       measures: "measures.json",
     });
     expect(args).toContain("--no-reload");
-    expect(containsNoDataFlag(args)).toBe(false);
+    expect(args).not.toContain("--no-data");
     expect(args).not.toContain("--config");
     expect(args).not.toContain("--script");
     expect(args).not.toContain("--variables");
@@ -64,7 +61,7 @@ describe("CLI argument builders", () => {
 
   it("refuses --no-data on write commands", () => {
     expect(() => assertNoDataFlagAbsent(["app", "build", "--no-data"])).toThrow(/--no-data/);
-    expect(containsNoDataFlag(appObjectPublishArgs("sheet-1", "app-1"))).toBe(false);
+    expect(appObjectPublishArgs("sheet-1", "app-1")).not.toContain("--no-data");
     expect(() =>
       assertSafeBuildArgs(["app", "build", "--app", "app-1", "--no-reload", "--config", "config.yml"]),
     ).toThrow(/--config/);
@@ -100,24 +97,6 @@ describe("CLI argument builders", () => {
       "--json",
       "--limit",
       LIST_LIMIT,
-    ]);
-    expect(appPublishCreateArgs("app-1", "managed-1")).toEqual([
-      "app",
-      "publish",
-      "create",
-      "app-1",
-      "--spaceId",
-      "managed-1",
-      "--json",
-    ]);
-    expect(appPublishUpdateArgs("app-1", "published-1")).toEqual([
-      "app",
-      "publish",
-      "update",
-      "app-1",
-      "--targetId",
-      "published-1",
-      "--json",
     ]);
     expect(licenseOverviewArgs()).toEqual(["license", "overview", "--json"]);
     expect(dataProductItemListArgs()).toEqual([

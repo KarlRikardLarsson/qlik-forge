@@ -90,11 +90,7 @@ export async function cleanUnbuild(
         })
       : [];
 
-  const cleanupOptions = {
-    ...(request.cleanup ?? DEFAULT_CLEANUP_OPTIONS),
-    stripVariables: true,
-    stripScript: true,
-  };
+  const cleanupOptions = request.cleanup ?? DEFAULT_CLEANUP_OPTIONS;
   const cleanup = await cleanupUnbuiltApp(layout.srcDir, cleanupOptions);
   if (layout.otherPrivateDir) {
     await cleanupUnbuiltApp(layout.otherPrivateDir, cleanupOptions);

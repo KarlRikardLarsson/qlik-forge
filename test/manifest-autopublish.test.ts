@@ -2,10 +2,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { appPublishCreateArgs, appPublishUpdateArgs } from "../src/core/cli/commands";
 import {
   readForgeManifest,
-  resolveAutoPublish,
   upsertDownloadedApp,
 } from "../src/core/layout/manifest";
 
@@ -22,14 +20,6 @@ async function tempWorkspace(): Promise<string> {
 }
 
 describe("manifest autoPublish", () => {
-  it("resolves per-app autoPublish over defaults, then false", () => {
-    expect(resolveAutoPublish({ autoPublish: true }, { autoPublish: false })).toBe(true);
-    expect(resolveAutoPublish({ autoPublish: false }, { autoPublish: true })).toBe(false);
-    expect(resolveAutoPublish({}, { autoPublish: true })).toBe(true);
-    expect(resolveAutoPublish({}, { autoPublish: false })).toBe(false);
-    expect(resolveAutoPublish(undefined, undefined)).toBe(false);
-  });
-
   it("initializes defaults.autoPublish to false when creating a manifest", async () => {
     const root = await tempWorkspace();
     await upsertDownloadedApp(root, {
@@ -87,26 +77,5 @@ describe("manifest autoPublish", () => {
       publishedAppId: "published-1",
       targetSpaceId: "managed-1",
     });
-  });
-
-  it("builds documented publish create and update commands", () => {
-    expect(appPublishCreateArgs("app-1", "managed-1")).toEqual([
-      "app",
-      "publish",
-      "create",
-      "app-1",
-      "--spaceId",
-      "managed-1",
-      "--json",
-    ]);
-    expect(appPublishUpdateArgs("app-1", "published-1")).toEqual([
-      "app",
-      "publish",
-      "update",
-      "app-1",
-      "--targetId",
-      "published-1",
-      "--json",
-    ]);
   });
 });

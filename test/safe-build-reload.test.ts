@@ -35,7 +35,7 @@ describe("safe build and reload", () => {
       return { stdout: "built" };
     });
 
-    await safeBuild(cli, { appId: "app-1", directory: dir, noReload: true });
+    await safeBuild(cli, { appId: "app-1", directory: dir });
     const buildCall = cli.calls.find((call) => call.args[1] === "build");
     expect(buildCall?.args).toContain("--no-reload");
     expect(buildCall?.args).not.toContain("--no-data");

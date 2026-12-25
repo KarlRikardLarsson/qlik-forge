@@ -27,13 +27,6 @@ export function emptyForgeManifest(): ForgeManifest {
   return { version: 1, defaults: { ...DEFAULT_MANIFEST_DEFAULTS }, apps: [] };
 }
 
-export function resolveAutoPublish(
-  app: Pick<DownloadedApp, "autoPublish"> | undefined,
-  defaults: ForgeManifestDefaults | undefined,
-): boolean {
-  return app?.autoPublish ?? defaults?.autoPublish ?? false;
-}
-
 export async function readForgeManifest(workspaceRoot: string): Promise<ForgeManifest> {
   try {
     const raw = await readFile(join(workspaceRoot, MANIFEST_RELATIVE_PATH), "utf8");

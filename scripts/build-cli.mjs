@@ -1,11 +1,12 @@
-import { chmod, mkdir, writeFile } from "node:fs/promises";
+import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
 
+await rm("dist", { recursive: true, force: true });
 await mkdir("dist", { recursive: true });
 await writeFile(
   "dist/cli.js",
   `#!/usr/bin/env node
 "use strict";
-const { main } = require("./cli/main.js");
+const { main } = require("../out/cli/main.js");
 main().then((exitCode) => {
   process.exit(exitCode);
 });

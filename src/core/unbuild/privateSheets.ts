@@ -1,5 +1,5 @@
 import { mkdir, readdir, readFile, rename, rm } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { asRecord, readBoolean, readString } from "../parsers/json";
 import { isOauthBotSubject } from "../parsers/user";
 import type { QlikUser } from "../types";
@@ -148,8 +148,4 @@ async function clearDirectoryFiles(directory: string): Promise<void> {
       await rm(join(directory, entry.name));
     }
   }
-}
-
-export function sheetFileName(filePath: string): string {
-  return basename(filePath);
 }

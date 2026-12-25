@@ -1,9 +1,6 @@
 const SECRET_KEY_RE =
   /^(password|passwd|pwd|secret|token|api[-_]?key|access[-_]?token|refresh[-_]?token|client[-_]?secret|authorization)$/i;
 
-const SECRET_VALUE_RE =
-  /(password|secret|token|api[-_]?key)\s*[:=]\s*['"]?([^\s'"]+)/gi;
-
 export function redactSecretsInValue(value: unknown): unknown {
   if (Array.isArray(value)) {
     return value.map((item) => redactSecretsInValue(item));
@@ -43,9 +40,4 @@ export function redactSecretsInYamlText(text: string): string {
     })
     .join("\n")
     .replace(/\n*$/, "\n");
-}
-
-export function containsSecretLikeValue(text: string): boolean {
-  SECRET_VALUE_RE.lastIndex = 0;
-  return SECRET_VALUE_RE.test(text);
 }
