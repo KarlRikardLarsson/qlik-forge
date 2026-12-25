@@ -22,6 +22,7 @@ Use Node.js 20 or newer.
 - Never pass `--no-data` to `qlik app build`, pre-flight `qlik app object properties`, `qlik app script set`, publish, reload, or other write/verify commands.
 - Safe Build scans `apps/<App>/src/` for leftover `script.qvs`, `script.txt`, `variables.json`, and `variable.json` and refuses to build when any are present.
 - Safe Build never passes `--config`, `--script`, `--variables`, `--connections`, or `--app-properties`, and always passes `--no-reload`.
+- Only `qlik app object layout` tells whether a sheet is public. `qlik app object ls` and the unbuilt files do not. Leave out a private sheet that a download brings, unless it was in the files before.
 - Reloads go through `qlik reload create` and `qlik reload get`.
 - Keep download output in `apps/<App name>/src/` and `qlik cloud/<App name>.app.qvs`. Never leave `script.qvs`, `script.txt`, `variables.json`, or `variable.json` in `src/`.
 - Read `resource-map.json` when present. Do not rewrite Qlik Code fields.
@@ -29,7 +30,7 @@ Use Node.js 20 or newer.
 - Personal sandbox builds may run `qlik app script set` only against `sandboxAppId`. Safe Build never touches the load script. Only Push Load Script, after a comparison and confirmation (or `--force`), and a deploy workflow with `deployScript` set to `true` may write it to a development app.
 - Abort if `sandboxAppId` is not verified as a personal-space app from `qlik app get` attributes, `resourceAttributes`, and space metadata. GitHub Actions must keep using `appId`, never `sandboxAppId`.
 - Never log API keys, OAuth client secrets, or unredacted `qlik context create` arguments.
-- The GitHub deploy setup, Create Team Login, and the setup in Create Context and Create Both create access to a tenant, so they need a person's confirmation in the extension. Do not add them to the `qlik-forge` CLI. Pass the client secret to `gh` through stdin only, and never include qlik-cli stdout in an error from a command that returns a secret.
+- The GitHub deploy setup, also in Create Both, creates access to a tenant, so it needs a person's confirmation in the extension. Do not add it to the `qlik-forge` CLI. Pass the client secret to `gh` through stdin only, and never include qlik-cli stdout in an error from a command that returns a secret.
 - Add or update unit tests for parser, cleanup, layout, pre-flight, batch, automation, data product, CLI, tenant connection, GitHub deploy workflow, and inspector changes.
 - Keep the Data Products view hidden unless `qlikForge.hasDataProducts` is true. Do not show a license error popup when the tenant lacks Data Products.
 - Run `npm run typecheck`, `npm run lint`, and `npm test` before opening a pull request. To run them all at once, as CI does, use `scripts/parallel.sh "npm run typecheck" "npm run lint" "npm test"`.

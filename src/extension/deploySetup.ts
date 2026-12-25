@@ -1,12 +1,13 @@
 import { join } from "node:path";
 import * as vscode from "vscode";
-import { NotTenantAdminError, roleLabels, SHARED_CLIENT_NAME } from "../core/cloud/oauthClient";
+import { NotTenantAdminError, roleLabels, SHARED_CLIENT_NAME, type ClientSpace } from "../core/cloud/oauthClient";
 import {
   planDeploySetup,
   runDeploySetup,
+  withCurrentClient,
+  withSpaces,
   WrongFolderError,
   type DeploySetupPlan,
-  type DeploySetupResult,
 } from "../core/gitops/deploySetup";
 import { readGitHubRepository, type GitHubRepository } from "../core/gitops/github";
 import {
@@ -18,7 +19,7 @@ import {
 import { openWorkflowPullRequest, type WorkflowPullRequest } from "../core/gitops/workflowPullRequest";
 import { WorkflowExistsError, writeGitHubDeployWorkflow } from "../core/gitops/write";
 import { getGitStatusForPaths } from "../core/unbuild/gitCheck";
-import { askForRightFolder, type AsAdmin } from "./adminContext";
+import { askForRightFolder, WITHOUT_GITHUB, type AsAdmin } from "./adminContext";
 import { withGitHub } from "./gitHubAccess";
 import { bullets, withProgress } from "./progress";
 import type { Session } from "./session";
@@ -26,9 +27,10 @@ import type { Session } from "./session";
 const MANUAL = "Set Up by Hand";
 const SET_UP = "Set Up";
 const RENEW = "Set Up Again";
+const TRY_AGAIN = "Try GitHub Again";
 const WORKFLOW_ONLY = "Update Workflow Only";
-export const VIEW_PULL_REQUEST = "View Pull Request";
-export const VIEW_SECRETS = "View GitHub Secrets";
+const VIEW_PULL_REQUEST = "View Pull Request";
+const VIEW_SECRETS = "View GitHub Secrets";
 
 /** For what only GitHub needs to know. */
 interface OnGitHub {
@@ -55,7 +57,9 @@ export async function setUpGitHubDeploy(
   }
   await withAdmin(
     "Create GitHub Integration",
-    (contextName) => connectRepository(session, root, forgeVersion, contextName),
+    async (contextName) => {
+      await connectRepository(session, root, forgeVersion, contextName);
+    },
     [
       {
         label: WORKFLOW_ONLY,
@@ -83,82 +87,149 @@ async function updateWorkflow(session: Session, root: string, forgeVersion: stri
   }
 }
 
-async function connectRepository(
+/**
+ * Creates the client that GitHub uses, saves its secrets there, and opens the pull request. The login
+ * on this computer stays as it is. `connected` says what was done before, for Create Both, where the
+ * person can also go on without GitHub. True when the person saw a result.
+ */
+export async function connectRepository(
   session: Session,
-  root: string,
+  root: string | undefined,
   forgeVersion: string,
   contextName: string,
-): Promise<void> {
-  let planned: Awaited<ReturnType<typeof withGitHub<DeploySetupPlan>>>;
+  connected?: string,
+): Promise<boolean> {
+  let ready;
   try {
-    planned = await withGitHub(session, root, MANUAL, () => planDeploySetup(session.cli(), root, undefined, contextName));
+    ready = await withGitHub(session, root, connected ? WITHOUT_GITHUB : MANUAL, async (folder) => ({
+      folder,
+      plan: await planDeploySetup(session.cli(), folder, undefined, contextName),
+    }));
   } catch (error) {
-    await handleBlocked(session, root, forgeVersion, error);
-    return;
+    await handleBlocked(session, root, forgeVersion, error, Boolean(connected));
+    return false;
   }
-  if (planned === "skipped") {
+  if (ready === "skipped" && root && !connected) {
     await writeWorkflowByHand(session, root, forgeVersion);
   }
-  if (!planned || planned === "skipped") {
-    return;
+  if (!ready || ready === "skipped") {
+    return false;
   }
-  const plan = planned.value;
+  const { folder } = ready.value;
+  let { plan } = ready.value;
+  // A repository that is set up already can also just get the latest workflow, so that question comes first.
+  if (plan.choices.length > 0 && !(plan.existingClient && isConnected(plan))) {
+    const spaces = await pickSpaces(plan);
+    if (!spaces) {
+      return false;
+    }
+    plan = withSpaces(plan, spaces);
+  }
 
-  const choice = await confirmPlan(plan);
+  const choice = await confirmPlan(plan, !connected);
   if (choice === MANUAL) {
-    await writeWorkflowByHand(session, root, forgeVersion);
-    return;
+    await writeWorkflowByHand(session, folder, forgeVersion);
+  } else if (choice === WORKFLOW_ONLY) {
+    await addWorkflow(session, plan, folder, forgeVersion);
+  } else if (choice) {
+    return runAndShow(session, plan, folder, forgeVersion, connected);
   }
-  if (choice === WORKFLOW_ONLY) {
-    await addWorkflow(session, plan, root, forgeVersion);
-    return;
-  }
-  if (!choice) {
-    return;
-  }
-
-  let result: DeploySetupResult;
-  try {
-    result = await withProgress("Setting up GitHub deployment", (report) =>
-      runDeploySetup(session.cli(), plan, {
-        onProgress: (message) => {
-          session.log(`GitHub deployment: ${message}`);
-          report(message);
-        },
-      }),
-    );
-  } catch (error) {
-    await handleBlocked(session, root, forgeVersion, error);
-    return;
-  }
-
-  const remaining = [...result.problems, ...deployWarnings(plan)];
-  const summary = `${plan.repository.name} is connected to ${plan.tenantHost}.`;
-  await addWorkflow(session, plan, root, forgeVersion, summary, remaining);
+  return choice === WORKFLOW_ONLY;
 }
 
-async function addWorkflow(
+async function runAndShow(
   session: Session,
-  plan: OnGitHub,
+  confirmed: DeploySetupPlan,
   root: string,
   forgeVersion: string,
-  summary = "",
-  problems: string[] = [],
+  connected: string | undefined,
+): Promise<true> {
+  const before = connected ? [connected] : [];
+  let plan = confirmed;
+  for (;;) {
+    try {
+      const { problems } = await withProgress("Setting up GitHub deployment", (report) =>
+        runDeploySetup(session.cli(), plan, {
+          onProgress: (message) => {
+            session.log(`GitHub deployment: ${message}`);
+            report(message);
+          },
+        }),
+      );
+      const workflow = await publishWorkflow(plan, root, forgeVersion);
+      await showResult(
+        session,
+        `${plan.repository.name} is connected to ${plan.tenantHost}.`,
+        [...before, workflow.text],
+        [...problems, ...deployWarnings(plan), ...workflow.problems],
+        { ...(workflow.url ? { [VIEW_PULL_REQUEST]: workflow.url } : {}), [VIEW_SECRETS]: secretsPage(plan) },
+      );
+      return true;
+    } catch (error) {
+      session.log(errorText(error));
+      const again = await vscode.window.showErrorMessage(
+        "GitHub is not connected yet.",
+        { modal: true, detail: [...before, errorText(error)].join("\n\n") },
+        TRY_AGAIN,
+      );
+      if (!again) {
+        return true;
+      }
+      // The failed attempt can have created the client.
+      const current = plan;
+      plan = await withCurrentClient(session.cli(), current).catch(() => current);
+    }
+  }
+}
+
+/** Stays until the person closes it, so that each link can be used. */
+async function showResult(
+  session: Session,
+  message: string,
+  lines: string[],
+  problems: string[],
+  links: Record<string, string>,
 ): Promise<void> {
-  const workflow = await publishWorkflow(plan, root, forgeVersion);
-  const { url } = workflow;
-  const remaining = [...problems, ...workflow.problems];
-  const message = [summary, workflow.text].filter(Boolean).join(" ");
-  session.log([message, ...(url ? [url] : []), ...remaining].join("\n"));
+  session.log([message, ...lines, ...problems, ...Object.values(links)].join("\n"));
+  const show = problems.length > 0 ? vscode.window.showWarningMessage : vscode.window.showInformationMessage;
+  const detail = [...lines, ...(problems.length > 0 ? [`Needs your attention:\n${bullets(problems)}`] : [])].join("\n\n");
+  let buttons = Object.keys(links);
+  while (buttons.length > 0) {
+    const choice = await show(message, { modal: true, detail }, ...buttons);
+    if (!choice) {
+      return;
+    }
+    await vscode.env.openExternal(vscode.Uri.parse(links[choice]!));
+    buttons = buttons.filter((button) => button !== choice);
+  }
+}
+
+async function pickSpaces({ choices }: DeploySetupPlan): Promise<ClientSpace[] | undefined> {
+  const picked = await vscode.window.showQuickPick(
+    choices.map((space) => ({ label: space.name, description: roleLabels(space), space })),
+    {
+      title: "Create GitHub Integration",
+      placeHolder: "Choose the spaces that GitHub deploys to. It cannot see any other.",
+      canPickMany: true,
+      ignoreFocusOut: true,
+      matchOnDescription: true,
+    },
+  );
+  return picked?.map(({ space }) => space);
+}
+
+async function addWorkflow(session: Session, plan: OnGitHub, root: string, forgeVersion: string): Promise<void> {
+  const { text, url, problems } = await publishWorkflow(plan, root, forgeVersion);
+  session.log([text, ...(url ? [url] : []), ...problems].join("\n"));
   const actions = [...(url ? [VIEW_PULL_REQUEST] : []), VIEW_SECRETS];
   const shown =
-    remaining.length > 0
+    problems.length > 0
       ? vscode.window.showWarningMessage(
-          message,
-          { modal: true, detail: `Needs your attention:\n${bullets(remaining)}` },
+          text,
+          { modal: true, detail: `Needs your attention:\n${bullets(problems)}` },
           ...actions,
         )
-      : vscode.window.showInformationMessage(message, ...actions);
+      : vscode.window.showInformationMessage(text, ...actions);
   void shown.then((choice) => {
     const link = choice === VIEW_SECRETS ? secretsPage(plan) : choice && url;
     if (link) {
@@ -168,11 +239,11 @@ async function addWorkflow(
 }
 
 /** GitHub shows the names of the secrets there, and when each one was saved. */
-export function secretsPage({ repository }: OnGitHub): string {
+function secretsPage({ repository }: OnGitHub): string {
   return `https://github.com/${repository.name}/settings/secrets/actions`;
 }
 
-export interface PublishedWorkflow {
+interface PublishedWorkflow {
   text: string;
   url?: string;
   problems: string[];
@@ -182,7 +253,7 @@ export interface PublishedWorkflow {
  * Opens a pull request with the workflow, so nothing deploys before someone merges it.
  * If GitHub refuses, the file goes to the open folder instead.
  */
-export async function publishWorkflow(
+async function publishWorkflow(
   plan: OnGitHub,
   root: string,
   forgeVersion: string,
@@ -223,7 +294,7 @@ async function describePullRequest(
   ].join(" ");
 }
 
-async function confirmPlan(plan: DeploySetupPlan): Promise<string | undefined> {
+async function confirmPlan(plan: DeploySetupPlan, canDoByHand: boolean): Promise<string | undefined> {
   const connected = Boolean(plan.existingClient) && isConnected(plan);
   const qlik = [
     describeClient(plan),
@@ -233,13 +304,14 @@ async function confirmPlan(plan: DeploySetupPlan): Promise<string | undefined> {
   const detail = [
     ...(connected ? ["This repository is already set up. Set it up again after you add apps from other spaces, or to renew the secret. To get only the latest workflow, in a pull request, choose Update Workflow Only."] : []),
     `Qlik Cloud, ${plan.tenantHost} (${plan.contextName}):\n${bullets(qlik)}`,
-    `GitHub, ${plan.repository.name}:\n${bullets(gitHubSteps(plan, plan.clientName))}`,
+    `GitHub, ${plan.repository.name}:\n${bullets(gitHubSteps(plan))}`,
+    "Your own login on this computer stays as it is.",
     ...(warnings.length > 0 ? [`Note:\n${bullets(warnings)}`] : []),
   ].join("\n\n");
   return vscode.window.showWarningMessage(
     `Let ${plan.repository.name} deploy to ${plan.tenantHost}?`,
     { modal: true, detail },
-    ...(connected ? [WORKFLOW_ONLY, RENEW] : [SET_UP, MANUAL]),
+    ...(connected ? [WORKFLOW_ONLY, RENEW] : [SET_UP, ...(canDoByHand ? [MANUAL] : [])]),
   );
 }
 
@@ -248,21 +320,21 @@ function replacedGitHubSecrets({ repository }: OnGitHub): string[] {
 }
 
 /** Whether the repository has all the secrets. GitHub does not tell for which tenant. */
-export function isConnected(plan: OnGitHub): boolean {
+function isConnected(plan: OnGitHub): boolean {
   return replacedGitHubSecrets(plan).length === requiredGitHubSecrets("oauth").length;
 }
 
 /** What the setup changes on GitHub, for a confirmation. */
-export function gitHubSteps(plan: DeploySetupPlan, clientName: string): string[] {
+function gitHubSteps(plan: DeploySetupPlan): string[] {
   const replaced = replacedGitHubSecrets(plan);
   return [
     `Save ${requiredGitHubSecrets("oauth").join(", ")}.${replaced.length > 0 ? ` This replaces ${replaced.join(", ")}.` : ""}`,
     `Open a pull request that adds only ${GITHUB_DEPLOY_WORKFLOW_PATH}. Nothing deploys before you merge it.`,
-    `Everyone who can push to the repository can use this access${clientName === SHARED_CLIENT_NAME ? ", which includes every space that the team's client is in" : ""}.`,
+    `Everyone who can push to the repository can use this access${plan.clientName === SHARED_CLIENT_NAME ? ", which includes every space that the client is in" : ""}.`,
   ];
 }
 
-export function deployWarnings({ repository: { defaultBranch }, warnings }: DeploySetupPlan): string[] {
+function deployWarnings({ repository: { defaultBranch }, warnings }: DeploySetupPlan): string[] {
   return defaultBranch && defaultBranch !== "main"
     ? [
         ...warnings,
@@ -271,29 +343,31 @@ export function deployWarnings({ repository: { defaultBranch }, warnings }: Depl
     : warnings;
 }
 
-export function describeClient({ clientName, existingClient, replacedSecrets }: DeploySetupPlan): string {
+function describeClient({ clientName, existingClient, replacedSecrets }: DeploySetupPlan): string {
   if (!existingClient) {
-    return `Create the trusted OAuth client "${clientName}". Create Team Login lets the team use it too.`;
+    return `Create the trusted OAuth client "${clientName}" for GitHub. Its bot user takes one Professional license.`;
   }
   const secret = `Create a new secret for the OAuth client "${clientName}".`;
   if (clientName === SHARED_CLIENT_NAME) {
-    return `${secret} ${replacedSecrets.length > 0 ? "GitHub's old secret stops working. " : ""}The team's secrets keep working.`;
+    return `${secret} ${replacedSecrets.length > 0 ? "GitHub's old secret stops working. " : ""}Its other secrets keep working.`;
   }
   return `${secret} Its old secrets stop working.`;
 }
 
 async function handleBlocked(
   session: Session,
-  root: string,
+  root: string | undefined,
   forgeVersion: string,
   error: unknown,
+  /** Create Both, which goes on without GitHub instead of by hand. */
+  isBoth: boolean,
 ): Promise<void> {
-  if (error instanceof NotTenantAdminError) {
+  if (error instanceof NotTenantAdminError && root && !isBoth) {
     await offerManualSetup(session, root, forgeVersion, error.message);
     return;
   }
   if (error instanceof WrongFolderError) {
-    await askForRightFolder(error.message, error.help, false);
+    await askForRightFolder(error.message, error.help, isBoth);
     return;
   }
   session.showError(error);
@@ -386,8 +460,6 @@ async function writeAndOpen(
   const result = await writeGitHubDeployWorkflow(root, authMode, forgeVersion, { overwrite });
   await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(result.path));
 }
-
-
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);

@@ -27,7 +27,7 @@ const { values: options, positionals } = parseArgs({
 const codeServer = process.env.CODE_SERVER ?? "code-server";
 const evidence = resolve(options.evidence);
 
-const journeys = { cli, browse, setup, connected, team, download, build, sandbox };
+const journeys = { cli, browse, setup, connected, yourself, download, build, sandbox };
 const [action = "run", ...names] = positionals;
 if (action === "doctor") {
   doctor();
@@ -386,7 +386,7 @@ async function browse(t) {
   assert.ok((await t.calls()).includes("context rm demo"));
 }
 
-/** An admin on a new tenant connects, and sets up the team login and GitHub in one go. */
+/** An admin on a new tenant connects as themselves, and gives GitHub a client of its own, in one go. */
 async function setup(t) {
   const tenant = await signInServer(t);
   await writeFile(join(t.sim, "contexts.json"), "[]");
@@ -394,7 +394,6 @@ async function setup(t) {
   const list = t.page.locator(".quick-input-list");
   const dialog = t.page.locator(".monaco-dialog-box");
   const github = async () => JSON.parse(await readFile(join(t.sim, "github.json"), "utf8"));
-  const accept = () => t.page.keyboard.press("Enter");
   const connect = async () => {
     await t.page.getByText("You need to be a tenant admin").waitFor();
     await t.type(tenant);
@@ -421,7 +420,7 @@ async function setup(t) {
 
   t.step("button Create GitHub Integration");
   await t.page.locator(".welcome-view").getByRole("button", { name: "Create GitHub Integration", exact: true }).click();
-  await t.page.locator(".monaco-dialog-box").waitFor();
+  await dialog.waitFor();
   await t.shot("needs-context");
   await t.dialog("The GitHub integration needs a context first", "Create Both");
 
@@ -447,37 +446,39 @@ async function setup(t) {
   await t.shot("api-key");
   await t.type("admin-key");
   await list.getByText("Development").click();
-  await accept();
+  await t.shot("choose-spaces");
+  await t.page.keyboard.press("Enter");
   await dialog.waitFor();
   await t.shot("confirm");
   assert.ok(!(await t.calls()).some((call) => / (create|rm) /.test(call.replace("context create", ""))), "nothing before the confirmation");
 
-  // GitHub fails after the client was created. Only that part is tried again.
+  // GitHub fails after the client was created. Trying again uses the same client.
   await writeFile(join(t.sim, "github.json"), JSON.stringify({ ...(await github()), refuseSecrets: true }));
-  await t.dialog(["Create the trusted OAuth client", "Create a secret of its own for GitHub", "GitHub, acme/reports", "Development: Can edit"], "Set Up");
+  await t.dialog(["Let acme/reports deploy", "Create the trusted OAuth client", "for GitHub", "Development: Can edit", "Your own login on this computer stays"], "Set Up");
   await dialog.filter({ hasText: "GitHub is not connected yet." }).waitFor();
   await t.shot("github-failed");
   await writeFile(join(t.sim, "github.json"), JSON.stringify({ ...(await github()), refuseSecrets: false }));
-  await t.dialog(["GitHub integration: not done.", "HTTP 502", "Team login: done."], "Try GitHub Again");
-  await dialog.filter({ hasText: "is set up." }).waitFor();
+  await t.dialog(["You are connected as yourself, with 127.", "HTTP 502"], "Try GitHub Again");
+  await dialog.filter({ hasText: "is connected to" }).waitFor();
   await t.shot("done");
-  await t.dialog(["GitHub integration: done. acme/reports is connected", "Opened a pull request", "Team login: done.", "uses it, as 127-team", "you can delete the key", "View Pull Request", "View GitHub Secrets"], "Copy Team Login");
-  await t.dialog("Copied the team login", "Cancel");
-  await t.page.getByText("Tenant: 127-team").waitFor();
-  const created = (await t.calls()).filter((call) => call.startsWith("oauth-client") && call.includes("create"));
+  await t.dialog(["acme/reports is connected to", "You are connected as yourself, with 127.", "Opened a pull request", "View Pull Request", "View GitHub Secrets"], "Cancel");
+  await t.page.getByText("Tenant: 127").waitFor();
+  const calls = await t.calls();
   assert.deepEqual(
-    created.map((call) => call.split(" --")[0]),
-    ["oauth-client create", "oauth-client client-secret create", "oauth-client client-secret create"],
+    calls.filter((call) => call.startsWith("oauth-client") && call.includes("create")).map((call) => call.split(" --")[0]),
+    ["oauth-client create", "oauth-client client-secret create"],
     "one client, also after the retry",
   );
-  const [client] = JSON.parse(await readFile(join(t.sim, new URL(tenant).host, "clients.json"), "utf8"));
-  assert.equal(client.clientSecrets.length, 2, "the secret of the failed attempt is gone");
+  assert.equal(calls.filter((call) => call.startsWith("context create")).length, 1, "only the person's own context");
+  assert.ok(!calls.some((call) => call.includes("--oauth-client-id")), "the client does not get a context");
+  const [client] = JSON.parse(await readFile(join(tenantFolder(t, tenant), "clients.json"), "utf8"));
+  assert.equal(client.clientSecrets.length, 1, "the secret of the failed attempt is gone");
   const saved = await github();
   assert.deepEqual(Object.keys(saved.secrets), ["QLIK_TENANT_URL", "QLIK_OAUTH_CLIENT_ID", "QLIK_OAUTH_CLIENT_SECRET"]);
   assert.match(saved.variables.QLIK_OAUTH_SECRET_HINT, /^team-client s/);
   assert.equal(saved.pulls.length, 1);
 
-  // Without a GitHub sign-in, it goes on only when the person says so.
+  // Without a GitHub sign-in, it goes on only when the person says so, and the end repeats it.
   await rm(join(t.sim, "github.json"));
   await writeFile(join(t.sim, "contexts.json"), "[]");
   await t.command("Qlik Forge: Create Both");
@@ -486,33 +487,21 @@ async function setup(t) {
   await t.dialog(["GitHub is not ready yet", "The GitHub CLI is not signed in"], "Continue Without GitHub");
   await connect();
   await t.type("admin-key");
-  await t.pick("Create One More Secret for the Team Login");
-  await list.getByText("Development").waitFor();
-  await accept();
-  await t.dialog("Create a new secret", "Set Up");
-  await dialog.filter({ hasText: "is set up, without GitHub." }).waitFor();
+  await dialog.filter({ hasText: "but GitHub is not" }).waitFor();
   await t.shot("without-github");
-  await t.dialog(["GitHub integration: not done, as you chose", "Team login: done."], "Cancel");
+  await t.dialog(["127 is connected, but GitHub is not.", "Run Create GitHub Integration"], "OK");
 
-  // Create Context offers an admin the team login, and nothing about GitHub.
+  // Create Context only connects.
   await writeFile(join(t.sim, "contexts.json"), "[]");
   await t.command("Qlik Forge: Create Context");
+  await list.getByText("Personal API Key").waitFor();
+  await t.shot("sign-in-choices");
   await t.pick("Personal API Key");
   await t.type(tenant);
   await t.page.getByText("To create one, open the tenant").waitFor();
   await t.type("admin-key");
-  await list.getByText("Create One More Secret for the Team Login").waitFor();
-  await t.shot("context-only");
-  assert.ok(!(await list.innerText()).includes("GitHub"));
-  await t.pick("Create One More Secret for the Team Login");
-  await list.getByText("Development").waitFor();
-  await accept();
-  await t.dialog(["Create a new secret", "Connect this computer"], "Set Up");
-  const done = t.page.locator(".monaco-dialog-box").filter({ hasText: "is set up." });
-  await done.waitFor();
-  assert.ok(!(await done.innerText()).includes("GitHub"));
-  await t.dialog("Team login: done.", "Copy Team Login");
-  await t.notice("Copied the team login");
+  await t.notice("Connected 127 as Demo User");
+  assert.equal(await dialog.count(), 0);
 }
 
 /** With a tenant connected, no key is asked for, and a folder of another tenant is left alone. */
@@ -536,10 +525,13 @@ async function connected(t) {
   await list.getByText("Development").click();
   await t.page.keyboard.press("Enter");
   await t.dialog("Create the trusted OAuth client", "Set Up");
-  await t.dialog(["as 127-team", "acme/reports is connected"], "Cancel");
-  assert.ok(!(await t.calls()).some((call) => call.includes("--api-key")), "no key was needed");
+  await t.dialog(["with demo", "acme/reports is connected"], "Cancel");
+  await t.page.getByText("Tenant: demo").waitFor();
+  assert.ok(!(await t.calls()).some((call) => call.startsWith("context create")), "no key was needed");
 
-  // The team login is active now, and it cannot create clients. The admin's context still can.
+  // The login that earlier versions shared cannot create clients. The admin's own still can.
+  await useTeamContext(t, tenant);
+  await t.command("Qlik Forge: Refresh");
   await t.page.getByText("Tenant: 127-team").waitFor();
   await t.command("Qlik Forge: Create GitHub Integration");
   await list.getByText("Use demo").waitFor();
@@ -560,7 +552,7 @@ async function connected(t) {
   await t.page.getByText("To create one, open the tenant").waitFor();
   await t.type("admin-key");
   await t.dialog("This repository is already set up", "Cancel");
-  await waitFor("the team login to be active again", async () => (await t.calls()).at(-1) && JSON.parse(await readFile(contexts, "utf8")).find(({ current }) => current)?.name === "127-team");
+  await waitFor("the first login to be active again", async () => JSON.parse(await readFile(contexts, "utf8")).find(({ current }) => current)?.name === "127-team");
 
   // The repository has the secrets of another tenant's client.
   await writeFile(join(t.sim, "github.json"), JSON.stringify({ ...(await github()), variables: { QLIK_OAUTH_SECRET_HINT: "elsewhere s1" } }));
@@ -570,13 +562,13 @@ async function connected(t) {
   await dialog.waitFor();
   await t.shot("wrong-repository");
   await t.dialog(["This folder belongs to another tenant", "acme/reports already has Qlik secrets", "delete its secrets"], "Cancel");
+
+  // Create Both also moves the person from the shared login to their own.
   await t.command("Qlik Forge: Create Both");
   await t.pick("Use the Connected Tenant (127-team)");
   await t.pick("Use 127");
   await t.dialog("acme/reports already has Qlik secrets", "Continue Without GitHub");
-  await list.getByText("Create One More Secret for the Team Login").waitFor();
-  assert.ok(!(await list.innerText()).includes("GitHub"));
-  await t.page.keyboard.press("Escape");
+  await t.dialog("127 is connected, but GitHub is not.", "OK");
 
   // The folder's apps come from this tenant, and the person connects a new one.
   assert.equal((await t.cli("unbuild", "app-stock", "--json")).code, 0);
@@ -594,63 +586,58 @@ async function connected(t) {
   assert.deepEqual([(await changed()).filter((call) => !call.startsWith("app ")), await github()], before);
 }
 
-/** An admin creates the login that the team shares, and a colleague connects with it. */
-async function team(t) {
+/** Someone who still has the login that earlier versions shared switches to their own. */
+async function yourself(t) {
   const tenant = await signInServer(t);
+  const contexts = join(t.sim, "contexts.json");
+  const folder = tenantFolder(t, tenant);
+  await useTeamContext(t, tenant);
+  await writeFile(contexts, JSON.stringify(JSON.parse(await readFile(contexts, "utf8")).filter(({ name }) => name !== "demo")));
+  assert.equal((await t.cli("unbuild", "app-stock", "--json")).code, 0);
+  // The sandbox of an earlier test belongs to the bot user.
+  assert.equal((await t.cli("sandbox", "app-stock", "--no-reload", "--json")).code, 0);
+  const sandboxOf = async () => JSON.parse(await t.read(".qlik-forge/manifest.json")).apps[0].sandboxAppId;
+  const owner = async (id) => JSON.parse(await readFile(join(folder, "apps.json"), "utf8")).find((app) => app.id === id).ownerId;
+  const botSandbox = await sandboxOf();
+  assert.equal(await owner(botSandbox), "bot-1");
+
   await t.launch();
-  await t.row("Development").waitFor();
-  const chooseSpace = async (name) => {
-    await t.page.locator(".quick-input-list [role=checkbox], .quick-input-list [role=option]").filter({ hasText: name }).first().click();
-    await t.page.keyboard.press("Enter");
-  };
-
-  await t.command("Qlik Forge: Create Team Login");
-  await t.page.locator(".quick-input-list").getByText("Development").waitFor();
-  await t.shot("choose-spaces");
-  await chooseSpace("Development");
-  await t.dialog(["Create a team login", "takes one Professional license", "Development: Can edit"], "Create");
-  const ready = t.page.locator(".monaco-dialog-box").filter({ hasText: "is ready" });
-  await ready.waitFor();
-  assert.ok(!(await ready.innerText()).includes("secret-s1"), "the secret must not be on the screen");
-  await t.shot("ready");
-  await t.dialog(["This computer now uses it, as 127-team", "password manager"], "Copy Team Login");
   await t.page.getByText("Tenant: 127-team").waitFor();
-  const calls = await t.calls();
-  assert.ok(calls.some((call) => call.startsWith("space assignment create --spaceId s-dev") && call.includes("bot-1")));
-  assert.equal(calls.filter((call) => call.startsWith("space assignment create")).length, 1, "only the chosen space");
+  await t.expand("Development");
+  await waitFor("the row to say local", async () => (await t.row("Stock").innerText()).includes("local"));
+  const test = "Test in Personal Sandbox (Build & Reload)";
+  const before = (await t.calls()).filter((call) => call.startsWith("app create")).length;
+  await t.menu("Stock", test);
+  await t.dialog("Connect as yourself to test this app.", "Cancel");
+  assert.equal((await t.calls()).filter((call) => call.startsWith("app create")).length, before, "Cancel creates nothing");
 
-  // The bot user is no admin, so the command offers the login that is.
-  await t.command("Qlik Forge: Create Team Login");
-  await t.pick("Use demo");
-  await t.pick("Add It to More Spaces");
-  await chooseSpace("Production");
-  await t.dialog("Production: Can view and Can publish", "Add");
-  await t.notice("is in the spaces you chose");
-  assert.equal((await t.calls()).filter((call) => call.startsWith("oauth-client client-secret create")).length, 0);
-
-  // A colleague has no context for the tenant yet.
-  await writeFile(join(t.sim, "contexts.json"), "[]");
-  await t.command("Qlik Forge: Create Context");
-  await t.pick("Team Login");
-  await t.type("something else");
-  await t.page.getByText("This is not a team login").first().waitFor();
-  await t.type(`${tenant} team-client secret-s1`);
-  await t.notice("Connected 127-team as");
-  await t.row("Development").waitFor();
-  await t.shot("colleague-connected");
-
-  // Someone without a login gets an explanation. A client that is in no space gets one too.
-  const spaces = await readFile(join(tenantFolder(t, tenant), "spaces.json"), "utf8");
-  await writeFile(join(t.sim, "contexts.json"), "[]");
-  await t.command("Qlik Forge: Create Context");
-  await t.pick("I Have None of These");
+  await t.menu("Stock", test);
   await t.page.locator(".monaco-dialog-box").waitFor();
-  await t.shot("no-login");
-  await t.dialog(["paste an API key once", "Administration > OAuth"], "Cancel");
-  await writeFile(join(tenantFolder(t, tenant), "spaces.json"), "[]");
+  await t.shot("connect-as-yourself");
+  await t.dialog(["nobody can open it", "your personal space"], "Connect as Yourself");
+  await t.page.getByText("To create one, open the tenant").waitFor();
+  await t.type("my-key");
+  await t.notice("Sandbox [Sandbox] Stock reloaded (SUCCEEDED)");
+  await t.page.getByText("Tenant: 127 ·").waitFor();
+  await t.shot("own-sandbox");
+  assert.notEqual(await sandboxOf(), botSandbox);
+  assert.equal(await owner(await sandboxOf()), "user-1");
+
+  // The list of tenants offers the switch too, now with the login that is on this computer.
+  await t.command("Qlik Forge: Switch Tenant");
+  await t.pick("127-team");
+  await t.page.getByText("Tenant: 127-team").waitFor();
+  await t.command("Qlik Forge: Switch Tenant");
+  await t.page.locator(".quick-input-list").getByText("Connect as Yourself").waitFor();
+  await t.shot("switch-tenant");
+  await t.page.locator(".quick-input-list [role=option]").filter({ hasText: "Connect as Yourself" }).click();
+  await t.pick("Use 127");
+  await t.page.getByText("Tenant: 127 ·").waitFor();
+
+  // A client that is in no space gets an explanation.
+  await writeFile(contexts, "[]");
+  await writeFile(join(folder, "spaces.json"), "[]");
   await t.command("Qlik Forge: Create Context");
-  await t.page.locator(".quick-input-list").getByText("Client ID and Secret", { exact: true }).waitFor();
-  await t.shot("sign-in-choices");
   await t.pick("Client ID and Secret");
   await t.type(tenant);
   await t.page.getByText("OAuth client ID").waitFor();
@@ -660,15 +647,14 @@ async function team(t) {
   await t.page.locator(".monaco-dialog-box").waitFor();
   await t.shot("no-spaces");
   await t.dialog(["it cannot see any spaces", "Professional license"], "OK");
-  await writeFile(join(tenantFolder(t, tenant), "spaces.json"), spaces);
-  await t.command("Qlik Forge: Refresh");
+}
 
-  assert.equal((await t.cli("unbuild", "app-stock", "--json")).code, 0);
-  await t.expand("Development");
-  await waitFor("the row to say local", async () => (await t.row("Stock").innerText()).includes("local"));
-  await t.menu("Stock", "Test in Personal Sandbox (Build & Reload)");
-  await t.dialog("Nobody can open this sandbox", "Cancel");
-  assert.ok(!(await t.calls()).some((call) => call.startsWith("app create")), "Cancel must not create a sandbox");
+/** Makes the login active that earlier versions let a whole team share. */
+async function useTeamContext(t, server) {
+  const file = join(t.sim, "contexts.json");
+  const others = JSON.parse(await readFile(file, "utf8")).map((entry) => ({ ...entry, current: false }));
+  await writeFile(file, JSON.stringify([...others, { name: "127-team", server, clientId: "team-client", current: true }]));
+  t.step("the shared login of an earlier version is active");
 }
 
 function tenantFolder(t, url) {
@@ -712,11 +698,12 @@ async function download(t) {
   await t.expand("Development");
   await t.time("download one app", async () => {
     await t.button("Stock", "Download App");
-    await t.notice("Downloaded Stock to");
+    await t.notice(/Downloaded Stock to .*Left out 1 private sheet: My scratch\./);
   });
   await waitFor("the row to say local", async () => (await t.row("Stock").innerText()).includes("local"));
   await t.shot("downloaded");
   assert.ok(existsSync(t.path("apps/Stock/src/objects/sheet-1.json")));
+  assert.ok(!existsSync(t.path("apps/Stock/src/objects/sheet-3.json")), "a private sheet stays out of the files");
   t.commit();
 
   // The list refreshes half a second after a download. See the feature's gotchas.
@@ -798,6 +785,17 @@ async function sandbox(t) {
   const { sandboxAppId } = JSON.parse(await t.read(".qlik-forge/manifest.json")).apps[0];
   assert.match((await t.cloud(sandboxAppId)).script, /^\/\/ Stock/);
   assert.equal(Object.keys((await t.cloud(sandboxAppId)).objects).length, 2);
+
+  // Only the private sheets are offered.
+  await t.menu("Stock", "Publish Sheet");
+  const sheets = t.page.locator(".quick-input-list");
+  await sheets.getByText("My scratch").waitFor();
+  await t.shot("publish-sheet");
+  assert.ok(!(await sheets.innerText()).includes("overview"));
+  await sheets.getByText("My scratch").click();
+  await t.page.keyboard.press("Enter");
+  await t.notice("Published My scratch");
+  assert.equal((await t.cloud("app-stock")).objects["sheet-3"].published, true);
 
   await t.editCloud("app-stock", (content) => {
     content.script = "FAIL_RELOAD";

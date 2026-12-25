@@ -2,14 +2,12 @@ import * as vscode from "vscode";
 import { formatBatchSummary } from "../core/batch/apps";
 import { listSpacesWithApps } from "../core/catalog";
 import type { ConnectTenantRequest } from "../core/context/connect";
-import { parseTeamLogin, teamContext } from "../core/context/teamLogin";
 import { defaultContextNameFromTenantUrl, normalizeContextName, normalizeTenantUrl } from "../core/context/tenant";
 import type { BatchSummary, QlikApp, QlikContext } from "../core/types";
 import { downloadedApps, findAppForPath } from "./paths";
 import type { Session } from "./session";
 
-const OAUTH_CLIENT_HELP =
-  "https://help.qlik.com/en-US/cloud-services/Subsystems/Hub/Content/Sense_Hub/Admin/mc-create-oauth-client.htm";
+export const AS_YOURSELF = "Connect as Yourself";
 
 type Report = (message: string, increment?: number) => void;
 
@@ -90,12 +88,15 @@ export async function pickLocalApp(session: Session, title: string): Promise<Qli
   return pick(session, title, Promise.resolve(apps));
 }
 
-type TenantChoice = { action: "switch" | "remove"; name: string } | { action: "connect" };
+type TenantChoice = { action: "switch" | "remove"; name: string } | { action: "connect" } | { action: "as-yourself" };
+
+/** What earlier versions called the contexts of the login that a team shared. */
+const TEAM_CONTEXT = /-team(-\d+)?$/;
 
 /** The tenants, each with a button to remove it. */
 export function pickTenant(contexts: QlikContext[]): Promise<TenantChoice | undefined> {
   const remove: vscode.QuickInputButton = { iconPath: new vscode.ThemeIcon("trash"), tooltip: "Remove Tenant" };
-  const picker = vscode.window.createQuickPick<vscode.QuickPickItem & { name?: string }>();
+  const picker = vscode.window.createQuickPick<vscode.QuickPickItem & { name?: string; asYourself?: boolean }>();
   picker.title = "Switch Tenant";
   picker.placeholder = "Choose the tenant to work in";
   picker.matchOnDetail = true;
@@ -107,6 +108,9 @@ export function pickTenant(contexts: QlikContext[]): Promise<TenantChoice | unde
       buttons: [remove],
       name,
     })),
+    ...(contexts.some(({ name, current }) => current && TEAM_CONTEXT.test(name))
+      ? [{ label: `$(account) ${AS_YOURSELF}...`, detail: "Instead of the login that the team shared", asYourself: true }]
+      : []),
     { label: "$(add) Create Context..." },
   ];
   return new Promise((resolve) => {
@@ -117,7 +121,7 @@ export function pickTenant(contexts: QlikContext[]): Promise<TenantChoice | unde
     picker.onDidAccept(() => {
       const [item] = picker.selectedItems;
       if (item) {
-        choose(item.name ? { action: "switch", name: item.name } : { action: "connect" });
+        choose(item.name ? { action: "switch", name: item.name } : { action: item.asYourself ? "as-yourself" : "connect" });
       }
     });
     picker.onDidTriggerItemButton(({ item }) => item.name && choose({ action: "remove", name: item.name }));
@@ -165,23 +169,9 @@ export async function promptConnectTenant(
     }
   };
 
-  let method = adminOnly ? "api-key" : await askAuthMethod(title);
-  if (method === "none") {
-    method = await explainFirstLogin();
-  }
+  const method = adminOnly ? "api-key" : await askAuthMethod(title);
   if (!method) {
     return undefined;
-  }
-  if (method === "team") {
-    const line = await ask("Team login: the tenant's URL, client ID, and secret on one line", parseTeamLogin, {
-      password: true,
-    });
-    if (!line) {
-      return undefined;
-    }
-    const login = parseTeamLogin(line);
-    const context = teamContext(contexts, { ...login, tenantHost: new URL(login.tenantUrl).host });
-    return { ...login, ...context, authMethod: "oauth" };
   }
 
   const url = await ask(
@@ -224,57 +214,24 @@ export async function promptConnectTenant(
   return clientSecret ? { name, tenantUrl, authMethod: "oauth", clientId, clientSecret } : undefined;
 }
 
-async function askAuthMethod(title: string): Promise<"team" | "api-key" | "oauth" | "none" | undefined> {
+async function askAuthMethod(title: string): Promise<"api-key" | "oauth" | undefined> {
   const auth = await vscode.window.showQuickPick(
     [
       {
-        label: "Team Login",
-        description: "Recommended",
-        detail: "Paste the line that an admin gave you. Your private sheets stay out of downloads.",
-        method: "team" as const,
-      },
-      {
-        label: "Client ID and Secret",
-        detail: "For a machine-to-machine (M2M) OAuth client that you already have in Qlik Cloud",
-        method: "oauth" as const,
-      },
-      {
         label: "Personal API Key",
-        detail: "Your own user. A tenant admin can then let Qlik Forge create a client ID and secret.",
+        description: "Recommended",
+        detail: "Connects as yourself, so your sandboxes land in your own personal space",
         method: "api-key" as const,
       },
       {
-        label: "I Have None of These",
-        detail: "Shows how to get a client ID and secret",
-        method: "none" as const,
+        label: "Client ID and Secret",
+        detail: "For a computer that nobody works on. Connects as the bot user of an OAuth client (M2M).",
+        method: "oauth" as const,
       },
     ],
     { title, placeHolder: "Choose how to sign in", ignoreFocusOut: true },
   );
   return auth?.method;
-}
-
-/** For someone without any login. Continues with an API key, or opens Qlik's instructions. */
-async function explainFirstLogin(): Promise<"api-key" | undefined> {
-  const useKey = "Use an API Key";
-  const instructions = "Open Qlik's Instructions";
-  const choice = await vscode.window.showInformationMessage(
-    "How to get a client ID and secret",
-    {
-      modal: true,
-      detail: [
-        "Only a tenant admin can create them. If you are not one, ask an admin for the team login.",
-        "Let Qlik Forge do it: you paste an API key once. Qlik Forge then creates the client, and uses its ID and secret from then on. You can delete the key afterwards.",
-        "Or by hand: in Qlik Cloud, open Administration > OAuth and create a client of the type Web. Allow machine-to-machine (M2M), and set the consent method to Trusted. Then run Create Context again and choose Client ID and Secret.",
-      ].join("\n\n"),
-    },
-    useKey,
-    instructions,
-  );
-  if (choice === instructions) {
-    await vscode.env.openExternal(vscode.Uri.parse(OAUTH_CLIENT_HELP));
-  }
-  return choice === useKey ? "api-key" : undefined;
 }
 
 /** A name for a new context, after the tenant. */

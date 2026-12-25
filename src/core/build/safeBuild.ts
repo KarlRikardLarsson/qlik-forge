@@ -4,8 +4,6 @@ import { basename, isAbsolute, join } from "node:path";
 import {
   appBuildArgs,
   appListByNameArgs,
-  appObjectListArgs,
-  appObjectPublishArgs,
   assertNoDataFlagAbsent,
   assertSafeBuildArgs,
   type AppBuildFiles,
@@ -14,15 +12,17 @@ import { combinedOutput, runChecked } from "../cli/runner";
 import { CliCommandError, ForbiddenFileError, InvalidJsonError, QlikForgeError } from "../errors";
 import { FORBIDDEN_SRC_FILES } from "../layout/paths";
 import { parseApps } from "../parsers/apps";
-import { parseAppObjects, unpublishedSheets } from "../parsers/objects";
 import type { CliExecutor } from "../types";
+import { parseSheet } from "../unbuild/privateSheets";
 import { assertAppAccess } from "./preflight";
+import { publishSheets, readPublicState } from "./sheets";
 
 const ALL_OBJECTS = "objects/*.json";
 
 export interface SafeBuildRequest {
   appId: string;
   directory: string;
+  /** Makes the sheets in this build public. Other private sheets in the app stay private. */
   publishSheets?: boolean;
   files?: AppBuildFiles;
   filePaths?: string[];
@@ -81,12 +81,37 @@ export async function safeBuild(
 
   await assertNoStrayApps(cli, request.appId);
 
-  const publishedSheetIds: string[] = [];
-  if (request.publishSheets) {
-    publishedSheetIds.push(...(await publishUnpublishedSheets(cli, request.appId)));
+  const publishedSheetIds = request.publishSheets ? await findPrivateSheets(cli, request, files) : [];
+  if (publishedSheetIds.length > 0) {
+    await publishSheets(cli, request.appId, publishedSheetIds);
   }
 
   return { appId: request.appId, publishedSheetIds };
+}
+
+/** The sheets in the build that are still private. */
+async function findPrivateSheets(
+  cli: CliExecutor,
+  { appId, directory }: SafeBuildRequest,
+  files: AppBuildFiles,
+): Promise<string[]> {
+  const sheets: string[] = [];
+  for (const file of await objectPaths(directory, files)) {
+    const sheet = parseSheet(await readFile(resolveBuildPath(directory, file), "utf8"));
+    if (sheet && (await readPublicState(cli, appId, sheet.id)) === false) {
+      sheets.push(sheet.id);
+    }
+  }
+  return sheets;
+}
+
+/** Every object file in the build, relative to the source folder. */
+async function objectPaths(directory: string, files: AppBuildFiles): Promise<string[]> {
+  if (files.objects !== ALL_OBJECTS) {
+    return [...(files.objectFiles ?? []), ...(files.objects ? [files.objects] : [])];
+  }
+  const names = await readdir(join(directory, "objects"));
+  return names.filter((name) => name.toLowerCase().endsWith(".json")).map((name) => `objects/${name}`);
 }
 
 async function assertNoStrayApps(cli: CliExecutor, appId: string): Promise<void> {
@@ -158,15 +183,7 @@ async function stageSelectedObjects(
 }
 
 async function assertValidBuildJson(directory: string, files: AppBuildFiles): Promise<void> {
-  const paths = [files.measures, files.dimensions, files.bookmarks, ...(files.objectFiles ?? [])];
-  if (files.objects === ALL_OBJECTS) {
-    const names = await readdir(join(directory, "objects"));
-    paths.push(
-      ...names.filter((name) => name.toLowerCase().endsWith(".json")).map((name) => `objects/${name}`),
-    );
-  } else {
-    paths.push(files.objects);
-  }
+  const paths = [files.measures, files.dimensions, files.bookmarks, ...(await objectPaths(directory, files))];
   const invalid: string[] = [];
   for (const filePath of paths) {
     if (!filePath) {
@@ -282,33 +299,4 @@ async function directoryExists(directory: string): Promise<boolean> {
   } catch {
     return false;
   }
-}
-
-export async function publishUnpublishedSheets(
-  cli: CliExecutor,
-  appId: string,
-): Promise<string[]> {
-  await assertAppAccess(cli, appId);
-  const listResult = await runChecked(cli, "qlik app object ls", appObjectListArgs(appId), 60_000);
-
-  const sheets = unpublishedSheets(parseAppObjects(listResult.stdout || listResult.stderr));
-  const published: string[] = [];
-  for (const sheet of sheets) {
-    const args = appObjectPublishArgs(sheet.id, appId);
-    assertNoDataFlagAbsent(args);
-    await runChecked(cli, "qlik app object publish", args, 30_000);
-    published.push(sheet.id);
-  }
-  return published;
-}
-
-export async function publishSheet(
-  cli: CliExecutor,
-  appId: string,
-  sheetId: string,
-): Promise<void> {
-  await assertAppAccess(cli, appId);
-  const args = appObjectPublishArgs(sheetId, appId);
-  assertNoDataFlagAbsent(args);
-  await runChecked(cli, "qlik app object publish", args, 30_000);
 }
