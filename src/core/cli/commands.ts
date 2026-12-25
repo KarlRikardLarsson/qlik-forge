@@ -241,8 +241,9 @@ export function reloadGetArgs(reloadId: string): string[] {
   return ["reload", "get", reloadId, "--json"];
 }
 
-export function reloadListLogArgs(appId: string): string[] {
-  return ["reload", "ls", "--appId", appId, "--log", "--limit", "1", "--json"];
+/** The full script log, as text. `reload get` only returns a short summary of it. */
+export function reloadLogArgs(appId: string, reloadId: string): string[] {
+  return ["raw", "get", `v1/apps/${appId}/reloads/logs/${reloadId}`];
 }
 
 export function assertNoDataFlagAbsent(args: string[]): void {

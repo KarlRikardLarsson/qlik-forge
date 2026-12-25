@@ -1,3 +1,5 @@
+import type { ReloadRecord } from "./types";
+
 export class QlikForgeError extends Error {
   readonly code: string;
 
@@ -116,25 +118,32 @@ export class SandboxSpaceError extends QlikForgeError {
   }
 }
 
-export class SandboxReloadError extends QlikForgeError {
-  readonly sandboxAppId: string;
-  readonly status: string;
-  readonly logLines: string[];
+const LOG_TAIL_LINES = 20;
 
-  constructor(sandboxAppId: string, status: string, logLines: string[], detail?: string) {
-    super(
-      "SANDBOX_RELOAD_FAILED",
-      [
-        `Personal sandbox reload for ${sandboxAppId} ended with status ${status}.`,
-        detail,
-        logLines.length > 0 ? logLines.join("\n") : undefined,
-      ]
-        .filter(Boolean)
-        .join("\n"),
-    );
-    this.name = "SandboxReloadError";
-    this.sandboxAppId = sandboxAppId;
-    this.status = status;
+export class ReloadFailedError extends QlikForgeError {
+  readonly appId: string;
+  readonly record: ReloadRecord;
+  readonly logLines: string[];
+  /** The message without the end of the log. */
+  readonly summary: string;
+
+  constructor(appId: string, record: ReloadRecord, logLines: string[], code = "RELOAD_FAILED") {
+    const summary = `Reload of app ${appId} ended with status ${record.status}${
+      record.errorMessage ? `: ${record.errorMessage}` : "."
+    }`;
+    // The script stops at the error, so the cause is at the end of the log.
+    super(code, [summary, ...logLines.slice(-LOG_TAIL_LINES)].join("\n"));
+    this.name = "ReloadFailedError";
+    this.appId = appId;
+    this.record = record;
     this.logLines = logLines;
+    this.summary = summary;
+  }
+}
+
+export class SandboxReloadError extends ReloadFailedError {
+  constructor(cause: ReloadFailedError) {
+    super(cause.appId, cause.record, cause.logLines, "SANDBOX_RELOAD_FAILED");
+    this.name = "SandboxReloadError";
   }
 }

@@ -12,6 +12,7 @@ export interface CliFailure {
     code: string;
     message: string;
     exitCode: number;
+    log?: string[];
   };
 }
 

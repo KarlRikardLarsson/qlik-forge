@@ -19,6 +19,7 @@ export function parseReloadRecord(output: string): ReloadRecord | undefined {
         status: status.toUpperCase(),
         errorMessage: readString(record, ["errorMessage", "error"]),
         errorCode: readString(record, ["errorCode"]),
+        log: readString(record, ["log"]),
       };
     }
   }

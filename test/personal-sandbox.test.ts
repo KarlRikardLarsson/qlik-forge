@@ -121,8 +121,8 @@ function sandboxCli(options: {
     if (args[0] === "reload" && args[1] === "get") {
       return { stdout: options.reloadGet ?? '{"id":"reload-1","status":"SUCCEEDED"}' };
     }
-    if (args[0] === "reload" && args[1] === "ls") {
-      return { stdout: JSON.stringify({ data: [{ id: "reload-1", log: options.log ?? "Reload succeeded\n" }] }) };
+    if (args[0] === "raw" && args[2] === "v1/apps/sandbox-1/reloads/logs/reload-1") {
+      return { stdout: options.log ?? "" };
     }
     return { stdout: "built" };
   });
@@ -239,9 +239,9 @@ describe("personal sandbox", () => {
       }),
     ).rejects.toMatchObject({
       name: "SandboxReloadError",
+      code: "SANDBOX_RELOAD_FAILED",
       logLines: ["Line 12: Field not found", "Execution Failed"],
     });
-    expect(cli.invocations()).toContain("reload ls --appId sandbox-1 --log --limit 1 --json");
   });
 
   it("preserves sandboxAppId across Clean Unbuild manifest updates", async () => {
