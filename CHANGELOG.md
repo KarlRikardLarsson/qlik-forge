@@ -1,8 +1,11 @@
 # Changelog
 
-## 0.15.0
+## 0.16.0
 
 - **Connect Tenant** sets up a new tenant in one go. After a tenant admin connects with an API key, it offers to create the team login and to set up GitHub deploys for the open folder, with one confirmation. Either part can be left out.
+
+## 0.15.0
+
 - **Create Team Login** lets a tenant admin create one OAuth client that the whole team uses, add it to spaces, and copy it as one line. Colleagues paste the line in **Connect Tenant**. Your own private sheets stay out of downloads, and the team takes one license.
 - The GitHub setup uses the same client. Running it again deletes only GitHub's old secret, never the team's. A repository that already has its own client keeps it until you create a team login and set up GitHub again.
 - **Test in Personal Sandbox** warns when you are connected with an OAuth client, because nobody can open the sandbox of a bot user.
