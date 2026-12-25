@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.9.0
 
+- Install or update with one command that downloads the latest GitHub Release. Merging a new version to `main` publishes the release.
 - Safe Build never falls back to another app's folder. An app without local source must be downloaded first.
 - Give two apps with the same name separate folders, and match manifest entries by app id. The second app is written to `apps/<App name> (<short id>)/src`.
 - Refuse Safe Build when a measures, dimensions, bookmarks, or object file is not valid JSON.
