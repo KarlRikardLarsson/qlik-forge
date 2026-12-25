@@ -84,7 +84,7 @@ export async function checkApp(root: string, app: DownloadedApp): Promise<Findin
   for (const secret of findScriptSecrets(script)) {
     findings.push({
       rule: "script-secret",
-      severity: "error",
+      severity: "warning",
       message: `This line seems to contain a password or key (${secret.name}). Move it to a data connection, or add // ${IGNORE_MARKER} to the line if it is not a secret.`,
       file: app.scriptPath,
       line: secret.line,
@@ -209,26 +209,44 @@ function checkObjectIds(objects: SourceFile[]): Finding[] {
   });
 }
 
+/** Only warnings: Qlik Cloud keeps references to deleted items, and the files cannot show whether one still matters. */
 function checkReferences(objects: SourceFile[], masterItemIds: Set<string> | undefined): Finding[] {
   const objectIds = new Set(
     objects.map(({ json }) => readString(asRecord(unwrap(json)?.qInfo), ["qId"])),
   );
   return objects.flatMap(({ file, text, json }) => {
-    const missing = (key: string, what: string, known: (id: string) => boolean): Finding[] =>
-      [...new Set(valuesOf(json, key))]
-        .filter((id) => !known(id))
+    const missing = (
+      key: string,
+      ids: string[],
+      what: string,
+      known: (id: string) => boolean,
+    ): Finding[] =>
+      [...new Set(ids)]
+        // A list definition maps a key to a path, such as "qExtendsId": "/qExtendsId".
+        .filter((id) => !id.startsWith("/") && !known(id))
         .map((id) => ({
           rule: "missing-master-item",
-          severity: "error",
-          message: `This object uses a ${what} that is not in the app (${id}).`,
+          severity: "warning",
+          message: `This object refers to a ${what} that is not in the downloaded files (${id}). It may have been deleted from the app.`,
           file,
           line: lineOf(text, key, id),
         }));
     return [
-      ...missing("qLibraryId", "master measure or dimension", (id) => !masterItemIds || masterItemIds.has(id)),
-      ...missing("qExtendsId", "master visualization", (id) => objectIds.has(id)),
+      ...missing(
+        "qLibraryId",
+        valuesOf(json, "qLibraryId"),
+        "master measure or dimension",
+        (id) => !masterItemIds || masterItemIds.has(id),
+      ),
+      ...missing("qExtendsId", extendedIds(json), "master visualization", (id) => objectIds.has(id)),
     ];
   });
+}
+
+/** The master visualizations that an object and its children are instances of. */
+function extendedIds(value: unknown): string[] {
+  const id = readString(unwrap(value), ["qExtendsId"]);
+  return [...(id ? [id] : []), ...asArray(asRecord(value)?.qChildren).flatMap(extendedIds)];
 }
 
 /** Every non-empty value of a key. Skips qLayoutExclude and qUndoExclude, which hold unused old settings. */

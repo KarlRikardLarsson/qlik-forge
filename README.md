@@ -284,13 +284,13 @@ Publishing to a managed space is opt-in and runs only after a successful Safe Bu
 | Check | Severity |
 | --- | --- |
 | Invalid JSON | error |
-| An object uses a master measure, dimension, or visualization that is not in the app | error |
 | Two measures, dimensions, or objects share an id | error |
-| A load script line seems to contain a password or key | error |
+| An object refers to a master measure, dimension, or visualization that is not in the downloaded files | warning |
+| A load script line seems to contain a password or key | warning |
 | Two measures, or two dimensions, share a name or a definition | warning |
 | A measure or dimension has no description | info |
 
-The checks read local files only. The editor updates them when you save or download. Turn them off with `qlikForge.checks.enabled`.
+The checks read local files only, and need no Git repository or connection to Qlik Cloud. Only errors fail a pull request. The editor updates them when you save or download. Turn them off with `qlikForge.checks.enabled`.
 
 `qlik-forge check [app-id-or-name]` runs the same checks. Add `--since <commit>` to report only what that commit does not already have. It exits with `11` when it finds errors.
 
