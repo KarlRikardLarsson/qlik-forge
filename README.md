@@ -112,7 +112,9 @@ curl -fsSL -o /tmp/qlik-forge.vsix https://github.com/KarlRikardLarsson/qlik-for
 
 The last line shows the installed version, for example `qlik-forge.qlik-forge@0.11.0`. It should match the newest version on the [releases page](https://github.com/KarlRikardLarsson/qlik-forge/releases). VS Code also reports success when it installs the version you already had, so check that line and not the success message.
 
-Run the same command again to update. For Cursor, replace `code` with `cursor`.
+From 0.13.0, Qlik Forge checks for a new release once a day and shows an **Update** button. Run **Qlik Forge: Check for Updates** to check now, or run the install command again. To turn the daily check off, set `qlikForge.updates.enabled` to `false`.
+
+For Cursor, replace `code` with `cursor`.
 
 If `code` is not found on macOS, run **Shell Command: Install 'code' command in PATH** from the VS Code Command Palette first. To install without a terminal, download [qlik-forge.vsix](https://github.com/KarlRikardLarsson/qlik-forge/releases/latest/download/qlik-forge.vsix), open Extensions, click `...`, then **Install from VSIX...**.
 
@@ -279,6 +281,7 @@ To accept a load script line that is not a secret, add `// qlik-forge-ignore` to
 | `qlikForge.unbuild.timestampFields` | exact volatile list | `createdDate`, `modifiedDate`, `publishTime`, `lastReloadTime`, `qLastReloadTime`, `qSavedInProductVersion`, `modifiedByUserId`, `createdByUserId`, `qFileTime` |
 | `qlikForge.unbuild.redactSecrets` | `true` | Blank password/secret/token fields in JSON/YAML |
 | `qlikForge.checks.enabled` | `true` | Show [app checks](#app-checks) in the Problems panel |
+| `qlikForge.updates.enabled` | `true` | Check GitHub for a new version once a day |
 | `qlikForge.build.publishSheets` | `false` | Publish unpublished sheets after a successful build |
 | `qlikForge.reload.pollIntervalMs` | `2000` | Delay between reload status polls |
 | `qlikForge.reload.timeoutMs` | `600000` | Reload wait timeout |

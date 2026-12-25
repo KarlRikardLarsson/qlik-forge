@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Check for a new release once a day, and show an **Update** button that installs it. **Check for Updates** does the same at any time. Turn the daily check off with `qlikForge.updates.enabled`.
+
 ## 0.12.0
 
 - Fix **Test in Personal Sandbox** stopping with "could not be verified as a personal-space app". Qlik Cloud leaves out the space for apps in the personal space, so Qlik Forge now looks for the app in the list of personal apps. Apps in shared and managed spaces are still refused.
