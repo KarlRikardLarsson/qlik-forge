@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.13.0
 
 - **Generate GitHub Deploy Workflow** now does the whole setup after one confirmation: it creates an OAuth client in the active tenant, gives it access to the spaces of the downloaded apps, checks that it can sign in, saves the GitHub secrets, and writes the workflow. It needs the Tenant Admin role and the GitHub CLI. Without them, it offers the earlier manual steps.
 - Check for a new release once a day, and show an **Update** button that installs it. **Check for Updates** does the same at any time. Turn the daily check off with `qlikForge.updates.enabled`.
