@@ -3,11 +3,15 @@ import { join } from "node:path";
 import type {
   MasterDimension,
   MasterMeasure,
+  MasterObjectSummary,
+  ObjectField,
   SheetObjectSummary,
   SheetSummary,
   UnbuiltAppInspection,
 } from "../types";
 import { asArray, asRecord, readBoolean, readString } from "../parsers/json";
+import { compareNames } from "../sort";
+import { inspectAppScript } from "./script";
 
 export async function inspectUnbuiltApp(directory: string): Promise<UnbuiltAppInspection> {
   const info = await stat(directory);
@@ -18,9 +22,12 @@ export async function inspectUnbuiltApp(directory: string): Promise<UnbuiltAppIn
   const appTitle = await readAppTitle(directory);
   const measures = await readMeasures(directory);
   const dimensions = await readDimensions(directory);
-  const sheets = await readSheets(directory);
+  const files = await readObjectFiles(directory);
+  const masterObjects = readMasterObjects(files, { measures, dimensions, objects: [] });
+  const sheets = readSheets(files, { measures, dimensions, objects: masterObjects });
+  const script = await inspectAppScript(directory);
 
-  return { directory, appTitle, measures, dimensions, sheets };
+  return { directory, appTitle, measures, dimensions, sheets, masterObjects, script };
 }
 
 async function readAppTitle(directory: string): Promise<string> {
@@ -97,48 +104,85 @@ function parseDimension(item: unknown, filePath: string): MasterDimension | unde
   };
 }
 
-async function readSheets(directory: string): Promise<SheetSummary[]> {
+interface MasterItems {
+  measures: MasterMeasure[];
+  dimensions: MasterDimension[];
+  objects: MasterObjectSummary[];
+}
+
+interface ObjectFile {
+  filePath: string;
+  root: Record<string, unknown>;
+}
+
+async function readObjectFiles(directory: string): Promise<ObjectFile[]> {
   const objectsDir = join(directory, "objects");
-  let files: string[] = [];
+  let names: string[] = [];
   try {
-    files = (await readdir(objectsDir)).filter((name) => name.toLowerCase().endsWith(".json"));
+    names = (await readdir(objectsDir)).filter((name) => name.toLowerCase().endsWith(".json"));
   } catch {
     return [];
   }
 
-  const sheets: SheetSummary[] = [];
-  for (const name of files.sort()) {
+  const files: ObjectFile[] = [];
+  for (const name of names.sort()) {
     const filePath = join(objectsDir, name);
     try {
-      const parsed = JSON.parse(await readFile(filePath, "utf8")) as unknown;
-      const sheet = parseSheet(parsed, filePath);
-      if (sheet) {
-        sheets.push(sheet);
+      const root = asRecord(JSON.parse(await readFile(filePath, "utf8")) as unknown);
+      if (root) {
+        files.push({ filePath, root });
       }
     } catch {
       // Skip unreadable object files.
     }
   }
-  return sheets;
+  return files;
 }
 
-function parseSheet(value: unknown, filePath: string): SheetSummary | undefined {
-  const root = asRecord(value);
-  const property = asRecord(root?.qProperty) ?? root;
-  const info = asRecord(property?.qInfo) ?? asRecord(root?.qInfo);
+function readMasterObjects(files: ObjectFile[], items: MasterItems): MasterObjectSummary[] {
+  return files.flatMap(({ filePath, root }) => {
+    const property = unwrapProperties(root);
+    if (readString(asRecord(property?.qInfo), ["qType"]) !== "masterobject") {
+      return [];
+    }
+    const [summary] = summarizeObject(root, items);
+    const description = readString(asRecord(property?.qMetaDef), ["description"]) ?? "";
+    return summary ? [{ ...summary, description, filePath }] : [];
+  });
+}
+
+/** Sheets in the order Qlik shows them. */
+function readSheets(files: ObjectFile[], items: MasterItems): SheetSummary[] {
+  return files
+    .flatMap(({ filePath, root }) => {
+      const sheet = parseSheet(root, filePath, items);
+      const rank = unwrapProperties(root)?.rank;
+      return sheet ? [{ sheet, rank: typeof rank === "number" ? rank : Number.MAX_VALUE }] : [];
+    })
+    .sort((left, right) => left.rank - right.rank || compareNames(left.sheet.title, right.sheet.title))
+    .map(({ sheet }) => sheet);
+}
+
+function parseSheet(
+  root: Record<string, unknown>,
+  filePath: string,
+  items: MasterItems,
+): SheetSummary | undefined {
+  const property = asRecord(root.qProperty) ?? root;
+  const info = asRecord(property.qInfo) ?? asRecord(root.qInfo);
   const type = readString(info, ["qType"]) ?? readString(property, ["qType"]);
   if (type && type.toLowerCase() !== "sheet") {
     return undefined;
   }
-  if (!type && !property?.cells && !root?.qChildren) {
+  if (!type && !property.cells && !root.qChildren) {
     return undefined;
   }
 
-  const meta = asRecord(property?.qMetaDef) ?? asRecord(root?.qMetaDef) ?? asRecord(root?.qMeta);
+  const meta = asRecord(property.qMetaDef) ?? asRecord(root.qMetaDef) ?? asRecord(root.qMeta);
   const id = readString(info, ["qId"]) ?? readString(property, ["qId"]) ?? filePath;
-  const children = asArray(root?.qChildren ?? property?.qChildren);
-  const cells = asArray(property?.cells);
-  const objects = summarizeObjects(children, cells);
+  const children = asArray(root.qChildren ?? property.qChildren);
+  const fromChildren = children.flatMap((child) => summarizeObject(child, items));
+  const objects = fromChildren.length > 0 ? fromChildren : summarizeCells(asArray(property.cells));
 
   return {
     id,
@@ -157,45 +201,109 @@ function parseSheet(value: unknown, filePath: string): SheetSummary | undefined 
   };
 }
 
-function summarizeObjects(children: unknown[], cells: unknown[]): SheetObjectSummary[] {
-  const fromChildren = children
-    .map((child) => {
-      const record = unwrapProperties(child);
-      const info = asRecord(record?.qInfo);
-      const meta = asRecord(record?.qMetaDef);
-      const id = readString(info, ["qId"]);
-      if (!id) {
-        return undefined;
-      }
-      return {
-        id,
-        type: readString(info, ["qType"]) ?? "object",
-        title:
-          readString(meta, ["title"]) ??
-          readString(record, ["title"]) ??
-          id,
-      } satisfies SheetObjectSummary;
-    })
-    .filter((item): item is SheetObjectSummary => Boolean(item));
-
-  if (fromChildren.length > 0) {
-    return fromChildren;
+/** The object, followed by the objects inside it when it is a container or filter pane. */
+function summarizeObject(value: unknown, items: MasterItems): SheetObjectSummary[] {
+  const root = asRecord(value);
+  const property = unwrapProperties(value);
+  const nested = asArray(root?.qChildren).flatMap((child) => summarizeObject(child, items));
+  const info = asRecord(property?.qInfo);
+  const id = readString(info, ["qId"]);
+  if (!id) {
+    return nested;
   }
+  const masterObjectId = readString(property, ["qExtendsId"]);
+  const master = items.objects.find((item) => item.id === masterObjectId);
+  const cube = asRecord(property?.qHyperCubeDef);
+  const listDefinition = asRecord(property?.qListObjectDef);
+  const dimensions = [...asArray(cube?.qDimensions), ...(listDefinition ? [listDefinition] : [])]
+    .map((item) => dimensionField(item, items.dimensions))
+    .filter((item): item is ObjectField => Boolean(item));
+  const measures = asArray(cube?.qMeasures)
+    .map((item) => measureField(item, items.measures))
+    .filter((item): item is ObjectField => Boolean(item));
+  const summary: SheetObjectSummary = {
+    id,
+    type:
+      master?.type ??
+      readString(property, ["visualization"]) ??
+      readString(info, ["qType"]) ??
+      "object",
+    title:
+      readText(asRecord(property?.qMetaDef)?.title) ??
+      readText(property?.title) ??
+      master?.title ??
+      id,
+    dimensions: dimensions.length > 0 ? dimensions : (master?.dimensions ?? []),
+    measures: measures.length > 0 ? measures : (master?.measures ?? []),
+  };
+  if (masterObjectId) {
+    summary.masterObjectId = masterObjectId;
+  }
+  return [summary, ...nested];
+}
 
-  return cells
-    .map((cell) => {
-      const record = asRecord(cell);
-      const id = readString(record, ["name", "id"]);
-      if (!id) {
-        return undefined;
-      }
-      return {
-        id,
-        type: readString(record, ["type"]) ?? "object",
-        title: id,
-      } satisfies SheetObjectSummary;
-    })
-    .filter((item): item is SheetObjectSummary => Boolean(item));
+function summarizeCells(cells: unknown[]): SheetObjectSummary[] {
+  return cells.flatMap((cell) => {
+    const record = asRecord(cell);
+    const id = readString(record, ["name", "id"]);
+    return id
+      ? [
+          {
+            id,
+            type: readString(record, ["type"]) ?? "object",
+            title: id,
+            dimensions: [],
+            measures: [],
+          },
+        ]
+      : [];
+  });
+}
+
+function dimensionField(value: unknown, masters: MasterDimension[]): ObjectField | undefined {
+  const record = asRecord(value);
+  const masterItemId = readString(record, ["qLibraryId"]);
+  if (masterItemId) {
+    const master = masters.find((item) => item.id === masterItemId);
+    return {
+      label: master?.title ?? masterItemId,
+      expression: master?.fieldDefs.join(", ") ?? "",
+      masterItemId,
+    };
+  }
+  const definition = asRecord(record?.qDef);
+  const expression = readStringArray(definition?.qFieldDefs).join(", ");
+  const label = firstString(definition?.qFieldLabels)?.trim() || expression;
+  return label ? { label, expression } : undefined;
+}
+
+function measureField(value: unknown, masters: MasterMeasure[]): ObjectField | undefined {
+  const record = asRecord(value);
+  const masterItemId = readString(record, ["qLibraryId"]);
+  if (masterItemId) {
+    const master = masters.find((item) => item.id === masterItemId);
+    return {
+      label: master?.title ?? masterItemId,
+      expression: master?.expression ?? "",
+      masterItemId,
+    };
+  }
+  const definition = asRecord(record?.qDef);
+  const expression = readString(definition, ["qDef"]) ?? "";
+  const label = readString(definition, ["qLabel"]) ?? expression;
+  return label ? { label, expression } : undefined;
+}
+
+/** A title is plain text, or an expression such as { qStringExpression: { qExpr } }. */
+function readText(value: unknown): string | undefined {
+  const record = asRecord(value);
+  if (!record) {
+    return readString({ value }, ["value"]);
+  }
+  return (
+    readString(asRecord(record.qStringExpression), ["qExpr"]) ??
+    readString(record, ["qStringExpression"])
+  );
 }
 
 function unwrapProperties(value: unknown): Record<string, unknown> | undefined {

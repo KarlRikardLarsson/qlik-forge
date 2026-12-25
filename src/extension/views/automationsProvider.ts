@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
 import { listAutomations } from "../../core/automations/catalog";
+import { sortByName } from "../../core/sort";
 import type { QlikAutomation } from "../../core/types";
 import type { Session } from "../session";
 
@@ -40,7 +41,7 @@ export class AutomationsProvider implements vscode.TreeDataProvider<AutomationIt
         "qlikForge.noAutomations",
         automations.length === 0,
       );
-      return automations.map((automation) => new AutomationItem(automation));
+      return sortByName(automations).map((automation) => new AutomationItem(automation));
     } catch (error) {
       this.session.showError(error);
       await vscode.commands.executeCommand("setContext", "qlikForge.noAutomations", true);

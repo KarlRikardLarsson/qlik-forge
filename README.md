@@ -37,6 +37,7 @@ Use Qlik Code when you mainly edit script in the IDE. Use Qlik Forge when you ve
 - **Spaces & Apps view** — browse `qlik space ls` and `qlik app ls`, with Clean Unbuild, Safe Build, Test in Personal Sandbox, Reload, and Open Inspector on each app.
 - **Download All Apps in Space** — inline and context-menu action on every space. Continues after a dirty git tree or a failed app and reports succeeded / skipped / failed.
 - **Update All Downloaded Apps** — toolbar button and Command Palette command `Qlik Forge: Update All Downloaded Apps`. Re-unbuilds every app found in `.qlik-forge/manifest.json`, `resource-map.json`, or `apps/*/src`.
+- **Local Files view** — browse the apps, load scripts, automations, and data products already in the workspace. Works without a tenant connection. Open the Inspector, Compare with Cloud, Safe Build, Reload App, or Test in Personal Sandbox from a downloaded app.
 - **Automations view** — list `qlik automation ls` (JSON, with table and `qlik workflows automation` fallback) and download one or all automations to `automations/<Automation name>.json`.
 - **Data Products view** — shown only when the active tenant has Data Products enabled (`qlikForge.hasDataProducts`). Download one or all products.
 - **Clean Unbuild** — `qlik app unbuild --app <id> --dir "apps/<App name>/src" --no-data`, then layout cleanup.
@@ -47,7 +48,7 @@ Use Qlik Code when you mainly edit script in the IDE. Use Qlik Forge when you ve
 - **Test in Personal Sandbox (Build & Reload)** — create or reuse `[Sandbox] <App name>` in your personal space, push the load script plus measures, dimensions, and sheets, then reload. The sandbox app id stays in `.qlik-forge/manifest.json` and is never used by GitHub Actions deploy.
 - **Reload App** — `qlik reload create --appId <id>` with `qlik reload get` polling.
 - **Publish Sheet** — publish unpublished sheets after build.
-- **Inspector** — webview for master measures, master dimensions, and sheets.
+- **Inspector** — a searchable overview of a downloaded app: load script tabs, connections, sources and stored files, sheets with the fields and expressions of each object, and master items. Click a name to open it in the file.
 - **Onboarding** — empty state when `qlik` is missing, plus `qlikForge.cliPath`.
 - **Generate GitHub Deploy Workflow** — writes `.github/workflows/qlik-deploy.yml` so pull requests are checked and merges to `main` Safe Build changed apps to Qlik Cloud.
 
@@ -55,8 +56,8 @@ Use Qlik Code when you mainly edit script in the IDE. Use Qlik Forge when you ve
 
 ```
 apps/<App name>/src/                 unbuild output (no script, no variables)
-apps/<App name>/other-private/       another user's private sheets
-apps/<App name>/cli-private/         OAuth bot private sheets
+apps/<App name>/other-private/       another user's private sheets, only when there are any
+apps/<App name>/cli-private/         OAuth client's private sheets, only when there are any
 qlik cloud/<App name>.app.qvs        load script
 automations/<Automation name>.json   downloaded automations
 data-products/<Data Product Name>/   product.json, optional README.md and documentation.md
@@ -301,6 +302,7 @@ Vitest covers:
 - `qlik-forge` CLI argument parsing, `--json` output, and guardrail exit codes
 - Personal sandbox create/reuse/recreate, shared-space guardrail, reload log reporting, and manifest preservation
 - Batch skip/fail behavior
+- Sidebar sort order and local file discovery
 - Inspector parsing against a realistic unbuilt-app fixture
 
 ## Limitations

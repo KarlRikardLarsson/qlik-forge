@@ -94,11 +94,8 @@ export async function cleanUnbuild(
 
   const cleanupOptions = request.cleanup ?? DEFAULT_CLEANUP_OPTIONS;
   const cleanup = await cleanupUnbuiltApp(layout.srcDir, cleanupOptions);
-  if (layout.otherPrivateDir) {
-    await cleanupUnbuiltApp(layout.otherPrivateDir, cleanupOptions);
-  }
-  if (layout.cliPrivateDir) {
-    await cleanupUnbuiltApp(layout.cliPrivateDir, cleanupOptions);
+  for (const directory of new Set(privateSheetMoves.map((move) => move.destination))) {
+    await cleanupUnbuiltApp(join(dirname(layout.srcDir), directory), cleanupOptions);
   }
   await removeForbiddenSrcFiles(layout.srcDir);
 

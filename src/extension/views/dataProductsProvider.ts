@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import { detectDataProductsCapability } from "../../core/dataProducts/capability";
 import { listDataProducts } from "../../core/dataProducts/catalog";
+import { sortByName } from "../../core/sort";
 import type { QlikDataProduct } from "../../core/types";
 import type { Session } from "../session";
 
@@ -44,7 +45,7 @@ export class DataProductsProvider implements vscode.TreeDataProvider<DataProduct
       if (!listed.available) {
         return [];
       }
-      return listed.products.map((product) => new DataProductItem(product));
+      return sortByName(listed.products).map((product) => new DataProductItem(product));
     } catch {
       await vscode.commands.executeCommand("setContext", "qlikForge.noDataProducts", false);
       return [];

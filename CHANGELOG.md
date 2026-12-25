@@ -8,6 +8,10 @@
 - Add an extension icon, and replace the activity bar icon with the same mark: a Q with a hammer.
 - Safe Build in the extension now lists the changes and asks before it builds. It warns when the cloud app changed since the last download, and pushes only files with local changes.
 - `qlik-forge build` exits with code `10` when it would overwrite cloud changes that were not downloaded. Pass `--force` to build anyway.
+- Add a **Local Files** view with the downloaded apps, load scripts, automations, and data products. It works without a tenant connection.
+- The Inspector shows the load script (tabs, connections, sources, stored files), the fields and expressions of each object, objects inside containers, and master visualizations. Clicking a name opens it in the file. `qlik-forge inspect --json` returns the same details.
+- Sort spaces, apps, automations, and data products by name, with å, ä, and ö after z. The personal space stays first.
+- Downloads create `other-private/` and `cli-private/` only when there are private sheets to put in them, and remove empty ones left by earlier downloads.
 
 ## 0.9.0
 

@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, rename, rm } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, rmdir } from "node:fs/promises";
 import { join } from "node:path";
 import { asRecord, readBoolean, readString } from "../parsers/json";
 import { isOauthBotSubject } from "../parsers/user";
@@ -30,16 +30,15 @@ export function classifyPrivateSheet(
   return "src";
 }
 
+/** Moves private sheets out of the source. Each folder exists only while it holds a sheet. */
 export async function sortPrivateSheets(options: {
   objectsDir: string;
   otherPrivateDir: string;
   cliPrivateDir: string;
   user: QlikUser | undefined;
 }): Promise<PrivateSheetMove[]> {
-  await mkdir(options.otherPrivateDir, { recursive: true });
-  await mkdir(options.cliPrivateDir, { recursive: true });
-  await clearDirectoryFiles(options.otherPrivateDir);
-  await clearDirectoryFiles(options.cliPrivateDir);
+  await clearDirectory(options.otherPrivateDir);
+  await clearDirectory(options.cliPrivateDir);
 
   const moves: PrivateSheetMove[] = [];
   let entries;
@@ -66,6 +65,7 @@ export async function sortPrivateSheets(options: {
     }
     const targetDir =
       destination === "cli-private" ? options.cliPrivateDir : options.otherPrivateDir;
+    await mkdir(targetDir, { recursive: true });
     await rename(filePath, join(targetDir, entry.name));
     moves.push({ fileName: entry.name, destination });
   }
@@ -136,7 +136,8 @@ function subjectTail(subject: string): string | undefined {
   return index >= 0 ? normalized.slice(index + 1) : undefined;
 }
 
-async function clearDirectoryFiles(directory: string): Promise<void> {
+/** Deletes the files, and the folder itself unless it has subfolders. */
+async function clearDirectory(directory: string): Promise<void> {
   let entries;
   try {
     entries = await readdir(directory, { withFileTypes: true });
@@ -147,5 +148,8 @@ async function clearDirectoryFiles(directory: string): Promise<void> {
     if (entry.isFile()) {
       await rm(join(directory, entry.name));
     }
+  }
+  if (entries.every((entry) => entry.isFile())) {
+    await rmdir(directory);
   }
 }

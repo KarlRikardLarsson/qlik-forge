@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -69,6 +69,7 @@ describe("layout helpers", () => {
     const otherDir = join(root, "other-private");
     const cliDir = join(root, "cli-private");
     await mkdir(objectsDir, { recursive: true });
+    await mkdir(cliDir);
     await writeFile(
       join(objectsDir, "sheet-other.json"),
       JSON.stringify({
@@ -94,6 +95,8 @@ describe("layout helpers", () => {
     expect(moves).toEqual([{ fileName: "sheet-other.json", destination: "other-private" }]);
     expect(await readFile(join(otherDir, "sheet-other.json"), "utf8")).toContain("other-user");
     expect(await readFile(join(objectsDir, "sheet-own.json"), "utf8")).toContain("user-1");
+    // The empty folder an earlier download left is gone.
+    await expect(readdir(cliDir)).rejects.toThrow("ENOENT");
   });
 });
 

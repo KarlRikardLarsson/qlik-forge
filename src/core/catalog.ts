@@ -11,6 +11,7 @@ import { parseApps } from "./parsers/apps";
 import { parseContexts, parseCurrentContextName } from "./parsers/contexts";
 import { extractJsonPayload } from "./parsers/json";
 import { parseSpaces } from "./parsers/spaces";
+import { sortByName } from "./sort";
 import type { CliExecutor, QlikApp, QlikContext, QlikSpace } from "./types";
 
 export async function listContexts(cli: CliExecutor): Promise<QlikContext[]> {
@@ -74,6 +75,7 @@ export async function listApps(cli: CliExecutor, spaceId?: string): Promise<Qlik
   return parseApps(result.stdout || result.stderr);
 }
 
+/** Spaces and their apps by name, with the personal space first. */
 export async function listSpacesWithApps(
   cli: CliExecutor,
 ): Promise<Array<QlikSpace & { apps: QlikApp[] }>> {
@@ -86,13 +88,13 @@ export async function listSpacesWithApps(
       id: "personal",
       name: "Personal",
       type: "personal",
-      apps: personalApps,
+      apps: sortByName(personalApps),
     });
   }
 
-  for (const space of spaces) {
+  for (const space of sortByName(spaces)) {
     const apps = await listApps(cli, space.id);
-    grouped.push({ ...space, apps });
+    grouped.push({ ...space, apps: sortByName(apps) });
   }
 
   if (grouped.length === 0) {
@@ -102,7 +104,7 @@ export async function listSpacesWithApps(
         id: "all",
         name: "Apps",
         type: "unknown",
-        apps,
+        apps: sortByName(apps),
       });
     }
   }
