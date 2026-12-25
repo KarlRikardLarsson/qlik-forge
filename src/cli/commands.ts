@@ -1,4 +1,4 @@
-import { relative, resolve } from "node:path";
+import { dirname, relative, resolve } from "node:path";
 import { downloadAllAutomations, downloadAutomation } from "../core/automations/download";
 import { getAutomation } from "../core/automations/catalog";
 import { downloadAppsInSpace, formatBatchSummary, updateAllDownloadedApps } from "../core/batch/apps";
@@ -13,20 +13,22 @@ import {
   overwrittenBy,
   pushScript,
 } from "../core/compare/cloud";
+import { setUpAgents } from "../core/agents/setup";
 import { checkWorkspace, toGitHubAnnotation } from "../core/check/workspace";
 import { listContexts, useContext } from "../core/catalog";
 import { QlikCliRunner } from "../core/cli/runner";
 import { detectDataProductsCapability } from "../core/dataProducts/capability";
 import { getDataProduct } from "../core/dataProducts/catalog";
 import { downloadAllDataProducts, downloadDataProduct } from "../core/dataProducts/download";
-import { DataProductsUnlicensedError } from "../core/errors";
+import { DataProductsUnlicensedError, InvalidJsonError } from "../core/errors";
 import { inspectUnbuiltApp } from "../core/inspect/reader";
 import { resolveDownloadPaths } from "../core/layout/manifest";
 import { toPosixPath } from "../core/layout/paths";
 import type { BatchSummary, CliExecutor } from "../core/types";
 import { testInPersonalSandbox } from "../core/sandbox/personal";
+import { formatWorkspace } from "../core/unbuild/format";
 import { cleanUnbuild } from "../core/unbuild/pipeline";
-import type { GitRunner } from "../core/unbuild/gitCheck";
+import { defaultGitRunner, type GitRunner } from "../core/unbuild/gitCheck";
 import type { ParsedCliArgs } from "./args";
 import { EXIT } from "./exitCodes";
 import {
@@ -75,6 +77,10 @@ export async function executeCommand(
       return runPushScript(parsed, runtime, workspaceRoot, commandName);
     case "reload":
       return runReload(parsed, runtime, commandName);
+    case "format":
+      return runFormat(parsed, workspaceRoot, commandName);
+    case "agents":
+      return runAgents(parsed, workspaceRoot, commandName);
     case "check":
       return runCheck(parsed, runtime, workspaceRoot, commandName);
     case "inspect":
@@ -296,10 +302,24 @@ async function runPushScript(
     scriptPath: resolve(workspaceRoot, app.scriptPath),
   };
   const comparison = await compareScriptWithCloud(runtime.cli, target, runtime.git);
-  await comparison.dispose();
   const [change] = comparison.changes;
+  const diff =
+    change && !parsed.approved
+      ? await diffFiles(comparison.cloudScriptPath, target.scriptPath, runtime.git)
+      : "";
+  await comparison.dispose();
   if (change?.cloudChanged && !parsed.force) {
     throw new CloudChangedError([change]);
+  }
+  if (change && !parsed.approved) {
+    const message = `This replaces the load script in Qlik Cloud with ${app.scriptPath}. Show the change to a person, and run the command again with --approved when they agree.`;
+    return {
+      command: commandName,
+      data: { appId, scriptPath: app.scriptPath, pushed: false, diff },
+      human: `${diff}${message}\n`,
+      exitCode: EXIT.APPROVAL_REQUIRED,
+      failure: { code: "APPROVAL_REQUIRED", message },
+    };
   }
   if (change) {
     await pushScript(runtime.cli, target);
@@ -311,6 +331,44 @@ async function runPushScript(
       ? `Pushed ${app.scriptPath}. It takes effect at the next reload.\n`
       : "The cloud load script already matches.\n",
   };
+}
+
+/** The changed lines from one file to the other. Empty when git is not available. */
+async function diffFiles(from: string, to: string, git: GitRunner = defaultGitRunner): Promise<string> {
+  const args = ["diff", "--no-index", "--no-color", "--no-ext-diff", "--ignore-cr-at-eol", "--", from, to];
+  const { stdout } = await git(args, dirname(to));
+  const start = stdout.search(/^@@/m);
+  return start < 0 ? "" : stdout.slice(start);
+}
+
+async function runFormat(
+  parsed: ParsedCliArgs,
+  workspaceRoot: string,
+  commandName: string,
+): Promise<CommandResult> {
+  const result = await formatWorkspace(workspaceRoot, parsed.positionals[0]);
+  if (result.invalidFiles.length > 0) {
+    throw new InvalidJsonError(result.invalidFiles);
+  }
+  const lines = result.filesRewritten.map((file) => `Formatted ${file}`);
+  return {
+    command: commandName,
+    data: { apps: result.apps, filesRewritten: result.filesRewritten },
+    human: `${lines.join("\n") || "Every file already has the download format"}\n`,
+  };
+}
+
+async function runAgents(
+  parsed: ParsedCliArgs,
+  workspaceRoot: string,
+  commandName: string,
+): Promise<CommandResult> {
+  if (parsed.subcommand !== "init") {
+    throw new UsageError("agents requires init");
+  }
+  const files = await setUpAgents(workspaceRoot);
+  const lines = files.map(({ path, status, reason }) => `${path}: ${status}${reason ? `. ${reason}` : ""}`);
+  return { command: commandName, data: { files }, human: `${lines.join("\n")}\n` };
 }
 
 async function runReload(

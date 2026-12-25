@@ -8,6 +8,8 @@ Qlik Forge has three surfaces that share `src/core/`:
 - **`qlik-forge` CLI + Skill** for AI coding agents (Cursor, Claude Code, Codex, herdr)
 - **GitHub Actions** for CI/CD
 
+To let an AI agent work in your app repository, see [AI agents](#ai-agents).
+
 Qlik Forge writes the same workspace layout used by qlik-cli development repos: unbuilt source under `apps/<App name>/src/`, the load script under `qlik cloud/<App name>.app.qvs`, and automations under `automations/`.
 
 ## Why Qlik Forge instead of Qlik Code
@@ -51,6 +53,7 @@ Use Qlik Code when you mainly edit script in the IDE. Use Qlik Forge when you ve
 - **Inspector** — a searchable overview of a downloaded app: load script tabs, connections, sources and stored files, sheets with the fields and expressions of each object, and master items. Click a name to open it in the file.
 - **Onboarding** — empty state when `qlik` is missing, plus `qlikForge.cliPath`.
 - **App checks** — broken references, duplicates, missing descriptions, and passwords in load scripts appear in the Problems panel for every downloaded app. See [App checks](#app-checks).
+- **Set Up AI Agents** — adds instructions so that Claude Code, Cursor, Copilot, and Codex use Qlik Forge and write files in the download format. See [AI agents](#ai-agents).
 - **Generate GitHub Deploy Workflow** — writes `.github/workflows/qlik-deploy.yml` so pull requests are checked and merges to `main` Safe Build changed apps to Qlik Cloud.
 
 ## Workspace layout
@@ -133,29 +136,45 @@ OAuth uses `--oauth-client-id` and `--oauth-client-secret` instead of `--api-key
 
 ## qlik-forge CLI
 
-Agents and CI should call the standalone CLI instead of raw `qlik-cli`. Every command supports `--json`. The CLI is not published to npm, so install it from a clone of this repository:
+Agents and CI should call the standalone CLI instead of raw `qlik-cli`. Every command supports `--json`.
+
+The extension installs the CLI. In a new VS Code or Cursor terminal, run `qlik-forge`. Elsewhere, run `~/.qlik-forge/bin/qlik-forge` (`qlik-forge.cmd` in the same folder on Windows). The extension updates these files each time it starts. Node.js is not needed.
+
+Without the extension, for example in CI or a cloud agent, download [qlik-forge.vsix](https://github.com/KarlRikardLarsson/qlik-forge/releases/latest/download/qlik-forge.vsix), unzip it, and run `node extension/dist/cli.js`. That needs Node.js 20 or newer.
 
 ```bash
-npm install
-npm run compile
-npm link
 qlik-forge --help
 qlik-forge unbuild <app-id> --json
 qlik-forge inspect "apps/<App name>/src" --json
 qlik-forge build <app-id> --files "apps/<App name>/src/measures.json" --json
-qlik-forge push-script <app-id> --json
+qlik-forge push-script <app-id> --json              # shows the change
+qlik-forge push-script <app-id> --approved --json   # replaces the script
+qlik-forge format --json
 qlik-forge check --json
 qlik-forge reload <app-id> --wait --json
 qlik-forge sandbox <app-id-or-name> --json
 ```
 
-The bundled skill is `skills/qlik-forge/SKILL.md`. Copy it into Cursor, Claude Code, Codex, or herdr so agents follow `unbuild` → inspect/edit → `build --files` → `reload` only for script or data changes.
-
-`build` and `push-script` compare with the cloud app first and exit with `10` if they would overwrite changes you have not downloaded. Run `qlik-forge compare <app-id> --json` to see them, and pass `--force` to push anyway.
+`build` and `push-script` compare with the cloud app first and exit with `10` if they would overwrite changes you have not downloaded. Run `qlik-forge compare <app-id> --json` to see them, and pass `--force` to push anyway. `push-script` also exits with `12` and shows the change until you pass `--approved`.
 
 If a reload fails, `reload --wait` and `sandbox` print the last 20 lines of the script log. With `--json`, `error.log` holds the full log.
 
-Exit codes: `3` dirty git, `4` Access Denied, `5` stray app, `6` forbidden file, `7` unlicensed Data Products, `8` qlik-cli not found, `9` sandbox app is not in the personal space, `10` build or push-script would overwrite cloud changes, `11` check found errors.
+Exit codes: `3` dirty git, `4` Access Denied, `5` stray app, `6` forbidden file, `7` unlicensed Data Products, `8` qlik-cli not found, `9` sandbox app is not in the personal space, `10` build or push-script would overwrite cloud changes, `11` check found errors, `12` a person must approve the change first.
+
+## AI agents
+
+Run **Qlik Forge: Set Up AI Agents** from the Command Palette or the Spaces & Apps menu, or `qlik-forge agents init` in a terminal. Commit the files it writes, so that colleagues get them too:
+
+| File | Purpose |
+| --- | --- |
+| `AGENTS.md` | How to use `qlik-forge`, and when to ask a person. Claude Code, Cursor, Copilot, and Codex read it. |
+| `.qlik-forge/FORMAT.md` | How measures, dimensions, sheets, and load scripts are written |
+| `.claude/settings.json` | Makes Claude Code ask you before the commands below |
+| `CLAUDE.md` | Changed only if you already have one: imports `AGENTS.md`, which Claude Code otherwise ignores |
+
+Your own text and settings in these files are kept. Run the command again after an update to get the latest instructions.
+
+Agents are told to ask you before they replace a load script (`--approved`), overwrite changes made in Qlik Cloud (`--force`), or switch tenant (`contexts use`). `push-script` and `build` stop by themselves without those flags. Claude Code also shows you a prompt for them, unless it runs with permission checks turned off. Other agents follow their own approval settings, so keep approval of terminal commands on.
 
 ## Data Products
 
@@ -270,7 +289,7 @@ To accept a load script line that is not a secret, add `// qlik-forge-ignore` to
 src/core/         Standalone TypeScript: qlik-cli runner, parsers, layout, unbuild cleanup, inspector
 src/cli/          Standalone qlik-forge CLI for agents and CI (`dist/cli.js`)
 src/extension/    Thin VS Code / Cursor layer: tree views, commands, webview
-skills/qlik-forge Agent skill that teaches qlik-forge ... --json
+skills/qlik-forge Instructions and file format that Set Up AI Agents adds to app repositories
 test/             Unit tests and fixtures; no live tenant required
 ```
 

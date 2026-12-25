@@ -16,6 +16,7 @@ Use Node.js 20 or newer.
 
 - Keep `src/core` and `src/cli` free of VS Code imports.
 - Keep the `qlik-forge` CLI `--json` contract and guardrail exit codes stable for agents.
+- `skills/qlik-forge/SKILL.md` and `FORMAT.md` are what Set Up AI Agents writes to app repositories. Update them when a command, exit code, or file format changes.
 - Do not put tenant URLs, API keys, customer names, or other secrets in code, tests, or fixtures.
 - `--no-data` is allowed for Clean Unbuild and for read-only `qlik app object ls` when listing objects without engine data.
 - Never pass `--no-data` to `qlik app build`, pre-flight `qlik app object properties`, `qlik app script set`, publish, reload, or other write/verify commands.

@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import * as vscode from "vscode";
+import { AGENTS_FILE, setUpAgents } from "../core/agents/setup";
 import { downloadAllAutomations, downloadAutomation } from "../core/automations/download";
 import { listDataProducts } from "../core/dataProducts/catalog";
 import { downloadAllDataProducts, downloadDataProduct } from "../core/dataProducts/download";
@@ -182,6 +183,29 @@ export function registerCommands(
         } catch (overwriteError) {
           session.showError(overwriteError);
         }
+      }
+    }),
+    vscode.commands.registerCommand("qlikForge.setUpAgents", async () => {
+      if (!workspaceRoot()) {
+        session.showError(new Error("Open a workspace folder before setting up AI agents."));
+        return;
+      }
+      const root = layoutRoot(readConfig().unbuildDirectory);
+      try {
+        const files = await setUpAgents(root);
+        await vscode.window.showTextDocument(vscode.Uri.file(join(root, AGENTS_FILE)));
+        const changed = files.filter((file) => file.status === "created" || file.status === "updated");
+        const skipped = files.filter((file) => file.status === "skipped");
+        for (const file of skipped) {
+          void vscode.window.showWarningMessage(`${file.path}: ${file.reason}`);
+        }
+        void vscode.window.showInformationMessage(
+          changed.length > 0
+            ? `AI agents can now work in this repository. Commit ${changed.map((file) => file.path).join(", ")} to share this with colleagues.`
+            : "The instructions for AI agents are already up to date.",
+        );
+      } catch (error) {
+        session.showError(error);
       }
     }),
     vscode.commands.registerCommand("qlikForge.cleanUnbuild", async (item?: AppItem) => {

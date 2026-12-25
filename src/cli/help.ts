@@ -11,13 +11,15 @@ Commands:
   update-all                          Re-unbuild locally downloaded apps; skip dirty git apps
   compare <appId>                     List differences between local files and the cloud app
   build <appId> --files <path...>     Safe Build selected measures, dimensions, or objects
-  push-script <appId>                 Replace the cloud load script with the local one; does not reload
+  push-script <appId> [--approved]    Show how the cloud load script would change; replace it with --approved
   reload <appId> [--wait]             Start a reload; poll until finished when --wait is set
   inspect <appDir>                    List master measures, master dimensions, and sheets
+  format [appIdOrName]                Write local files the way a download writes them
   check [appIdOrName]                 Find broken references, duplicates, and passwords in local files
   automations pull [automationId]     Download one automation or every automation
   data-products pull [productId]      Download one data product or every data product
   sandbox <appIdOrName> [--no-reload] Build and reload a personal sandbox copy of the full app
+  agents init                         Add instructions for AI agents to this repository
 
 Global flags:
   --json                 Write structured JSON to stdout
@@ -27,6 +29,7 @@ Global flags:
   --no-require-clean-git Allow unbuild over uncommitted changes
   --no-reload            Skip the personal sandbox reload after build
   --force                Build or push even if it overwrites cloud changes you have not downloaded
+  --approved             push-script: a person has seen the change and approved it
   --since <commit>       check: report only what the commit does not already have
   --github               check: write GitHub Actions annotations
   --help, -h             Show this help
@@ -45,4 +48,5 @@ Exit codes:
   9  sandboxAppId is not in the personal space
   10 build or push-script would overwrite cloud changes
   11 check found errors
+  12 a person must approve the change first
 `;

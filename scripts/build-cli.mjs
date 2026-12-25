@@ -7,8 +7,9 @@ await writeFile(
   `#!/usr/bin/env node
 "use strict";
 const { main } = require("../out/cli/main.js");
+// process.exit() can cut off long output that another program reads through a pipe.
 main().then((exitCode) => {
-  process.exit(exitCode);
+  process.exitCode = exitCode;
 });
 `,
   "utf8",

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add **Set Up AI Agents** and `qlik-forge agents init`: add instructions, a description of the file format, and approval rules to an app repository, so that Claude Code, Cursor, Copilot, and Codex can work in it.
+- The extension installs the `qlik-forge` command. It works in new VS Code terminals, and as `~/.qlik-forge/bin/qlik-forge` elsewhere. Node.js and a clone of this repository are no longer needed.
+- **Changed:** `qlik-forge push-script` shows the change and exits with `12` until you pass `--approved`.
+- Add `qlik-forge format [appIdOrName]`: write local files with the formatting of a download.
+- Fix long `--json` output that could be cut off when another program reads it.
 - Add app checks for broken references to master items, duplicate ids, names, and definitions, missing descriptions, invalid JSON, and passwords in load scripts. They appear in the Problems panel, and `qlik-forge check` runs them from the command line. Turn them off in the editor with `qlikForge.checks.enabled`.
 - The generated deploy workflow runs the checks on pull requests and reports only new problems. New errors fail the check. Run Generate GitHub Deploy Workflow again to add this to an existing workflow.
 
