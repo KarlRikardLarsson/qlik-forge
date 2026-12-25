@@ -42,6 +42,7 @@
     "onCommand:qlikForge.generateGitHubDeployWorkflow",
     "onCommand:qlikForge.openInspector",
     "onCommand:qlikForge.testPersonalSandbox",
+    "onCommand:qlikForge.setUpAgents",
     "workspaceContains:**/config.yml",
     "workspaceContains:.qlik-forge/manifest.json"
   ],
@@ -181,6 +182,12 @@
         "icon": "$(github)"
       },
       {
+        "command": "qlikForge.setUpAgents",
+        "title": "Set Up AI Agents",
+        "category": "Qlik Forge",
+        "icon": "$(sparkle)"
+      },
+      {
         "command": "qlikForge.downloadAutomation",
         "title": "Download Automation",
         "category": "Qlik Forge",
@@ -286,6 +293,11 @@
         },
         {
           "command": "qlikForge.generateGitHubDeployWorkflow",
+          "when": "view == qlikForge.spacesApps",
+          "group": "1_gitops"
+        },
+        {
+          "command": "qlikForge.setUpAgents",
           "when": "view == qlikForge.spacesApps",
           "group": "1_gitops"
         },

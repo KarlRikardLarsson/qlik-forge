@@ -62,7 +62,7 @@ export class InvalidJsonError extends QlikForgeError {
   readonly files: string[];
 
   constructor(files: string[]) {
-    super("INVALID_JSON", `Refusing to build invalid JSON: ${files.join(", ")}`);
+    super("INVALID_JSON", `Not valid JSON: ${files.join(", ")}`);
     this.name = "InvalidJsonError";
     this.files = files;
   }
