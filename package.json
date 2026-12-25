@@ -129,6 +129,11 @@
     ],
     "commands": [
       {
+        "command": "qlikForge.checkForUpdates",
+        "title": "Check for Updates",
+        "category": "Qlik Forge"
+      },
+      {
         "command": "qlikForge.refresh",
         "title": "Refresh",
         "category": "Qlik Forge",
@@ -572,6 +577,12 @@
           "type": "boolean",
           "default": true,
           "description": "Check downloaded apps for broken references, duplicates, missing descriptions, and passwords in load scripts, and list the results in the Problems panel."
+        },
+        "qlikForge.updates.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "Check GitHub for a new version of Qlik Forge once a day, and offer to install it."
         },
         "qlikForge.build.publishSheets": {
           "type": "boolean",
