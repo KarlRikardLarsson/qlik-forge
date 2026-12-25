@@ -39,29 +39,38 @@ Reload the window if the **Qlik Forge** view does not appear.
 You need [qlik-cli](https://qlik.dev/toolkits/qlik-cli/) and a team login or a personal API key for your Qlik Cloud tenant.
 
 1. Open a folder, preferably a git repository, and click the **Qlik Forge** icon in the activity bar.
-2. Click **Connect Tenant**. Paste a team login, or enter the tenant's URL and an API key. See [Connect a tenant](#connect-a-tenant).
+2. Click **Create Context**. Paste a team login, or use a client ID and secret or an API key. See [Create a context](#create-a-context).
 3. Expand a space and click **Download App** on an app.
 4. Edit the files, then click **Safe Build** on the app. You see your changes and confirm them before anything is sent.
 5. If you changed the load script, right-click the app and choose **Push Load Script**, then **Reload App**.
 
-### Connect a tenant
+### Create a context
+
+A context is a connected Qlik Cloud tenant. qlik-cli stores it on your computer. Until you have one, the Qlik Forge view shows these three buttons. They are also in its `...` menu and in the Command Palette:
+
+| Command | What it does |
+| --- | --- |
+| **Create Context** | Connects a tenant with a team login, a client ID and secret, or an API key. A tenant admin can create the team login at the same time. |
+| **Create GitHub Integration** | Lets the open folder's GitHub repository deploy its apps when you merge to `main`. See [Deploy with GitHub Actions](docs/deploy.md). |
+| **Create Both** | Both in one go, for a tenant admin |
 
 A **team login** is an OAuth client that everyone who works on the apps shares, and that the [GitHub deploy](docs/deploy.md) uses too. It connects as a bot user and not as you, so your own private sheets do not end up in the download.
 
 A tenant admin sets it up once:
 
-1. Run **Connect Tenant**, choose **Personal API Key**, and enter the tenant's URL. The button above the key's box opens the tenant, where you [create the key](https://help.qlik.com/en-US/cloud-services/Subsystems/Hub/Content/Sense_Hub/Admin/mc-generate-api-keys.htm).
-2. Choose what to set up: the **team login**, **GitHub deploys** for the open folder, or both. GitHub is optional, and needs a github.com remote and the [GitHub CLI](https://cli.github.com). Then choose the spaces the team works in.
+1. Run **Create Both**, or **Create Context** and choose **Personal API Key** if you do not use GitHub. Enter the tenant's URL. The button above the key's box opens the tenant, where you [create the key](https://help.qlik.com/en-US/cloud-services/Subsystems/Hub/Content/Sense_Hub/Admin/mc-generate-api-keys.htm).
+2. Choose to create the team login. **Create Both** also lists the GitHub integration, which needs a github.com remote and the [GitHub CLI](https://cli.github.com). Then choose the spaces the team works in.
 3. Confirm the list of changes. At the end, choose **Copy Team Login**, and save the line in the team's password manager. It holds a secret, so keep it out of chats and git.
 
-This computer then uses the team login. Your API key is only needed to change the setup, so you can delete it in Qlik Cloud when you are done. To do one part later, connect as an admin and run **Create Team Login** or **Generate GitHub Deploy Workflow**.
+This computer then uses the team login. Your API key is only needed to change the setup, so you can delete it in Qlik Cloud when you are done. To do one part later, connect as an admin and run **Create Team Login** from the Command Palette, or **Create GitHub Integration**.
 
-Everyone else runs **Connect Tenant**, chooses **Team Login**, and pastes the line.
+Everyone else runs **Create Context**, chooses **Team Login**, and pastes the line.
 
 - The team login only sees the spaces it was added to. To add more, an admin runs **Create Team Login** again.
 - It takes one Professional license, however many people use it.
 - Qlik Cloud shows changes as made by the bot user, not by the person.
 - **Test in Personal Sandbox** builds and reloads, but nobody can open the sandbox of a bot user. Use your own API key to look at it.
+- To use a client you already have, run **Create Context** and choose **Client ID and Secret**. It must allow machine-to-machine (M2M). If it sees no spaces, add its user to them in Qlik Cloud, and check that it has a license.
 - When someone leaves the team, create a new secret, share it, and delete the old one in Qlik Cloud under **Administration > OAuth**. Qlik Cloud allows five secrets for each client.
 
 ## What you can do
@@ -79,10 +88,10 @@ Right-click an app in the list, or run a command from the Command Palette and pi
 | **Reload App** | Reloads the app. If it fails, **Show Log** opens the full script log. |
 | **Open Inspector** | A searchable overview of the script, sheets, fields, and master items |
 | **Publish Sheet** | Publishes one sheet, or every unpublished sheet |
-| **Switch Tenant** | Switches, connects, or removes a tenant. You can also click the tenant in the status bar. |
-| **Create Team Login** | See [Connect a tenant](#connect-a-tenant) |
+| **Switch Tenant** | Switches to, adds, or removes a context. You can also click the tenant in the status bar. |
+| **Create Context**, **Create Both**, **Create Team Login** | See [Create a context](#create-a-context) |
 | **Set Up AI Agents** | See [AI agents](#ai-agents) |
-| **Generate GitHub Deploy Workflow** | See [Deploy with GitHub Actions](docs/deploy.md) |
+| **Create GitHub Integration** | See [Deploy with GitHub Actions](docs/deploy.md) |
 
 The view also lists **Automations**, and **Data Products** when the tenant has them. Download them with the button on each row.
 
@@ -190,7 +199,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 - `qlik app unbuild` is experimental in qlik-cli, and leaves out bookmarks, media, and some personal content.
 - Safe Build updates objects, measures, and dimensions. Use Push Load Script for the script.
-- Connect Tenant needs a team login, an API key, or an OAuth client. There is no sign-in through the browser.
+- Create Context needs a team login, an API key, or an OAuth client. There is no sign-in through the browser.
 
 ## License
 

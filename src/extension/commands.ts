@@ -5,7 +5,7 @@ import { downloadAllAutomations, downloadAutomation } from "../core/automations/
 import { downloadAppsInSpace, updateAllDownloadedApps } from "../core/batch/apps";
 import { reloadApp } from "../core/build/reload";
 import { publishSheet, publishUnpublishedSheets } from "../core/build/safeBuild";
-import { useContext } from "../core/catalog";
+import { listSpaces, useContext } from "../core/catalog";
 import { compareWithCloud } from "../core/compare/cloud";
 import { connectTenant, formatConnectedUser, removeContext } from "../core/context/connect";
 import { listDataProducts } from "../core/dataProducts/catalog";
@@ -48,6 +48,9 @@ type AppTarget = Pick<AppItem, "app"> & Partial<Pick<AppItem, "managed">>;
 /** Menus pass a row in the list, or the file or folder clicked in the Explorer. */
 type AppSource = AppTarget | vscode.Uri;
 
+const CREATE_CONTEXT = "Create Context";
+const CREATE_BOTH = "Create Both";
+
 export interface CommandHosts {
   session: Session;
   refreshAll: () => Promise<void>;
@@ -86,6 +89,68 @@ export function registerCommands(context: vscode.ExtensionContext, { session, re
       });
       await refreshAll();
     }
+  };
+
+  /** Connects a tenant. An admin can then create the team login, and with `withGitHub` the GitHub integration. */
+  const createContext = async (withGitHub: boolean): Promise<void> => {
+    await session.loadContexts().catch(() => undefined);
+    const title = withGitHub ? CREATE_BOTH : CREATE_CONTEXT;
+    const request = await promptConnectTenant(session.contexts(), title, withGitHub);
+    if (!request) {
+      return;
+    }
+    const message = await run(session, `Connecting ${request.name}`, async () => {
+      const { name, user } = await connectTenant(session.cli(), request);
+      return `Connected ${name} as ${formatConnectedUser(user)}`;
+    });
+    await refreshAll();
+    if (message) {
+      session.log(message);
+      // Only a person's own login can be an admin's.
+      const setUp =
+        request.authMethod === "api-key" && (await offerTenantSetup(session, refreshAll, forgeVersion, withGitHub));
+      if (!setUp && !(await warnWithoutSpaces(request.authMethod === "oauth", message))) {
+        inform(message);
+      }
+    }
+  };
+
+  /** A client's user starts without any space, and an empty list does not say why. */
+  const warnWithoutSpaces = async (isClient: boolean, connected: string): Promise<boolean> => {
+    const spaces = isClient ? await listSpaces(session.cli()).catch(() => undefined) : undefined;
+    if (spaces?.length !== 0) {
+      return false;
+    }
+    void vscode.window.showWarningMessage(`${connected}, but it cannot see any spaces.`, {
+      modal: true,
+      detail:
+        "The client has a user of its own in Qlik Cloud. Ask someone who manages a space to add that user as a member, with the role Can edit to build apps. It may also need a Professional license, which a tenant admin assigns under Administration > Users.\n\nThen click Refresh above the list.",
+    });
+    return true;
+  };
+
+  /** False when no tenant is connected. Then it offers the command that connects one. */
+  const hasContext = async (what: string, button: string, command: string): Promise<boolean> => {
+    await session.loadContexts().catch(() => undefined);
+    // Without qlik-cli, the commands say so themselves.
+    if (session.contexts().length > 0 || !(await session.isCliAvailable())) {
+      return true;
+    }
+    const choice = await vscode.window.showInformationMessage(
+      `${what} needs a context first.`,
+      {
+        modal: true,
+        detail:
+          button === CREATE_BOTH
+            ? "No Qlik Cloud tenant is connected on this computer. Create Both connects one and creates the GitHub integration in one go. You need to be a tenant admin."
+            : "No Qlik Cloud tenant is connected on this computer. Create Context connects one, and lets a tenant admin create the team login too.",
+      },
+      button,
+    );
+    if (choice) {
+      await vscode.commands.executeCommand(`qlikForge.${command}`);
+    }
+    return false;
   };
 
   /** The downloaded app that a command is about. Asks when the command was not run on one. */
@@ -219,33 +284,21 @@ export function registerCommands(context: vscode.ExtensionContext, { session, re
       }
       await (choice.action === "remove" ? remove(choice.name) : switchTo(choice.name));
     },
-    connectTenant: async () => {
-      await session.loadContexts().catch(() => undefined);
-      const request = await promptConnectTenant(session.contexts());
-      if (!request) {
-        return;
-      }
-      const message = await run(session, `Connecting ${request.name}`, async () => {
-        const { name, user } = await connectTenant(session.cli(), request);
-        return `Connected ${name} as ${formatConnectedUser(user)}`;
-      });
-      await refreshAll();
-      if (message) {
-        session.log(message);
-        // Only a person's own login can be an admin's.
-        const setUp =
-          request.authMethod === "api-key" && (await offerTenantSetup(session, refreshAll, forgeVersion));
-        if (!setUp) {
-          inform(message);
-        }
+    connectTenant: () => createContext(false),
+    createContextAndGitHub: () => createContext(true),
+
+    createTeamLogin: async () => {
+      if (await hasContext("The team login", CREATE_CONTEXT, "connectTenant")) {
+        await createTeamLogin(session, refreshAll);
       }
     },
-
-    createTeamLogin: () => createTeamLogin(session, refreshAll),
     generateGitHubDeployWorkflow: async () => {
       const root = workspaceRoot();
       if (!root) {
-        session.showError(new Error("Open a workspace folder before generating the GitHub deploy workflow."));
+        session.showError(new Error("Open a workspace folder before you create the GitHub integration."));
+        return;
+      }
+      if (!(await hasContext("The GitHub integration", CREATE_BOTH, "createContextAndGitHub"))) {
         return;
       }
       await setUpGitHubDeploy(session, root, forgeVersion, confirmTenant);

@@ -8,6 +8,9 @@ import type { BatchSummary, QlikApp, QlikContext } from "../core/types";
 import { downloadedApps, findAppForPath } from "./paths";
 import type { Session } from "./session";
 
+const OAUTH_CLIENT_HELP =
+  "https://help.qlik.com/en-US/cloud-services/Subsystems/Hub/Content/Sense_Hub/Admin/mc-create-oauth-client.htm";
+
 type Report = (message: string, increment?: number) => void;
 
 /** Shows progress while the task runs, and an error when it fails. Returns undefined after an error. */
@@ -104,7 +107,7 @@ export function pickTenant(contexts: QlikContext[]): Promise<TenantChoice | unde
       buttons: [remove],
       name,
     })),
-    { label: "$(add) Connect another tenant..." },
+    { label: "$(add) Create Context..." },
   ];
   return new Promise((resolve) => {
     const choose = (choice: TenantChoice): void => {
@@ -126,9 +129,15 @@ export function pickTenant(contexts: QlikContext[]): Promise<TenantChoice | unde
   });
 }
 
-/** Asks for each part of a new tenant connection. Undefined when the user stops. */
-export async function promptConnectTenant(contexts: QlikContext[]): Promise<ConnectTenantRequest | undefined> {
-  const title = "Connect Tenant";
+/**
+ * Asks for each part of a new tenant connection. Undefined when the user stops.
+ * With `adminOnly`, it asks for an API key at once, because no other login can be an admin's.
+ */
+export async function promptConnectTenant(
+  contexts: QlikContext[],
+  title: string,
+  adminOnly: boolean,
+): Promise<ConnectTenantRequest | undefined> {
   const ask = (
     prompt: string,
     check: (value: string) => unknown,
@@ -154,32 +163,14 @@ export async function promptConnectTenant(contexts: QlikContext[]): Promise<Conn
     }
   };
 
-  const auth = await vscode.window.showQuickPick(
-    [
-      {
-        label: "Team Login",
-        description: "Recommended",
-        detail: "Paste the line that an admin gave you. Your private sheets stay out of downloads.",
-        method: "team",
-      },
-      {
-        label: "Personal API Key",
-        detail: "Acts as your own user. A tenant admin can set up the team login and GitHub deploys right after.",
-        method: "api-key",
-      },
-      {
-        label: "OAuth M2M Client",
-        description: "Client ID + Client Secret",
-        detail: "Uses a machine-to-machine OAuth client that you already have",
-        method: "oauth",
-      },
-    ],
-    { title, placeHolder: "Choose how to sign in", ignoreFocusOut: true },
-  );
-  if (!auth) {
+  let method = adminOnly ? "api-key" : await askAuthMethod(title);
+  if (method === "none") {
+    method = await explainFirstLogin();
+  }
+  if (!method) {
     return undefined;
   }
-  if (auth.method === "team") {
+  if (method === "team") {
     const line = await ask("Team login: the tenant's URL, client ID, and secret on one line", parseTeamLogin, {
       password: true,
     });
@@ -191,7 +182,8 @@ export async function promptConnectTenant(contexts: QlikContext[]): Promise<Conn
     return { ...login, ...context, authMethod: "oauth" };
   }
 
-  const url = await ask("Tenant URL, for example https://my-tenant.eu.qlikcloud.com", normalizeTenantUrl, {
+  const url = await ask(
+    `${adminOnly ? "You need to be a tenant admin, and to paste an API key in the next step. " : ""}Tenant URL, for example https://my-tenant.eu.qlikcloud.com`, normalizeTenantUrl, {
     placeHolder: "https://my-tenant.eu.qlikcloud.com",
   });
   if (!url) {
@@ -217,7 +209,7 @@ export async function promptConnectTenant(contexts: QlikContext[]): Promise<Conn
   if (!name) {
     return undefined;
   }
-  if (auth.method === "api-key") {
+  if (method === "api-key") {
     const apiKey = await askApiKey(title, tenantUrl);
     return apiKey ? { name, tenantUrl, authMethod: "api-key", apiKey } : undefined;
   }
@@ -225,6 +217,59 @@ export async function promptConnectTenant(contexts: QlikContext[]): Promise<Conn
   const clientSecret =
     clientId && (await ask("OAuth client secret", required("Client secret"), { password: true }));
   return clientSecret ? { name, tenantUrl, authMethod: "oauth", clientId, clientSecret } : undefined;
+}
+
+async function askAuthMethod(title: string): Promise<"team" | "api-key" | "oauth" | "none" | undefined> {
+  const auth = await vscode.window.showQuickPick(
+    [
+      {
+        label: "Team Login",
+        description: "Recommended",
+        detail: "Paste the line that an admin gave you. Your private sheets stay out of downloads.",
+        method: "team" as const,
+      },
+      {
+        label: "Client ID and Secret",
+        detail: "For a machine-to-machine (M2M) OAuth client that you already have in Qlik Cloud",
+        method: "oauth" as const,
+      },
+      {
+        label: "Personal API Key",
+        detail: "Your own user. A tenant admin can then let Qlik Forge create a client ID and secret.",
+        method: "api-key" as const,
+      },
+      {
+        label: "I Have None of These",
+        detail: "Shows how to get a client ID and secret",
+        method: "none" as const,
+      },
+    ],
+    { title, placeHolder: "Choose how to sign in", ignoreFocusOut: true },
+  );
+  return auth?.method;
+}
+
+/** For someone without any login. Continues with an API key, or opens Qlik's instructions. */
+async function explainFirstLogin(): Promise<"api-key" | undefined> {
+  const useKey = "Use an API Key";
+  const instructions = "Open Qlik's Instructions";
+  const choice = await vscode.window.showInformationMessage(
+    "How to get a client ID and secret",
+    {
+      modal: true,
+      detail: [
+        "Only a tenant admin can create them. If you are not one, ask an admin for the team login.",
+        "Let Qlik Forge do it: you paste an API key once. Qlik Forge then creates the client, and uses its ID and secret from then on. You can delete the key afterwards.",
+        "Or by hand: in Qlik Cloud, open Administration > OAuth and create a client of the type Web. Allow machine-to-machine (M2M), and set the consent method to Trusted. Then run Create Context again and choose Client ID and Secret.",
+      ].join("\n\n"),
+    },
+    useKey,
+    instructions,
+  );
+  if (choice === instructions) {
+    await vscode.env.openExternal(vscode.Uri.parse(OAUTH_CLIENT_HELP));
+  }
+  return choice === useKey ? "api-key" : undefined;
 }
 
 /** Asks for an API key, with a button that opens the tenant to create one. */
