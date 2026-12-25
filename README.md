@@ -56,7 +56,7 @@ Use Qlik Code when you mainly edit script in the IDE. Use Qlik Forge when you ve
 - **Onboarding** — empty state when `qlik` is missing, plus `qlikForge.cliPath`.
 - **App checks** — broken references, duplicates, missing descriptions, and passwords in load scripts appear in the Problems panel for every downloaded app. VS Code shows files with errors, and their folders, in red. The app row shows the number of errors or warnings, and **Show Problems** opens them. See [App checks](#app-checks).
 - **Set Up AI Agents** — adds instructions so that Claude Code, Cursor, Copilot, and Codex use Qlik Forge and write files in the download format. See [AI agents](#ai-agents).
-- **Generate GitHub Deploy Workflow** — writes `.github/workflows/qlik-deploy.yml` so pull requests are checked and merges to `main` Safe Build changed apps to Qlik Cloud.
+- **Generate GitHub Deploy Workflow** — connects the repository to the active tenant and writes `.github/workflows/qlik-deploy.yml`, so pull requests are checked and merges to `main` Safe Build changed apps to Qlik Cloud. See [GitOps / GitHub Actions](#gitops--github-actions).
 
 ## Workspace layout
 
@@ -206,7 +206,33 @@ GitHub Actions deploy continues to use `appId` only. It never builds or reloads 
 
 ## GitOps / GitHub Actions
 
-Run **Qlik Forge: Generate GitHub Deploy Workflow** from the Command Palette or the Spaces & Apps view menu. Choose **OAuth M2M Secrets** (recommended for CI) or **API Key Secret**. The command writes `.github/workflows/qlik-deploy.yml`, opens it, and names the GitHub secrets to add. If the file already exists, Qlik Forge asks before overwriting it.
+Run **Qlik Forge: Generate GitHub Deploy Workflow** from the Command Palette or the Spaces & Apps view menu. It shows the tenant, the repository, and everything it will change, and waits for your confirmation. It then:
+
+1. Creates a trusted machine-to-machine OAuth client named `Qlik Forge deploy: <owner>/<repo>` in the active tenant.
+2. Signs in as the client. Qlik Cloud creates the client's bot user at that point.
+3. Adds the bot user to the spaces that the downloaded apps need, and checks that it can open the apps.
+4. Saves the three OAuth secrets below in the GitHub repository.
+5. Writes the workflow file. Commit and push it to turn deployment on.
+
+You need:
+
+- the Tenant Admin role in the tenant
+- the [GitHub CLI](https://cli.github.com), signed in with `gh auth login` to an account that can manage secrets in the repository
+- a repository on github.com as the `origin` remote, with its top folder open
+
+If something is missing, the command says what, and offers **Set Up by Hand**. That writes the workflow for **OAuth M2M Secrets** or an **API Key Secret**, and names the GitHub secrets to add.
+
+| Space | Role for the client |
+| --- | --- |
+| Shared space of each downloaded app | Can edit |
+| The same space, when `deployScript` is `true` | Can edit data in applications |
+| Managed space, when `autoPublish` is `true` | Can publish |
+
+Apps in a personal space cannot be deployed, because the client cannot reach them.
+
+Run the command again after you add apps from other spaces, or turn on `autoPublish` or `deployScript`. It reuses the client, creates a new secret, and deletes the old ones. **Update Workflow Only** rewrites just the workflow file. If a step fails, the message says what was created, and running the command again continues from there.
+
+The client secret is never shown, logged, or written to disk, and is not passed as a command argument. Everyone who can push to the repository can use the client through a workflow. To remove the access, delete the client in Qlik Cloud under **Administration > OAuth**, and its bot user under **Users**.
 
 Required secrets:
 
@@ -342,6 +368,7 @@ Vitest covers:
 
 - CLI argument builders and output parsers
 - Tenant URL normalization, context creation commands, secret redaction, and connection verification
+- GitHub deploy setup: space roles, secret handling, repeat runs, and failures
 - GitHub deploy workflow generation, overwrite protection, forbidden-file checks, and Safe Build flags
 - Pre-flight open check with data (build must not run)
 - Safe Build flag guard, forbidden-file scan under `apps/*/src/`, and stray-app check
