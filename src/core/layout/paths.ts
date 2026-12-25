@@ -50,14 +50,6 @@ export function appScriptPath(workspaceRoot: string, appName: string): string {
   return join(workspaceRoot, SCRIPT_DIR, `${sanitizeAppFolderName(appName)}.app.qvs`);
 }
 
-export function otherPrivatePath(workspaceRoot: string, appName: string): string {
-  return join(appFolderPath(workspaceRoot, appName), OTHER_PRIVATE_DIR);
-}
-
-export function cliPrivatePath(workspaceRoot: string, appName: string): string {
-  return join(appFolderPath(workspaceRoot, appName), CLI_PRIVATE_DIR);
-}
-
 export function automationFilePath(workspaceRoot: string, automationName: string): string {
   return join(workspaceRoot, AUTOMATIONS_DIR, `${sanitizeFileName(automationName)}.json`);
 }

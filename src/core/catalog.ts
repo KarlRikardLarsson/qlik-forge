@@ -59,7 +59,7 @@ export async function useContext(cli: CliExecutor, name: string): Promise<void> 
 }
 
 export async function listSpaces(cli: CliExecutor): Promise<QlikSpace[]> {
-  const result = await cli.run(spaceListArgs(), { timeoutMs: 30_000 });
+  const result = await cli.run(spaceListArgs(), { timeoutMs: 120_000 });
   if (result.exitCode !== 0) {
     throw new CliCommandError("qlik space ls", combinedOutput(result) || `exit ${result.exitCode}`);
   }
@@ -67,7 +67,7 @@ export async function listSpaces(cli: CliExecutor): Promise<QlikSpace[]> {
 }
 
 export async function listApps(cli: CliExecutor, spaceId?: string): Promise<QlikApp[]> {
-  const result = await cli.run(appListArgs(spaceId), { timeoutMs: 30_000 });
+  const result = await cli.run(appListArgs(spaceId), { timeoutMs: 120_000 });
   if (result.exitCode !== 0) {
     throw new CliCommandError("qlik app ls", combinedOutput(result) || `exit ${result.exitCode}`);
   }

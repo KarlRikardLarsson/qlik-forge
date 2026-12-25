@@ -1,10 +1,10 @@
-import { cp, mkdtemp, rm, unlink, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readdir, readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { reloadApp } from "../src/core/build/reload";
-import { safeBuild, StrayAppError } from "../src/core/build/safeBuild";
-import { ForbiddenFileError } from "../src/core/errors";
+import { buildFilesFromPaths, safeBuild, StrayAppError } from "../src/core/build/safeBuild";
+import { ForbiddenFileError, InvalidJsonError } from "../src/core/errors";
 import { FakeCli } from "./helpers/fakeCli";
 
 const fixtureDir = join(__dirname, "fixtures", "sample-unbuild");
@@ -128,5 +128,52 @@ describe("safe build and reload", () => {
     expect(cli.invocations().some((line) => line.startsWith("reload create --appId app-1"))).toBe(
       true,
     );
+  });
+
+  async function buildableFixture(): Promise<string> {
+    const dir = await mkdtemp(join(tmpdir(), "qlik-forge-build-"));
+    temps.push(dir);
+    await cp(fixtureDir, dir, { recursive: true });
+    await unlink(join(dir, "script.qvs"));
+    await unlink(join(dir, "variables.json"));
+    return dir;
+  }
+
+  it.each(["measures.json", "dimensions.json", "bookmarks.json", "objects/broken.json"])(
+    "refuses to build when %s is not valid JSON",
+    async (name) => {
+      const dir = await buildableFixture();
+      await writeFile(join(dir, name), "[{]", "utf8");
+      const cli = new FakeCli(() => ({ stdout: "[]" }));
+      await expect(safeBuild(cli, { appId: "app-1", directory: dir })).rejects.toBeInstanceOf(
+        InvalidJsonError,
+      );
+      expect(cli.invocations().some((line) => line.startsWith("app build"))).toBe(false);
+    },
+  );
+
+  it("pushes only the selected objects and removes the staging folder", async () => {
+    const dir = await buildableFixture();
+    for (const name of ["a", "b", "c"]) {
+      await writeFile(join(dir, "objects", `${name}.json`), `{"name":"${name}"}`, "utf8");
+    }
+    let stageDir = "";
+    const pushed: string[] = [];
+    const cli = new FakeCli(async (args) => {
+      if (args[1] === "build") {
+        stageDir = join(args[args.indexOf("--objects") + 1] ?? "", "..");
+        for (const file of (await readdir(stageDir)).sort()) {
+          pushed.push(await readFile(join(stageDir, file), "utf8"));
+        }
+      }
+      return { stdout: "[]" };
+    });
+    const files = buildFilesFromPaths(dir, [
+      join(dir, "objects", "a.json"),
+      join(dir, "objects", "c.json"),
+    ]);
+    await safeBuild(cli, { appId: "app-1", directory: dir, files });
+    expect(pushed).toEqual(['{"name":"a"}', '{"name":"c"}']);
+    await expect(readdir(stageDir)).rejects.toThrow();
   });
 });

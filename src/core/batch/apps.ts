@@ -1,8 +1,7 @@
 import { join } from "node:path";
 import { listApps } from "../catalog";
 import { DirtyGitError } from "../errors";
-import { discoverDownloadedApps } from "../layout/manifest";
-import { appScriptPath, appSrcPath } from "../layout/paths";
+import { discoverDownloadedApps, resolveDownloadPaths } from "../layout/manifest";
 import type {
   BatchItemResult,
   BatchSummary,
@@ -82,6 +81,10 @@ async function downloadOneApp(
   user: QlikUser | undefined,
 ): Promise<BatchItemResult> {
   try {
+    const paths = await resolveDownloadPaths(options.workspaceRoot, {
+      appId: app.id,
+      appName: app.name,
+    });
     await cleanUnbuild(
       cli,
       {
@@ -89,8 +92,8 @@ async function downloadOneApp(
         appName: app.name,
         spaceId: app.spaceId,
         workspaceRoot: options.workspaceRoot,
-        directory: appSrcPath(options.workspaceRoot, app.name),
-        scriptPath: appScriptPath(options.workspaceRoot, app.name),
+        directory: paths.srcDir,
+        scriptPath: paths.scriptPath,
         requireCleanGit: options.requireCleanGit,
         cleanup: options.cleanup,
         user,

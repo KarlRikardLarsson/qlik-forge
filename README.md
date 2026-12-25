@@ -64,6 +64,8 @@ qlik cloud/<Data Product Name> Semantic Layer.app.qvs
 resource-map.json                    read if present; never rewritten
 ```
 
+If two apps share a name, the second one downloaded is written to `apps/<App name> (<short id>)/src/` and `qlik cloud/<App name> (<short id>).app.qvs`. An app keeps its folder if it is renamed in Qlik Cloud.
+
 Download cleanup:
 
 - Extract `script.qvs` to `qlik cloud/<App name>.app.qvs`, or run `qlik app script get` if unbuild did not write the script.
