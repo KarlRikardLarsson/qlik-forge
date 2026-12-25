@@ -13,9 +13,21 @@ const SEVERITY: Record<Severity, vscode.DiagnosticSeverity> = {
   info: vscode.DiagnosticSeverity.Information,
 };
 
+/** What the checks found in one app, without the notes. */
+export interface AppProblems {
+  errors: number;
+  warnings: number;
+  /** The first error, or the first warning when there are no errors. */
+  first: { uri: vscode.Uri; line: number };
+}
+
 /** Shows check results in the Problems panel, and updates them when files change on disk. */
 export class AppChecks implements vscode.Disposable {
   private readonly diagnostics = vscode.languages.createDiagnosticCollection("qlikForge");
+  private readonly changeEmitter = new vscode.EventEmitter<void>();
+  /** Fires when the problems of one or more apps may have changed. */
+  readonly onDidChange = this.changeEmitter.event;
+  private readonly problemsByFolder = new Map<string, AppProblems>();
   private readonly filesByApp = new Map<string, vscode.Uri[]>();
   private readonly changed = new Set<string>();
   private watcher: vscode.FileSystemWatcher | undefined;
@@ -23,6 +35,11 @@ export class AppChecks implements vscode.Disposable {
   private running: Promise<void> = Promise.resolve();
 
   constructor(private readonly session: Session) {}
+
+  /** The errors and warnings in an app, by its source folder. */
+  problems(srcDir: string): AppProblems | undefined {
+    return this.problemsByFolder.get(srcDir);
+  }
 
   /** Checks every app, with the current settings. */
   restart(): void {
@@ -32,7 +49,10 @@ export class AppChecks implements vscode.Disposable {
     this.changed.clear();
     const { checksEnabled, unbuildDirectory } = readConfig();
     if (!checksEnabled || !workspaceRoot()) {
-      this.enqueue(async () => this.clear());
+      this.enqueue(async () => {
+        this.clear();
+        this.changeEmitter.fire();
+      });
       return;
     }
     const root = layoutRoot(unbuildDirectory);
@@ -64,6 +84,7 @@ export class AppChecks implements vscode.Disposable {
     clearTimeout(this.pending);
     this.watcher?.dispose();
     this.diagnostics.dispose();
+    this.changeEmitter.dispose();
   }
 
   /** One run at a time, so an older result never replaces a newer one. */
@@ -76,6 +97,7 @@ export class AppChecks implements vscode.Disposable {
   private clear(): void {
     this.diagnostics.clear();
     this.filesByApp.clear();
+    this.problemsByFolder.clear();
   }
 
   private async check(root: string, changedPaths?: string[]): Promise<void> {
@@ -89,11 +111,13 @@ export class AppChecks implements vscode.Disposable {
         await this.checkOne(root, app);
       }
     }
+    this.changeEmitter.fire();
   }
 
   private async checkOne(root: string, app: DownloadedApp): Promise<void> {
     const byFile = new Map<string, vscode.Diagnostic[]>();
-    for (const finding of await checkApp(root, app)) {
+    const findings = await checkApp(root, app);
+    for (const finding of findings) {
       const line = finding.line - 1;
       const diagnostic = new vscode.Diagnostic(
         new vscode.Range(line, 0, line, Number.MAX_SAFE_INTEGER),
@@ -114,6 +138,20 @@ export class AppChecks implements vscode.Disposable {
       uris.push(uri);
     }
     this.filesByApp.set(app.srcPath, uris);
+
+    const errors = findings.filter((finding) => finding.severity === "error");
+    const warnings = findings.filter((finding) => finding.severity === "warning");
+    const first = errors[0] ?? warnings[0];
+    const srcDir = join(root, app.srcPath);
+    if (first) {
+      this.problemsByFolder.set(srcDir, {
+        errors: errors.length,
+        warnings: warnings.length,
+        first: { uri: vscode.Uri.file(join(root, first.file)), line: first.line - 1 },
+      });
+    } else {
+      this.problemsByFolder.delete(srcDir);
+    }
   }
 }
 
