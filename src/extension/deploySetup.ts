@@ -1,9 +1,8 @@
 import { join } from "node:path";
 import * as vscode from "vscode";
+import { NotTenantAdminError, roleLabels, SHARED_CLIENT_NAME } from "../core/cloud/oauthClient";
 import {
-  NotTenantAdminError,
   planDeploySetup,
-  roleLabels,
   runDeploySetup,
   type DeploySetupPlan,
   type DeploySetupResult,
@@ -161,15 +160,13 @@ async function confirmPlan(plan: DeploySetupPlan): Promise<string | undefined> {
   const connected = Boolean(plan.existingClient) && replaced.length === secrets.length;
 
   const qlik = [
-    plan.existingClient
-      ? `Create a new secret for the OAuth client "${plan.clientName}". Its old secrets stop working.`
-      : `Create the trusted OAuth client "${plan.clientName}".`,
+    describeClient(plan),
     ...plan.spaces.map((space) => `Give it access to ${space.name}: ${roleLabels(space)}.`),
   ];
   const github = [
     `Save ${secrets.join(", ")}.${replaced.length > 0 ? ` This replaces ${replaced.join(", ")}.` : ""}`,
     `Open a pull request that adds only ${GITHUB_DEPLOY_WORKFLOW_PATH}. Nothing deploys before you merge it.`,
-    "Everyone who can push to the repository can use this access.",
+    `Everyone who can push to the repository can use this access${plan.clientName === SHARED_CLIENT_NAME ? ", which includes every space that the team's client is in" : ""}.`,
   ];
   const { defaultBranch } = plan.repository;
   if (defaultBranch && defaultBranch !== "main") {
@@ -189,6 +186,17 @@ async function confirmPlan(plan: DeploySetupPlan): Promise<string | undefined> {
     { modal: true, detail },
     ...(connected ? [WORKFLOW_ONLY, RENEW] : [SET_UP, MANUAL]),
   );
+}
+
+function describeClient({ clientName, existingClient, replacedSecrets }: DeploySetupPlan): string {
+  if (!existingClient) {
+    return `Create the trusted OAuth client "${clientName}". Create Team Login lets the team use it too.`;
+  }
+  const secret = `Create a new secret for the OAuth client "${clientName}".`;
+  if (clientName === SHARED_CLIENT_NAME) {
+    return `${secret} ${replacedSecrets.length > 0 ? "GitHub's old secret stops working. " : ""}The team's secrets keep working.`;
+  }
+  return `${secret} Its old secrets stop working.`;
 }
 
 async function handleBlocked(

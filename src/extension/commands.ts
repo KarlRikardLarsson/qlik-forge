@@ -19,6 +19,7 @@ import { reviewChanges } from "./compare";
 import { readConfig } from "./config";
 import {
   confirmAndBuild,
+  confirmBotSandbox,
   confirmAndPushScript,
   confirmFolderTenant,
   tenantName,
@@ -36,6 +37,7 @@ import {
 } from "./paths";
 import { pick, pickCloudApp, pickLocalApp, pickTenant, promptConnectTenant, run, runBatch } from "./prompts";
 import type { Session } from "./session";
+import { createTeamLogin } from "./teamLogin";
 import type { AutomationItem } from "./views/automationsProvider";
 import type { DataProductItem } from "./views/dataProductsProvider";
 import type { AppItem, SpaceItem } from "./views/spacesAppsProvider";
@@ -217,7 +219,8 @@ export function registerCommands(context: vscode.ExtensionContext, { session, re
       await (choice.action === "remove" ? remove(choice.name) : switchTo(choice.name));
     },
     connectTenant: async () => {
-      const request = await promptConnectTenant();
+      await session.loadContexts().catch(() => undefined);
+      const request = await promptConnectTenant(session.contexts());
       if (request) {
         await run(session, `Connecting ${request.name}`, async () => {
           const { name, user } = await connectTenant(session.cli(), request);
@@ -229,6 +232,7 @@ export function registerCommands(context: vscode.ExtensionContext, { session, re
       }
     },
 
+    createTeamLogin: () => createTeamLogin(session, refreshAll),
     generateGitHubDeployWorkflow: async () => {
       const root = workspaceRoot();
       if (!root) {
@@ -307,7 +311,7 @@ export function registerCommands(context: vscode.ExtensionContext, { session, re
     testPersonalSandbox: async (source?: AppSource) => {
       const app = await localApp("Test in Personal Sandbox", source);
       const root = app && (await downloadRoot(app.id));
-      if (!root) {
+      if (!root || !(await confirmBotSandbox(session))) {
         return;
       }
       const result = await run(session, "Test in Personal Sandbox", (report) =>

@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 import { formatBatchSummary } from "../core/batch/apps";
 import { listSpacesWithApps } from "../core/catalog";
 import type { ConnectTenantRequest } from "../core/context/connect";
+import { parseTeamLogin, teamContext } from "../core/context/teamLogin";
 import { defaultContextNameFromTenantUrl, normalizeContextName, normalizeTenantUrl } from "../core/context/tenant";
 import type { BatchSummary, QlikApp, QlikContext } from "../core/types";
 import { downloadedApps, findAppForPath } from "./paths";
@@ -126,7 +127,7 @@ export function pickTenant(contexts: QlikContext[]): Promise<TenantChoice | unde
 }
 
 /** Asks for each part of a new tenant connection. Undefined when the user stops. */
-export async function promptConnectTenant(): Promise<ConnectTenantRequest | undefined> {
+export async function promptConnectTenant(contexts: QlikContext[]): Promise<ConnectTenantRequest | undefined> {
   const title = "Connect Tenant";
   const ask = (
     prompt: string,
@@ -153,6 +154,43 @@ export async function promptConnectTenant(): Promise<ConnectTenantRequest | unde
     }
   };
 
+  const auth = await vscode.window.showQuickPick(
+    [
+      {
+        label: "Team Login",
+        description: "Recommended",
+        detail: "Paste the line that an admin gave you. Your private sheets stay out of downloads.",
+        method: "team",
+      },
+      {
+        label: "Personal API Key",
+        detail: "Acts as your own user. An admin starts with this, and then runs Create Team Login.",
+        method: "api-key",
+      },
+      {
+        label: "OAuth M2M Client",
+        description: "Client ID + Client Secret",
+        detail: "Uses a machine-to-machine OAuth client that you already have",
+        method: "oauth",
+      },
+    ],
+    { title, placeHolder: "Choose how to sign in", ignoreFocusOut: true },
+  );
+  if (!auth) {
+    return undefined;
+  }
+  if (auth.method === "team") {
+    const line = await ask("Team login: the tenant's URL, client ID, and secret on one line", parseTeamLogin, {
+      password: true,
+    });
+    if (!line) {
+      return undefined;
+    }
+    const login = parseTeamLogin(line);
+    const context = teamContext(contexts, { ...login, tenantHost: new URL(login.tenantUrl).host });
+    return { ...login, ...context, authMethod: "oauth" };
+  }
+
   const url = await ask("Tenant URL, for example https://my-tenant.eu.qlikcloud.com", normalizeTenantUrl, {
     placeHolder: "https://my-tenant.eu.qlikcloud.com",
   });
@@ -166,28 +204,12 @@ export async function promptConnectTenant(): Promise<ConnectTenantRequest | unde
   if (!name) {
     return undefined;
   }
-  const auth = await vscode.window.showQuickPick(
-    [
-      {
-        label: "Personal API Key",
-        description: "Recommended",
-        detail: "Works with Section Access and acts as your own user",
-        method: "api-key",
-      },
-      {
-        label: "OAuth M2M Client",
-        description: "Client ID + Client Secret",
-        detail: "Uses a machine-to-machine OAuth client",
-        method: "oauth",
-      },
-    ],
-    { title, placeHolder: "Choose an authentication method", ignoreFocusOut: true },
-  );
-  if (!auth) {
-    return undefined;
-  }
   if (auth.method === "api-key") {
-    const apiKey = await ask("Personal API key", required("API key"), { password: true });
+    const apiKey = await ask(
+      "API key. To create one, open your tenant, click your profile icon, then Settings, API keys, and Generate new key.",
+      required("API key"),
+      { password: true },
+    );
     return apiKey ? { name, tenantUrl, authMethod: "api-key", apiKey } : undefined;
   }
   const clientId = await ask("OAuth client ID", required("Client ID"));

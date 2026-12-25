@@ -145,6 +145,11 @@ export function oauthClientSecretRemoveArgs(clientId: string, hint: string): str
   return ["oauth-client", "client-secret", "rm", hint, "--oauth-clientId", clientId];
 }
 
+/** Users whose subject contains the text. The bot user of an OAuth client has the client's ID in it. */
+export function userListBySubjectArgs(text: string): string[] {
+  return ["user", "ls", "--filter", `subject co "${text}"`, "--json"];
+}
+
 export function appListArgs(spaceId?: string): string[] {
   const args = ["app", "ls", "--json", "--limit", LIST_LIMIT];
   if (spaceId) {

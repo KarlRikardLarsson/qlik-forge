@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
 import { useContext } from "../core/catalog";
+import { userMeArgs } from "../core/cli/commands";
 import {
   buildAndRecord,
   compareScriptWithCloud,
@@ -12,6 +13,7 @@ import {
   type ItemChange,
 } from "../core/compare/cloud";
 import { findTenantMismatch, tenantHost } from "../core/context/mismatch";
+import { isOauthBotSubject, parseUserMe } from "../core/parsers/user";
 import type { QlikApp } from "../core/types";
 import { reviewChanges } from "./compare";
 import { readConfig } from "./config";
@@ -205,4 +207,26 @@ function listItems(items: ItemChange[]): string {
     shown.push(`and ${items.length - shown.length} more`);
   }
   return shown.join("\n");
+}
+
+/** A sandbox is in the personal space of whoever is signed in, and nobody can open a bot's. */
+export async function confirmBotSandbox(session: Session): Promise<boolean> {
+  const user = await session
+    .cli()
+    .run(userMeArgs(), { timeoutMs: 20_000 })
+    .then(({ stdout }) => parseUserMe(stdout))
+    .catch(() => undefined);
+  if (!isOauthBotSubject(user?.subject)) {
+    return true;
+  }
+  const choice = await vscode.window.showWarningMessage(
+    "Nobody can open this sandbox in Qlik Cloud.",
+    {
+      modal: true,
+      detail:
+        "You are connected with a team login, so the sandbox goes to the personal space of its bot user. The build and reload still show whether they work. To look at the app yourself, connect with a personal API key first.",
+    },
+    "Test Anyway",
+  );
+  return choice === "Test Anyway";
 }

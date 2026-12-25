@@ -3,7 +3,8 @@
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { createWriteStream, existsSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { createServer as createHttpServer } from "node:http";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -26,7 +27,7 @@ const { values: options, positionals } = parseArgs({
 const codeServer = process.env.CODE_SERVER ?? "code-server";
 const evidence = resolve(options.evidence);
 
-const journeys = { cli, browse, download, build, sandbox };
+const journeys = { cli, browse, team, download, build, sandbox };
 const [action = "run", ...names] = positionals;
 if (action === "doctor") {
   doctor();
@@ -258,12 +259,17 @@ function drive(t, page) {
   t.command = async (title) => {
     t.step(`command palette: ${title}`);
     await page.keyboard.press("F1");
-    await page.locator(".quick-input-widget input").fill(`>${title}`);
+    await page.locator(".quick-input-widget .quick-input-box input").fill(`>${title}`);
     await page.locator(".quick-input-list [role=option]").filter({ hasText: title }).first().click();
   };
   t.pick = async (text) => {
     t.step(`pick ${text}`);
     await page.locator(".quick-input-list [role=option]").filter({ hasText: text }).first().click();
+  };
+  t.type = async (text) => {
+    t.step(`type ${text}`);
+    await page.locator(".quick-input-widget .quick-input-box input").fill(text);
+    await page.keyboard.press("Enter");
   };
   t.dialog = async (contains, button) => {
     const dialog = page.locator(".monaco-dialog-box");
@@ -374,6 +380,91 @@ async function browse(t) {
   await t.dialog("Remove demo?", "Remove");
   await t.notice("Removed demo");
   assert.ok((await t.calls()).includes("context rm demo"));
+}
+
+/** An admin creates the login that the team shares, and a colleague connects with it. */
+async function team(t) {
+  const tenant = await signInServer(t);
+  await t.launch();
+  await t.row("Development").waitFor();
+  const chooseSpace = async (name) => {
+    await t.page.locator(".quick-input-list [role=checkbox], .quick-input-list [role=option]").filter({ hasText: name }).first().click();
+    await t.page.keyboard.press("Enter");
+  };
+
+  await t.command("Qlik Forge: Create Team Login");
+  await t.page.locator(".quick-input-list").getByText("Development").waitFor();
+  await t.shot("choose-spaces");
+  await chooseSpace("Development");
+  await t.dialog(["Create a team login", "takes one Professional license", "Development: Can edit"], "Create");
+  const ready = t.page.locator(".monaco-dialog-box").filter({ hasText: "is ready" });
+  await ready.waitFor();
+  assert.ok(!(await ready.innerText()).includes("secret-s1"), "the secret must not be on the screen");
+  await t.shot("ready");
+  await t.dialog(["This computer now uses it, as 127-team", "password manager"], "Copy Team Login");
+  await t.page.getByText("Tenant: 127-team").waitFor();
+  const calls = await t.calls();
+  assert.ok(calls.some((call) => call.startsWith("space assignment create --spaceId s-dev") && call.includes("bot-1")));
+  assert.equal(calls.filter((call) => call.startsWith("space assignment create")).length, 1, "only the chosen space");
+
+  // The bot user is no admin, so the command says to switch back.
+  await t.command("Qlik Forge: Create Team Login");
+  await t.notice("switch to your own login first");
+
+  await t.cli("contexts", "use", "demo");
+  await t.command("Qlik Forge: Create Team Login");
+  await t.pick("Add It to More Spaces");
+  await chooseSpace("Production");
+  await t.dialog("Production: Can view and Can publish", "Add");
+  await t.notice("is in the spaces you chose");
+  assert.equal((await t.calls()).filter((call) => call.startsWith("oauth-client client-secret create")).length, 0);
+
+  // A colleague has no context for the tenant yet.
+  await writeFile(join(t.sim, "contexts.json"), "[]");
+  await t.command("Qlik Forge: Connect Tenant");
+  await t.pick("Team Login");
+  await t.type("something else");
+  await t.page.getByText("This is not a team login").first().waitFor();
+  await t.type(`${tenant} team-client secret-s1`);
+  await t.notice("Connected 127-team as");
+  await t.row("Development").waitFor();
+  await t.shot("colleague-connected");
+
+  assert.equal((await t.cli("unbuild", "app-stock", "--json")).code, 0);
+  await t.expand("Development");
+  await waitFor("the row to say local", async () => (await t.row("Stock").innerText()).includes("local"));
+  await t.menu("Stock", "Test in Personal Sandbox (Build & Reload)");
+  await t.dialog("Nobody can open this sandbox", "Cancel");
+  assert.ok(!(await t.calls()).some((call) => call.startsWith("app create")), "Cancel must not create a sandbox");
+}
+
+/** Moves the demo tenant to an address where the new client can sign in over HTTP. */
+async function signInServer(t) {
+  const server = createHttpServer(async (request, response) => {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const send = (status, value) => {
+      response.writeHead(status, { "Content-Type": "application/json" });
+      response.end(JSON.stringify(value));
+    };
+    if (request.url === "/oauth/token") {
+      const body = JSON.parse(Buffer.concat(chunks).toString());
+      const valid = body.client_id === "team-client" && /^secret-s\d$/.test(body.client_secret);
+      return valid ? send(200, { access_token: "access-1" }) : send(401, { errors: [{ title: "Invalid client" }] });
+    }
+    return send(200, { id: "bot-1", subject: "qlikbot\\team-client" });
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const host = `127.0.0.1:${server.address().port}`;
+  await rename(join(t.sim, DEMO), join(t.sim, host));
+  await writeFile(join(t.sim, "contexts.json"), JSON.stringify([{ name: "demo", server: `http://${host}`, current: true }]));
+  const close = t.close;
+  t.close = async () => {
+    server.closeAllConnections();
+    server.close();
+    await close();
+  };
+  return `http://${host}`;
 }
 
 /** Download one app, see it marked as local, inspect it, and stop when files have local edits. */

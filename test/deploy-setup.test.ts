@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deployClientSignIn } from "../src/core/gitops/deployClient";
 import { findLicenseProblem } from "../src/core/gitops/deployLicense";
-import { NotTenantAdminError, planDeploySetup, runDeploySetup } from "../src/core/gitops/deploySetup";
+import { NotTenantAdminError } from "../src/core/cloud/oauthClient";
+import { planDeploySetup, runDeploySetup } from "../src/core/gitops/deploySetup";
 import { GitHubAccessError, parseGitHubRemote, type GitHubCli } from "../src/core/gitops/github";
 import { GITHUB_DEPLOY_WORKFLOW_PATH } from "../src/core/gitops/workflow";
 import { openWorkflowPullRequest } from "../src/core/gitops/workflowPullRequest";
@@ -34,7 +35,8 @@ vi.mock("vscode", () => ({
 }));
 
 const SECRET = "new-secret-value";
-const CLIENT = "Qlik Forge deploy: acme/reports";
+const CLIENT = "Qlik Forge";
+const OLD_CLIENT = "Qlik Forge deploy: acme/reports";
 let root: string;
 
 interface Tenant {
@@ -90,9 +92,10 @@ interface FakeGitHub {
   gh: GitHubCli;
   calls: string[];
   saved: Record<string, string>;
+  variables: Record<string, string>;
 }
 
-function fakeGitHub(existing: string[] = [], failOn?: string): FakeGitHub {
+function fakeGitHub(existing: string[] = [], failOn?: string, variables: Record<string, string> = {}): FakeGitHub {
   const calls: string[] = [];
   const saved: Record<string, string> = {};
   const gh: GitHubCli = async (args, input) => {
@@ -104,12 +107,22 @@ function fakeGitHub(existing: string[] = [], failOn?: string): FakeGitHub {
       saved[args[2]!] = input ?? "";
       return { stdout: "", stderr: "", exitCode: 0 };
     }
+    if (args[0] === "variable") {
+      variables[args[2]!] = args.at(-1)!;
+      return { stdout: "", stderr: "", exitCode: 0 };
+    }
+    const variable = /\/actions\/variables\/(\w+)$/.exec(args[1]!)?.[1];
+    if (variable) {
+      return variable in variables
+        ? { stdout: JSON.stringify({ name: variable, value: variables[variable] }), stderr: "", exitCode: 0 }
+        : { stdout: "", stderr: "HTTP 404", exitCode: 1 };
+    }
     const body = args[1]!.includes("/actions/secrets")
       ? { secrets: existing.map((name) => ({ name })) }
       : { full_name: "acme/reports", default_branch: "main" };
     return { stdout: JSON.stringify(body), stderr: "", exitCode: 0 };
   };
-  return { gh, calls, saved };
+  return { gh, calls, saved, variables };
 }
 
 const signIn = async () => ({ userId: "bot-1", subject: "qlikbot\\client-1", canOpenApp: async () => true });
@@ -229,7 +242,7 @@ describe("running the GitHub setup", () => {
     const cli = tenantCli({
       clients: [
         { clientId: "other", clientName: "Another client" },
-        { clientId: "client-1", clientName: CLIENT, clientSecrets: [{ hint: "old" }] },
+        { clientId: "client-1", clientName: OLD_CLIENT, clientSecrets: [{ hint: "old" }] },
       ],
       assignments: [{ id: "a1", assigneeId: "bot-1", roles: ["consumer"] }],
     });
@@ -241,6 +254,47 @@ describe("running the GitHub setup", () => {
       "oauth-client client-secret rm old",
     ]);
     expect(changes(cli)[1]).toContain("--roles consumer,producer");
+  });
+
+  it("keeps the team's secrets, and deletes only the one that GitHub had", async () => {
+    const secrets = (...hints: string[]) => [
+      { clientId: "client-1", clientName: CLIENT, clientSecrets: hints.map((hint) => ({ hint })) },
+    ];
+    const github = fakeGitHub();
+    const first = tenantCli({ clients: secrets("team") });
+    await runDeploySetup(first, await planDeploySetup(first, root, github.gh), { gh: github.gh, signIn, sleep });
+    expect(changes(first).join()).not.toContain("client-secret rm");
+    expect(github.variables).toEqual({ QLIK_OAUTH_SECRET_HINT: "client-1 new" });
+
+    const second = tenantCli({ clients: secrets("team", "new") });
+    await runDeploySetup(second, await planDeploySetup(second, root, github.gh), { gh: github.gh, signIn, sleep });
+    expect(changes(second).join()).toContain("client-secret rm new");
+    expect(changes(second).join()).not.toContain("rm team");
+  });
+
+  it("moves a repository to the shared client, and names the one to delete", async () => {
+    const cli = tenantCli({
+      clients: [
+        { clientId: "old-1", clientName: OLD_CLIENT, clientSecrets: [{ hint: "old" }] },
+        { clientId: "client-1", clientName: CLIENT, clientSecrets: [{ hint: "team" }] },
+      ],
+    });
+    const github = fakeGitHub();
+    const plan = await planDeploySetup(cli, root, github.gh);
+    const { problems } = await runDeploySetup(cli, plan, { gh: github.gh, signIn, sleep });
+    expect(github.saved.QLIK_OAUTH_CLIENT_ID).toBe("client-1");
+    expect(problems.join()).toContain(`no longer uses "${OLD_CLIENT}"`);
+    expect(changes(cli).join()).not.toContain("client-secret rm");
+  });
+
+  it("stops before the sixth secret", async () => {
+    const cli = tenantCli({
+      clients: [{ clientId: "client-1", clientName: CLIENT, clientSecrets: ["a", "b", "c", "d", "e"].map((hint) => ({ hint })) }],
+    });
+    const { gh } = fakeGitHub();
+    const plan = await planDeploySetup(cli, root, gh);
+    await expect(runDeploySetup(cli, plan, { gh, signIn, sleep })).rejects.toThrow("Qlik Cloud allows 5");
+    expect(changes(cli)).toEqual([]);
   });
 
   it("says what was created when GitHub fails, without the secret", async () => {

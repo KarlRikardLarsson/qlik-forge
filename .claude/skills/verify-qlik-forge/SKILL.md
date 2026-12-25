@@ -5,7 +5,7 @@ description: Verify Qlik Forge end to end by driving the packaged VS Code extens
 
 # Verify Qlik Forge
 
-Installs the `.vsix` that users get into a real editor, clicks through it with a browser, and runs the installed command line. Only `qlik` (qlik-cli) is simulated, because that is where Qlik Forge ends and Qlik Cloud begins. Never point this at a real tenant.
+Installs the `.vsix` that users get into a real editor, clicks through it with a browser, and runs the installed command line. Only `qlik` (qlik-cli) and the sign-in of an OAuth client are simulated, because that is where Qlik Forge ends and Qlik Cloud begins. Never point this at a real tenant.
 
 Run every command from the repository root.
 
@@ -36,7 +36,7 @@ Every line must say `ok`. A run does this check first and stops if a line says `
 .claude/skills/verify-qlik-forge/scripts/verify.mjs run download build --vsix qlik-forge-0.14.0.vsix
 ```
 
-The journeys are `cli`, `browse`, `download`, `build`, and `sandbox`. Each one maps to a file in [features](features/README.md). The exit code is 0 only when every journey passes.
+The journeys are `cli`, `browse`, `team`, `download`, `build`, and `sandbox`. Each one maps to a file in [features](features/README.md). The exit code is 0 only when every journey passes.
 
 If a journey fails, look at its `failure.png` and the end of `steps.txt` before you change anything. Fix the product when the product is wrong. Change the journey only when what the user sees was meant to change. Never remove a check to make a journey pass.
 
