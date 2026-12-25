@@ -2,6 +2,10 @@
 
 ## 0.18.0
 
+- Fix deploys from GitHub that failed with "Could not open app ... with data" for apps without an app properties object. When an app really does not open, the log now shows what qlik-cli says. Get the fix with **Create GitHub Integration** and **Update Workflow Only**, and merge the pull request.
+- A deploy also sends what earlier failed runs did not. Before, a run only sent the changes of its own push. Runs no longer overlap, and running an old one again does not send old content over newer content.
+- To send whole apps, run the workflow by hand on GitHub under **Actions**, and enter their folder names or `all`.
+- **Update Workflow Only** no longer needs a tenant admin's login.
 - **Create Both** checks GitHub before it creates anything. If the folder has no GitHub repository, or the GitHub CLI is missing or not signed in, it says so and helps: it opens the sign-in, or publishes the folder to a new private repository after you confirm. It goes on without GitHub only when you choose **Continue Without GitHub**. Before, it left GitHub out and only a small notification said so.
 - Create Both ends with a result for both parts, and buttons for the pull request and the repository's secrets. If only GitHub failed, **Try GitHub Again** repeats that part with the same client.
 - **Create GitHub Integration** offers the same help.

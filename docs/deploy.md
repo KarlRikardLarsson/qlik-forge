@@ -36,9 +36,15 @@ Run the command again after you add apps from other spaces, or turn on `autoPubl
 
 Earlier versions created a client for each repository, named `Qlik Forge deploy: <owner>/<repo>`. Such a repository keeps its client until the tenant has the shared one. After that, the next setup moves it, and tells you which client to delete to free its license.
 
-**Update Workflow Only** just opens a pull request with the latest workflow. If a pull request from Qlik Forge is already open, it is updated. If a step fails, the message says what was created, and running the command again continues from there.
+**Update Workflow Only** just opens a pull request with the latest workflow. It needs no tenant admin. If a pull request from Qlik Forge is already open, it is updated. If a step fails, the message says what was created, and running the command again continues from there.
 
 The client secret is never shown, logged, or written to disk, and is not passed as a command argument. Everyone who can push to the repository can use the client through a workflow, in every space that the client is in. To remove only GitHub's access, delete its secret in Qlik Cloud under **Administration > OAuth**. To remove all access, also the team's, delete the client in Qlik Cloud under **Administration > OAuth**, and its bot user under **Users**.
+
+## After a failed deploy
+
+Fix the cause and push, or choose **Re-run failed jobs** on GitHub. The next successful run also sends what the failed one did not.
+
+To send an app again in full, open **Actions > Qlik Deploy > Run workflow** on GitHub, and enter the names of its folders under `apps/`, separated by commas, or `all`. This replaces the measures, dimensions, sheets, and other objects of those apps with the ones on `main`, also if someone changed them in Qlik Cloud.
 
 ## Secrets
 
@@ -50,7 +56,7 @@ The client secret is never shown, logged, or written to disk, and is not passed 
 ## What the workflow does
 
 - On `pull_request` to `main`, fails if `script.qvs`, `script.txt`, `variables.json`, or `variable.json` exists under `apps/*/src/`, and checks that every JSON file under `apps/*/src/` parses. It then downloads the Qlik Forge release that generated the workflow and runs [app checks](../README.md#app-checks). Only problems that `main` does not already have are reported, as annotations on the changed files. New errors fail the check.
-- On `push` to `main` (and `workflow_dispatch`), finds apps whose `measures.json`, `dimensions.json`, or `objects/*.json` changed, resolves `appId` from `.qlik-forge/manifest.json` or `resource-map.json`, installs qlik-cli, authenticates with the selected secrets, and Safe Builds only those changed files.
+- On `push` to `main` (and `workflow_dispatch`), finds apps whose `measures.json`, `dimensions.json`, or `objects/*.json` changed since the last successful run, resolves `appId` from `.qlik-forge/manifest.json` or `resource-map.json`, installs qlik-cli, authenticates with the selected secrets, and Safe Builds only those changed files.
 
 Deploy uses the same Safe Build rules as the extension: refuse leftover script or variable files under `apps/*/src/`, pre-flight `qlik app object properties` with data, abort on Access Denied, `qlik app build --no-reload` with only the changed `--measures` / `--dimensions` / `--objects` files, and a post-build `qlik app ls --name "<id>"` stray-app check that fails the job if the listing command exits non-zero. The workflow resolves `appId` only and never builds `sandboxAppId`. Secret values are read from GitHub Secrets and are never printed.
 
