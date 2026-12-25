@@ -4,6 +4,7 @@ export interface ParsedCliArgs {
   version: boolean;
   wait: boolean;
   noReload: boolean;
+  force: boolean;
   requireCleanGit: boolean;
   cwd?: string;
   qlikPath?: string;
@@ -23,6 +24,7 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
     version: false,
     wait: false,
     noReload: false,
+    force: false,
     requireCleanGit: true,
     files: [],
     positionals: [],
@@ -52,6 +54,10 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
     }
     if (token === "--no-reload") {
       parsed.noReload = true;
+      continue;
+    }
+    if (token === "--force") {
+      parsed.force = true;
       continue;
     }
     if (token === "--require-clean-git") {

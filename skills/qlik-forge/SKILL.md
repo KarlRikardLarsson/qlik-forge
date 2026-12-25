@@ -13,9 +13,10 @@ Use `qlik-forge` for Qlik Cloud app work. Call `qlik-forge ... --json` and read 
 2. `qlik-forge unbuild <appId> --json` to write `apps/<App>/src/` and `qlik cloud/<App>.app.qvs`.
 3. `qlik-forge inspect apps/<App>/src --json` to list master measures, master dimensions, and sheets.
 4. Edit the local files.
-5. `qlik-forge build <appId> --files <path...> --json` to Safe Build only the changed files.
-6. `qlik-forge reload <appId> --wait --json` only when the load script or data model must run.
-7. `qlik-forge sandbox <appIdOrName> --json` to push the full local app into a personal sandbox and reload it. This never writes to the development `appId` used by CI.
+5. `qlik-forge compare <appId> --json` to see what differs from the cloud app and which side changed.
+6. `qlik-forge build <appId> --files <path...> --json` to Safe Build only the changed files.
+7. `qlik-forge reload <appId> --wait --json` only when the load script or data model must run.
+8. `qlik-forge sandbox <appIdOrName> --json` to push the full local app into a personal sandbox and reload it. This never writes to the development `appId` used by CI.
 
 Batch and catalog commands:
 
@@ -31,6 +32,7 @@ Batch and catalog commands:
 - Clean Unbuild writes `apps/<App>/src/` and `qlik cloud/<App>.app.qvs`, strips volatile timestamps and secrets, removes stale objects, sorts private sheets, and updates `.qlik-forge/manifest.json`.
 - Dirty git aborts a single-app unbuild (exit 3). `update-all` and `unbuild-space` skip dirty apps.
 - Safe Build scans `apps/*/src/` for leftover script and variable files, pre-flights with data, never passes `--config`, `--script`, `--variables`, `--connections`, `--app-properties`, or `--no-data`, always passes `--no-reload`, and fails on a stray app named after the app id.
+- `build` refuses to overwrite cloud changes that were not downloaded (exit 10). Tell the user which items changed. Pass `--force` only when the user agrees to overwrite them.
 - Forbidden files in `apps/*/src/` (`script.qvs`, `script.txt`, `variables.json`, `variable.json`) fail the build (exit 6).
 - Access Denied fails closed (exit 4) so qlik-cli cannot create an empty junk app.
 - Unlicensed Data Products fail with exit 7.

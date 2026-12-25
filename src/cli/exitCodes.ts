@@ -9,6 +9,7 @@ export const EXIT = {
   UNLICENSED: 7,
   CLI_NOT_FOUND: 8,
   SANDBOX_SPACE: 9,
+  CLOUD_CHANGED: 10,
 } as const;
 
 export type ExitCode = (typeof EXIT)[keyof typeof EXIT];

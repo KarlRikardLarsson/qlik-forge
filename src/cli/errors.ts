@@ -7,6 +7,7 @@ import {
   QlikForgeError,
   SandboxSpaceError,
 } from "../core/errors";
+import { CloudChangedError } from "../core/compare/cloud";
 import { StrayAppError } from "../core/build/safeBuild";
 import { EXIT, type ExitCode } from "./exitCodes";
 
@@ -34,6 +35,9 @@ export function mapCliError(error: unknown): MappedCliError {
   }
   if (error instanceof SandboxSpaceError) {
     return { code: error.code, message: error.message, exitCode: EXIT.SANDBOX_SPACE };
+  }
+  if (error instanceof CloudChangedError) {
+    return { code: error.code, message: error.message, exitCode: EXIT.CLOUD_CHANGED };
   }
   if (error instanceof CliNotFoundError) {
     return { code: error.code, message: error.message, exitCode: EXIT.CLI_NOT_FOUND };
