@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.17.1
 
 - **Create Both** and **Create GitHub Integration** stop before they create anything when the open folder or its repository belongs to another tenant, and ask for the right folder. That is the case when the apps were downloaded from another tenant, none of them are in this one, or the repository already has Qlik secrets that Qlik Forge did not create for this tenant. Before, Create GitHub Integration could continue, and replace the secrets.
 - **Create Context** and **Create Both** first offer the connected tenant, and then need no new API key.
