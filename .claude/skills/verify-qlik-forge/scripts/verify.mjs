@@ -371,6 +371,8 @@ async function browse(t) {
 
 /** Download one app, see it marked as local, inspect it, and stop when files have local edits. */
 async function download(t) {
+  assert.equal((await t.cli("unbuild", "app-sales", "--json")).code, 0);
+  t.commit();
   await t.launch();
   await t.expand("Development");
   await t.time("download one app", async () => {
@@ -382,6 +384,8 @@ async function download(t) {
   assert.ok(existsSync(t.path("apps/Stock/src/objects/sheet-1.json")));
   t.commit();
 
+  // The list refreshes half a second after a download. See the feature's gotchas.
+  await t.page.waitForTimeout(1500);
   await t.menu("Stock", "Open Inspector");
   await t.page.getByRole("tab", { name: "Inspector: Stock" }).waitFor();
   const inspector = t.page.frameLocator("iframe.webview.ready").frameLocator("#active-frame");
@@ -393,9 +397,9 @@ async function download(t) {
   await t.notice("Uncommitted git changes");
   assert.match(await t.read("apps/Stock/src/measures.json"), /Sum\(Mine\)/);
 
-  // Broken JSON shows as an error on the row and in the Problems panel.
-  await t.edit("apps/Stock/src/dimensions.json", "[", "");
-  await waitFor("the row to show the error", async () => (await t.row("Stock").innerText()).includes("1 error"));
+  // Broken JSON shows as an error on the row. Sales was there before the editor started: see the feature's gotchas.
+  await t.edit("apps/Sales/src/dimensions.json", "[", "");
+  await waitFor("the row to show the error", async () => (await t.row("Sales").innerText()).includes("1 error"));
   await t.shot("app-check");
 }
 
