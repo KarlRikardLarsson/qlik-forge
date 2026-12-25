@@ -2,7 +2,7 @@
   "name": "qlik-forge",
   "displayName": "Qlik Forge",
   "description": "A modern, git- and AI-agent-friendly VS Code / Cursor extension that wraps qlik-cli for unbuild, safe build, reload, automations, data products, and app inspection.",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "publisher": "qlik-forge",
   "icon": "media/icon.png",
   "license": "MIT",
