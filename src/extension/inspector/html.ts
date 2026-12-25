@@ -198,7 +198,7 @@ export function renderInspectorHtml(
 
     function renderObject(object, filePath) {
       const untitled = object.title === object.id;
-      const note = [object.type, untitled ? "no title, id " + object.id : "", object.masterObjectId ? "master visualization" : ""].filter(Boolean).join(" · ");
+      const note = [untitled ? "" : object.type, untitled ? "no title, id " + object.id : "", object.masterObjectId ? "master visualization" : ""].filter(Boolean).join(" · ");
       const rows = [["Dimensions", object.dimensions], ["Measures", object.measures]]
         .filter(([, fields]) => fields.length)
         .map(([label, fields]) => \`<dt>\${label}</dt><dd>\${fields.map(renderField).join("")}</dd>\`)
