@@ -1,7 +1,22 @@
+import { join } from "node:path";
 import * as vscode from "vscode";
 import { listSpacesWithApps } from "../../core/catalog";
 import type { QlikApp, QlikSpace } from "../../core/types";
 import type { Session } from "../session";
+
+const SPACE_ICONS_DIR = join(__dirname, "..", "..", "..", "media", "spaces");
+const SPACE_ICON_TYPES = ["personal", "shared", "data", "managed"];
+
+function spaceIcon(type: string): vscode.TreeItem["iconPath"] {
+  const name = type.toLowerCase();
+  if (!SPACE_ICON_TYPES.includes(name)) {
+    return new vscode.ThemeIcon("folder");
+  }
+  return {
+    light: vscode.Uri.file(join(SPACE_ICONS_DIR, `${name}-light.svg`)),
+    dark: vscode.Uri.file(join(SPACE_ICONS_DIR, `${name}-dark.svg`)),
+  };
+}
 
 export class SpaceItem extends vscode.TreeItem {
   constructor(
@@ -12,7 +27,7 @@ export class SpaceItem extends vscode.TreeItem {
     this.contextValue = "space";
     this.description = space.type;
     this.tooltip = `${space.name} (${space.type})`;
-    this.iconPath = new vscode.ThemeIcon(space.type === "managed" ? "lock" : "folder");
+    this.iconPath = spaceIcon(space.type);
   }
 }
 

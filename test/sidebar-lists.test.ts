@@ -16,20 +16,25 @@ describe("sidebar order", () => {
     ]);
   });
 
-  it("lists the personal space first, then spaces and apps by name", async () => {
+  it("groups spaces by type, then sorts spaces and apps by name", async () => {
     const app = (id: string, name: string) => ({ resourceId: id, name, resourceType: "app" });
     const cli: CliExecutor = {
       run: async (args) => {
         const spaces = [
-          { id: "s-o", name: "Övrigt", type: "shared" },
-          { id: "s-a", name: "Analys", type: "managed" },
+          { id: "s-1", name: "Other", type: "restricted" },
+          { id: "s-2", name: "Analys", type: "managed" },
+          { id: "s-3", name: "Budget", type: "data" },
+          { id: "s-4", name: "Övrigt", type: "shared" },
+          { id: "s-5", name: "Zon", type: "shared" },
         ];
         const data = args[0] === "space" ? spaces : [app("2", "Åtgärder"), app("1", "Budget")];
         return { stdout: JSON.stringify(data), stderr: "", exitCode: 0, command: "qlik", args };
       },
     };
     const groups = await listSpacesWithApps(cli);
-    expect(groups.map((group) => group.name)).toEqual(["Personal", "Analys", "Övrigt"]);
+    expect(groups.map((group) => group.name)).toEqual([
+      "Personal", "Zon", "Övrigt", "Budget", "Analys", "Other",
+    ]);
     expect(groups[1]?.apps.map((item) => item.name)).toEqual(["Budget", "Åtgärder"]);
   });
 });
