@@ -5,6 +5,7 @@
 - Add **Push Load Script** and `qlik-forge push-script <appId>`: replace the load script of the development app after a diff and a confirmation. It does not reload the app. Exits with code `10` if the cloud script changed since the last download, unless `--force` is set.
 - The generated deploy workflow can push changed load scripts. Set `deployScript` to `true` in `.qlik-forge/manifest.json`, then run Generate GitHub Deploy Workflow again.
 - Add **Compare with Cloud** and `qlik-forge compare <appId>`: list what differs between the local files and the cloud app, and which side changed since the last download or build. The extension opens a diff for each item.
+- Add an extension icon, and replace the activity bar icon with the same mark: a Q with a hammer.
 - Safe Build in the extension now lists the changes and asks before it builds. It warns when the cloud app changed since the last download, and pushes only files with local changes.
 - `qlik-forge build` exits with code `10` when it would overwrite cloud changes that were not downloaded. Pass `--force` to build anyway.
 
