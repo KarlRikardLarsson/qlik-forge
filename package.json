@@ -37,7 +37,6 @@
     "onView:qlikForge.automations",
     "onView:qlikForge.dataProducts",
     "onCommand:qlikForge.refresh",
-    "onCommand:qlikForge.createSemanticLayer",
     "onCommand:qlikForge.connectTenant",
     "onCommand:qlikForge.generateGitHubDeployWorkflow",
     "onCommand:qlikForge.openInspector",
@@ -185,12 +184,6 @@
         "icon": "$(cloud-download)"
       },
       {
-        "command": "qlikForge.createSemanticLayer",
-        "title": "Create Semantic Layer from Data Product",
-        "category": "Qlik Forge",
-        "icon": "$(symbol-structure)"
-      },
-      {
         "command": "qlikForge.safeBuild",
         "title": "Safe Build",
         "category": "Qlik Forge"
@@ -302,17 +295,7 @@
           "group": "inline"
         },
         {
-          "command": "qlikForge.createSemanticLayer",
-          "when": "view == qlikForge.dataProducts && viewItem == dataProduct && qlikForge.hasDataProducts",
-          "group": "inline"
-        },
-        {
           "command": "qlikForge.downloadDataProduct",
-          "when": "view == qlikForge.dataProducts && viewItem == dataProduct && qlikForge.hasDataProducts",
-          "group": "1_modify"
-        },
-        {
-          "command": "qlikForge.createSemanticLayer",
           "when": "view == qlikForge.dataProducts && viewItem == dataProduct && qlikForge.hasDataProducts",
           "group": "1_modify"
         },
@@ -444,11 +427,6 @@
           "default": true,
           "description": "Redact password, secret, token, and API-key fields in unbuilt JSON/YAML."
         },
-        "qlikForge.build.noReload": {
-          "type": "boolean",
-          "default": true,
-          "description": "Safe Build always passes --no-reload. Reloads go through the Reloads API."
-        },
         "qlikForge.build.publishSheets": {
           "type": "boolean",
           "default": false,
@@ -468,9 +446,9 @@
     }
   },
   "scripts": {
-    "compile": "tsc -p tsconfig.json && tsc -p tsconfig.cli.json && node scripts/build-cli.mjs",
+    "compile": "tsc -p tsconfig.json && node scripts/build-cli.mjs",
     "watch": "tsc -watch -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.cli.json --noEmit && tsc -p tsconfig.test.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
     "lint": "eslint src test --max-warnings=0",
     "test": "vitest run",
     "test:watch": "vitest",

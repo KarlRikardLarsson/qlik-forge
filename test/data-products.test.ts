@@ -16,10 +16,6 @@ import { detectDataProductsCapability } from "../src/core/dataProducts/capabilit
 import { listDataProducts } from "../src/core/dataProducts/catalog";
 import { downloadDataProduct } from "../src/core/dataProducts/download";
 import { parseDataProduct, parseDataProducts } from "../src/core/parsers/dataProducts";
-import {
-  SemanticLayerExistsError,
-  scaffoldSemanticLayer,
-} from "../src/core/semantic/scaffold";
 import { FakeCli } from "./helpers/fakeCli";
 
 const temps: string[] = [];
@@ -180,46 +176,5 @@ describe("data product parsing and download layout", () => {
     expect(productJson).not.toHaveProperty("createdAt");
     expect(await readFile(join(result.directory, "README.md"), "utf8")).toContain("Sales product readme");
     expect(await readFile(join(result.directory, "documentation.md"), "utf8")).toContain("# Sales Domain");
-  });
-});
-
-describe("semantic layer scaffolding", () => {
-  it("writes the semantic model, empty measures/dimensions, and starter script", async () => {
-    const root = await tempRoot();
-    const result = await scaffoldSemanticLayer(root, {
-      id: "dp-1",
-      name: "Sales Domain",
-      spaceId: "space-1",
-      datasetIds: ["ds-1"],
-      apiConsumableDatasetIds: ["ds-1"],
-      glossaryIds: ["g-1"],
-    });
-
-    const model = await readFile(result.modelPath, "utf8");
-    const script = await readFile(result.scriptPath, "utf8");
-    expect(model).toContain("dataProductId: dp-1");
-    expect(model).toContain("dataProductName: Sales Domain");
-    expect(model).toContain("- ds-1");
-    expect(await readFile(join(result.directory, "src", "measures.json"), "utf8")).toBe("[]\n");
-    expect(await readFile(join(result.directory, "src", "dimensions.json"), "utf8")).toBe("[]\n");
-    expect(script).toContain("// Data Product ID: dp-1");
-    expect(script).toContain("// Dataset ID: ds-1");
-    expect(result.scriptPath.endsWith(join("qlik cloud", "Sales Domain Semantic Layer.app.qvs"))).toBe(true);
-  });
-
-  it("refuses to overwrite existing semantic layer files unless asked", async () => {
-    const root = await tempRoot();
-    const product = {
-      id: "dp-1",
-      name: "Sales Domain",
-      datasetIds: [],
-      apiConsumableDatasetIds: [],
-      glossaryIds: [],
-    };
-    await scaffoldSemanticLayer(root, product);
-    await expect(scaffoldSemanticLayer(root, product)).rejects.toBeInstanceOf(SemanticLayerExistsError);
-    await expect(scaffoldSemanticLayer(root, product, { overwrite: true })).resolves.toMatchObject({
-      product,
-    });
   });
 });

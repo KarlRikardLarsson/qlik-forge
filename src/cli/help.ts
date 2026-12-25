@@ -14,7 +14,6 @@ Commands:
   inspect <appDir>                    List master measures, master dimensions, and sheets
   automations pull [automationId]     Download one automation or every automation
   data-products pull [productId]      Download one data product or every data product
-  semantic-layer init <idOrPath>      Scaffold a semantic layer from a product id or product.json
   sandbox <appIdOrName> [--no-reload] Build and reload a personal sandbox copy of the full app
 
 Global flags:
@@ -23,7 +22,6 @@ Global flags:
   --qlik <path>          Path to the qlik-cli executable (defaults to qlik)
   --require-clean-git    Abort or skip unbuild when git is dirty (default)
   --no-require-clean-git Allow unbuild over uncommitted changes
-  --overwrite            Replace existing semantic layer files
   --no-reload            Skip the personal sandbox reload after build
   --help, -h             Show this help
   --version, -v          Show the qlik-forge version

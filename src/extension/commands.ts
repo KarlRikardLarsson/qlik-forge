@@ -24,12 +24,6 @@ import {
   type GitHubDeployAuthMode,
 } from "../core/gitops/workflow";
 import { WorkflowExistsError, writeGitHubDeployWorkflow } from "../core/gitops/write";
-import {
-  SemanticLayerExistsError,
-  listDownloadedDataProducts,
-  readDataProductFile,
-  scaffoldSemanticLayer,
-} from "../core/semantic/scaffold";
 import { cleanUnbuild } from "../core/unbuild/pipeline";
 import type { BatchSummary, QlikApp, QlikDataProduct } from "../core/types";
 import { readConfig } from "./config";
@@ -305,7 +299,6 @@ export function registerCommands(
         const result = await safeBuild(session.cli(), {
           appId: app.id,
           directory,
-          noReload: true,
           publishSheets: config.publishSheets,
         });
         const published =
@@ -553,47 +546,7 @@ export function registerCommands(
         },
       );
     }),
-    vscode.commands.registerCommand("qlikForge.createSemanticLayer", async (item?: DataProductItem) => {
-      const root = requireWorkspace(session);
-      if (!root) {
-        return;
-      }
-      const product = item?.product ?? (await promptSemanticLayerProduct(session, root));
-      if (!product) {
-        return;
-      }
-      try {
-        await writeSemanticLayer(session, root, product, false);
-      } catch (error) {
-        if (error instanceof SemanticLayerExistsError) {
-          const choice = await vscode.window.showWarningMessage(
-            `Semantic layer files already exist for ${product.name}. Overwrite them?`,
-            { modal: true },
-            "Overwrite",
-          );
-          if (choice !== "Overwrite") {
-            return;
-          }
-          await writeSemanticLayer(session, root, product, true);
-          return;
-        }
-        session.showError(error);
-      }
-    }),
   );
-}
-
-async function writeSemanticLayer(
-  session: Session,
-  root: string,
-  product: QlikDataProduct,
-  overwrite: boolean,
-): Promise<void> {
-  const result = await scaffoldSemanticLayer(root, product, { overwrite });
-  const document = await vscode.workspace.openTextDocument(result.modelPath);
-  await vscode.window.showTextDocument(document);
-  session.log(`Created semantic layer for ${product.name}`);
-  void vscode.window.showInformationMessage(`Created semantic layer for ${product.name}`);
 }
 
 async function writeAndOpenWorkflow(
@@ -684,63 +637,6 @@ async function promptDataProduct(session: Session): Promise<QlikDataProduct | un
   } catch (error) {
     session.log(error instanceof Error ? error.message : String(error));
     return undefined;
-  }
-}
-
-async function promptSemanticLayerProduct(
-  session: Session,
-  root: string,
-): Promise<QlikDataProduct | undefined> {
-  const downloaded = await listDownloadedDataProducts(root);
-  const tenantProducts =
-    (await session.isCliAvailable())
-      ? await listTenantDataProductsQuietly(session)
-      : [];
-  const byId = new Map<string, QlikDataProduct>();
-  for (const product of [...downloaded, ...tenantProducts]) {
-    byId.set(product.id, product);
-  }
-  const products = [...byId.values()].sort((left, right) => left.name.localeCompare(right.name));
-  if (products.length > 0) {
-    const picked = await vscode.window.showQuickPick(
-      [
-        ...products.map((product) => ({
-          label: product.name,
-          description: product.id,
-          product,
-        })),
-        { label: "Open product.json…", description: "Choose a downloaded data product file", product: undefined },
-      ],
-      { title: "Create semantic layer from data product" },
-    );
-    if (!picked) {
-      return undefined;
-    }
-    if (picked.product) {
-      return picked.product;
-    }
-  }
-
-  const selected = await vscode.window.showOpenDialog({
-    canSelectFiles: true,
-    canSelectFolders: false,
-    canSelectMany: false,
-    openLabel: "Use data product",
-    filters: { JSON: ["json"] },
-  });
-  const filePath = selected?.[0]?.fsPath;
-  if (!filePath) {
-    return undefined;
-  }
-  return readDataProductFile(filePath);
-}
-
-async function listTenantDataProductsQuietly(session: Session): Promise<QlikDataProduct[]> {
-  try {
-    const listed = await listDataProducts(session.cli());
-    return listed.available ? listed.products : [];
-  } catch {
-    return [];
   }
 }
 

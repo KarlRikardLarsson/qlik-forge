@@ -3,7 +3,6 @@ export interface ParsedCliArgs {
   help: boolean;
   version: boolean;
   wait: boolean;
-  overwrite: boolean;
   noReload: boolean;
   requireCleanGit: boolean;
   cwd?: string;
@@ -15,7 +14,7 @@ export interface ParsedCliArgs {
   error?: string;
 }
 
-const COMMANDS_WITH_SUBCOMMAND = new Set(["contexts", "automations", "data-products", "semantic-layer"]);
+const COMMANDS_WITH_SUBCOMMAND = new Set(["contexts", "automations", "data-products"]);
 
 export function parseCliArgs(argv: string[]): ParsedCliArgs {
   const parsed: ParsedCliArgs = {
@@ -23,7 +22,6 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
     help: false,
     version: false,
     wait: false,
-    overwrite: false,
     noReload: false,
     requireCleanGit: true,
     files: [],
@@ -54,10 +52,6 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
     }
     if (token === "--no-reload") {
       parsed.noReload = true;
-      continue;
-    }
-    if (token === "--overwrite") {
-      parsed.overwrite = true;
       continue;
     }
     if (token === "--require-clean-git") {

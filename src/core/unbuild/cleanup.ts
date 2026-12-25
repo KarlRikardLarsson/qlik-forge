@@ -18,8 +18,6 @@ export interface CleanupReport {
 export const DEFAULT_CLEANUP_OPTIONS: UnbuildCleanupOptions = {
   stripTimestamps: true,
   timestampFields: [...DEFAULT_TIMESTAMP_FIELDS],
-  stripVariables: true,
-  stripScript: true,
   redactSecrets: true,
 };
 
@@ -29,8 +27,6 @@ export async function cleanupUnbuiltApp(
 ): Promise<CleanupReport> {
   const report: CleanupReport = { filesRewritten: [], filesRemoved: [] };
 
-  void options.stripVariables;
-  void options.stripScript;
   const filesBefore = await listFilesRecursive(directory);
   for (const filePath of filesBefore) {
     if ((FORBIDDEN_SRC_FILES as readonly string[]).includes(basename(filePath).toLowerCase())) {

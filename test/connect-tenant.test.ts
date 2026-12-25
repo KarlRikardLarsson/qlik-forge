@@ -9,7 +9,6 @@ import {
   redactCliArgs,
   redactSecretsInText,
 } from "../src/core/cli/redact";
-import { formatCliInvocation } from "../src/core/cli/runner";
 import { connectTenant, removeContext } from "../src/core/context/connect";
 import {
   defaultContextNameFromTenantUrl,
@@ -82,7 +81,7 @@ describe("secret redaction", () => {
     expect(redactCliArgs(args)).toContain("***");
     expect(redactCliArgs(args)).not.toContain("super-secret-key");
     expect(formatRedactedCliInvocation(args)).not.toContain("super-secret-key");
-    expect(formatCliInvocation(args)).toBe(
+    expect(formatRedactedCliInvocation(args)).toBe(
       "qlik context create my-tenant --server https://my-tenant.eu.qlikcloud.com --server-type cloud --api-key ***",
     );
     expect(redactSecretsInText("failed with super-secret-key", ["super-secret-key"])).toBe(
