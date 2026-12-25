@@ -1,21 +1,24 @@
 import { listApps } from "../catalog";
 import { DirtyGitError } from "../errors";
-import { discoverDownloadedApps, resolveDownloadPaths } from "../layout/manifest";
+import { discoverDownloadedApps, resolveAppPaths, type AppPaths } from "../layout/manifest";
+import { relativeWorkspacePath } from "../layout/paths";
+import { mapParallel } from "../parallel";
 import type {
   BatchItemResult,
   BatchSummary,
   CliExecutor,
   QlikApp,
   QlikUser,
-  UnbuildCleanupOptions,
 } from "../types";
 import { cleanUnbuild, fetchCurrentUser } from "../unbuild/pipeline";
 import type { GitRunner } from "../unbuild/gitCheck";
 
+/** Qlik Cloud limits how many sessions one user can have open, so this stays low. */
+const PARALLEL_DOWNLOADS = 3;
+
 export interface AppBatchOptions {
   workspaceRoot: string;
   requireCleanGit: boolean;
-  cleanup?: UnbuildCleanupOptions;
   git?: GitRunner;
   onProgress?: (appName: string, index: number, total: number) => void;
 }
@@ -62,27 +65,55 @@ export async function downloadAppBatch(
   options: AppBatchOptions,
 ): Promise<BatchSummary> {
   const summary: BatchSummary = { succeeded: [], skipped: [], failed: [] };
-  const user = await fetchCurrentUser(cli);
+  const [user, targets] = await Promise.all([
+    fetchCurrentUser(cli),
+    planDownloads(options.workspaceRoot, apps),
+  ]);
 
-  for (const [index, app] of apps.entries()) {
+  const results = await mapParallel(targets, PARALLEL_DOWNLOADS, ({ app, paths }, index) => {
     options.onProgress?.(app.name, index, apps.length);
-    const result = await downloadOneApp(cli, app, options, user);
+    return downloadOneApp(cli, app, paths, options, user);
+  });
+  for (const [index, first] of results.entries()) {
+    let result = first;
+    if (first.status === "failed") {
+      // Qlik Cloud can refuse a download only because others were running.
+      const { app, paths } = targets[index]!;
+      const again = await downloadOneApp(cli, app, paths, options, user);
+      // The first try can leave files behind that make the folder look edited.
+      result = again.status === "skipped" ? first : again;
+    }
     summary[result.status].push(result);
   }
   return summary;
 }
 
+/** Chooses every folder before the first download, so apps with the same name never share one. */
+async function planDownloads(
+  root: string,
+  apps: QlikApp[],
+): Promise<Array<{ app: QlikApp; paths: AppPaths }>> {
+  const known = await discoverDownloadedApps(root);
+  return apps.map((app) => {
+    const target = { appId: app.id, appName: app.name };
+    const paths = resolveAppPaths(root, target, known);
+    known.push({
+      ...target,
+      srcPath: relativeWorkspacePath(root, paths.srcDir),
+      scriptPath: relativeWorkspacePath(root, paths.scriptPath),
+    });
+    return { app, paths };
+  });
+}
+
 async function downloadOneApp(
   cli: CliExecutor,
   app: QlikApp,
+  paths: AppPaths,
   options: AppBatchOptions,
   user: QlikUser | undefined,
 ): Promise<BatchItemResult> {
   try {
-    const paths = await resolveDownloadPaths(options.workspaceRoot, {
-      appId: app.id,
-      appName: app.name,
-    });
     await cleanUnbuild(
       cli,
       {
@@ -93,7 +124,6 @@ async function downloadOneApp(
         directory: paths.srcDir,
         scriptPath: paths.scriptPath,
         requireCleanGit: options.requireCleanGit,
-        cleanup: options.cleanup,
         user,
       },
       options.git,

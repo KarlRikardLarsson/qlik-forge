@@ -6,7 +6,7 @@ The Qlik Forge view lists the spaces and apps of the active tenant. Personal app
 
 - Spaces with the number of apps in each
 - Automations
-- Switch Tenant
+- Switch Tenant, which also connects and removes tenants
 
 ## How to get to it (user POV)
 
@@ -24,6 +24,7 @@ Preconditions: two contexts, `demo` (active) and `other`, each with 15 spaces an
 - **Expand Development.** Its apps show.
 - **Open the Automations section.** Nightly shows. See `automations.png`.
 - **Switch Tenant and pick other.** The line above the list says `Tenant: other`, and `qlik-calls.log` has `context use other`.
+- **Switch Tenant, then Remove Tenant on demo.** After the confirmation, `qlik-calls.log` has `context rm demo`.
 
 ## Gotchas
 

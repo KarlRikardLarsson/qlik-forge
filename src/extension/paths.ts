@@ -65,9 +65,11 @@ export async function findAppForPath(path: string): Promise<Omit<LocalApp, "srcD
 export async function findUnbuiltDirectoryForApp(
   appId: string,
   appName: string,
-  configuredDirectory: string,
 ): Promise<string | undefined> {
-  const root = layoutRoot(configuredDirectory);
+  const root = localRoot();
+  if (!root) {
+    return undefined;
+  }
   const { srcDir } = resolveAppPaths(root, { appId, appName }, await discoverDownloadedApps(root));
   return (await looksLikeUnbuiltApp(srcDir)) ? srcDir : undefined;
 }
@@ -76,32 +78,6 @@ export async function findUnbuiltDirectoryForApp(
 export async function findUnbuiltDirectoryForPath(path: string): Promise<string | undefined> {
   const source = join(path, "src");
   return (await looksLikeUnbuiltApp(source)) ? source : walkUpForUnbuiltApp(path);
-}
-
-export async function findAnyUnbuiltDirectory(): Promise<string | undefined> {
-  const editorPath = vscode.window.activeTextEditor?.document.uri.fsPath;
-  if (editorPath) {
-    const fromEditor = await walkUpForUnbuiltApp(editorPath);
-    if (fromEditor) {
-      return fromEditor;
-    }
-  }
-
-  const roots = vscode.workspace.workspaceFolders?.map((folder) => folder.uri.fsPath) ?? [];
-  for (const root of roots) {
-    const discovered = await discoverDownloadedApps(root);
-    for (const app of discovered) {
-      const absolute = join(root, app.srcPath);
-      if (await looksLikeUnbuiltApp(absolute)) {
-        return absolute;
-      }
-    }
-    const match = await searchUnbuiltApp(root, 0);
-    if (match) {
-      return match;
-    }
-  }
-  return undefined;
 }
 
 async function looksLikeUnbuiltApp(directory: string): Promise<boolean> {
@@ -131,33 +107,6 @@ async function walkUpForUnbuiltApp(filePath: string): Promise<string | undefined
       break;
     }
     current = parent;
-  }
-  return undefined;
-}
-
-async function searchUnbuiltApp(directory: string, depth: number): Promise<string | undefined> {
-  if (depth > 4) {
-    return undefined;
-  }
-  if (await looksLikeUnbuiltApp(directory)) {
-    return directory;
-  }
-
-  let entries;
-  try {
-    entries = await readdir(directory, { withFileTypes: true });
-  } catch {
-    return undefined;
-  }
-
-  for (const entry of entries) {
-    if (!entry.isDirectory() || entry.name.startsWith(".") || entry.name === "node_modules") {
-      continue;
-    }
-    const match = await searchUnbuiltApp(join(directory, entry.name), depth + 1);
-    if (match) {
-      return match;
-    }
   }
   return undefined;
 }

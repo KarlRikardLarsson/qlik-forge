@@ -1,0 +1,3 @@
+name          server                        current     comment
+demo          https://demo.example.com      *           
+other one     https://other.example.com                 old tenant

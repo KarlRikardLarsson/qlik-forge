@@ -1,20 +1,10 @@
 import type { QlikApp } from "../types";
 import { asArray, asRecord, extractJsonPayload, readString } from "./json";
 
-const UUID_RE =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 export function parseApps(output: string): QlikApp[] {
-  const json = extractJsonPayload(output);
-  if (json !== undefined) {
-    const parsed = asArray(json)
-      .map((entry) => appFromUnknown(entry))
-      .filter((item): item is QlikApp => Boolean(item));
-    if (parsed.length > 0) {
-      return parsed;
-    }
-  }
-  return parseAppsTable(output);
+  return asArray(extractJsonPayload(output))
+    .map((entry) => appFromUnknown(entry))
+    .filter((item): item is QlikApp => Boolean(item));
 }
 
 function appFromUnknown(entry: unknown): QlikApp | undefined {
@@ -27,11 +17,7 @@ function appFromUnknown(entry: unknown): QlikApp | undefined {
   const resourceId = readString(record, ["resourceId", "appId"]);
   const attributeId = readString(attributes, ["id"]);
   const rawId = readString(record, ["id"]);
-  const id =
-    resourceId ??
-    attributeId ??
-    (rawId && UUID_RE.test(rawId) ? rawId : undefined) ??
-    rawId;
+  const id = resourceId ?? attributeId ?? rawId;
 
   const name =
     readString(record, ["name", "Name", "title"]) ??
@@ -54,30 +40,9 @@ function appFromUnknown(entry: unknown): QlikApp | undefined {
   };
 }
 
-function parseAppsTable(output: string): QlikApp[] {
-  const apps: QlikApp[] = [];
-  for (const rawLine of output.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line || /^id\b/i.test(line) || /^name\b/i.test(line) || /^-+$/.test(line)) {
-      continue;
-    }
-    const uuidMatch = line.match(UUID_RE);
-    if (!uuidMatch) {
-      continue;
-    }
-    const id = uuidMatch[0];
-    const name = line.replace(id, "").replace(/\s{2,}/g, " ").trim() || id;
-    apps.push({ id, name });
-  }
-  return apps;
-}
-
 export function parseApp(output: string): QlikApp | undefined {
   const json = extractJsonPayload(output);
-  if (json !== undefined) {
-    return appFromUnknown(json) ?? appFromUnknown(asRecord(json)?.data) ?? parseApps(output)[0];
-  }
-  return parseApps(output)[0];
+  return appFromUnknown(json) ?? appFromUnknown(asRecord(json)?.data) ?? parseApps(output)[0];
 }
 
 export interface AppSpaceMetadata {

@@ -25,7 +25,7 @@ export async function detectDataProductsCapability(cli: CliExecutor): Promise<bo
   return licenseHint === true;
 }
 
-export function licenseOverviewIndicatesDataProducts(payload: unknown): boolean | undefined {
+function licenseOverviewIndicatesDataProducts(payload: unknown): boolean | undefined {
   const record = asRecord(payload);
   if (!record) {
     return undefined;

@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
 import { listContexts } from "../core/catalog";
-import { detectCli } from "../core/cli/detect";
+import { findCli } from "../core/cli/detect";
 import { QlikCliRunner } from "../core/cli/runner";
 import { QlikForgeError, ReloadFailedError } from "../core/errors";
 import type { QlikContext } from "../core/types";
@@ -41,20 +41,20 @@ export class Session {
     );
   }
 
-  async refreshCliState(): Promise<boolean> {
+  async refreshCliState(): Promise<void> {
     const config = readConfig();
     this.runner = new QlikCliRunner(config.cliPath);
-    const detection = await detectCli(config.cliPath);
-    this.cliAvailable = detection.found;
-    await vscode.commands.executeCommand("setContext", "qlikForge.cliMissing", !detection.found);
-    if (detection.found) {
-      this.output.appendLine(
-        `qlik-cli found at ${detection.resolvedPath}${detection.version ? ` (${detection.version})` : ""}`,
+    const path = await findCli(config.cliPath);
+    this.cliAvailable = path !== undefined;
+    await vscode.commands.executeCommand("setContext", "qlikForge.cliMissing", !path);
+    this.output.appendLine(path ? `qlik-cli found at ${path}` : `qlik-cli not found at "${config.cliPath}"`);
+    if (path) {
+      // Only for the log, so nothing waits for it.
+      void this.runner.run(["version"], { timeoutMs: 8000 }).then(
+        ({ stdout }) => this.output.appendLine(`qlik-cli version: ${stdout.trim().split(/\r?\n/)[0]}`),
+        () => undefined,
       );
-    } else {
-      this.output.appendLine(`qlik-cli not found at "${config.cliPath}"`);
     }
-    return detection.found;
   }
 
   async isCliAvailable(): Promise<boolean> {

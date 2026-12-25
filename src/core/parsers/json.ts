@@ -30,7 +30,7 @@ export function extractJsonPayload(text: string): unknown | undefined {
   return undefined;
 }
 
-export function tryParseJson(text: string): unknown | undefined {
+function tryParseJson(text: string): unknown | undefined {
   try {
     return JSON.parse(text) as unknown;
   } catch {

@@ -22,7 +22,11 @@ export async function assertAppAccess(
   cli: CliExecutor,
   appId: string,
 ): Promise<PreflightResult> {
-  const getResult = await cli.run(appGetArgs(appId), { timeoutMs: 30_000 });
+  const getting = cli.run(appGetArgs(appId), { timeoutMs: 30_000 });
+  const opening = openAppWithData(cli, appId);
+  // Reported below, after the clearer errors from app get.
+  opening.catch(() => undefined);
+  const getResult = await getting;
   if (isAccessDeniedResult(getResult.stdout, getResult.stderr, getResult.exitCode)) {
     throw new AccessDeniedError(appId, combinedOutput(getResult));
   }
@@ -30,7 +34,7 @@ export async function assertAppAccess(
     throw new CliCommandError("qlik app get", combinedOutput(getResult) || `exit ${getResult.exitCode}`);
   }
 
-  const opened = await openAppWithData(cli, appId);
+  const opened = await opening;
   if (!opened) {
     throw new CliCommandError(
       "qlik app object properties",

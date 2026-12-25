@@ -367,10 +367,19 @@ async function browse(t) {
   await t.page.getByText("Tenant: other").waitFor();
   assert.ok((await t.calls()).includes("context use other"));
   await t.shot("other-tenant");
+
+  await t.command("Qlik Forge: Switch Tenant");
+  await t.page.locator(".quick-input-list [role=option]").filter({ hasText: "demo" }).hover();
+  await t.page.getByRole("button", { name: "Remove Tenant" }).first().click();
+  await t.dialog("Remove demo?", "Remove");
+  await t.notice("Removed demo");
+  assert.ok((await t.calls()).includes("context rm demo"));
 }
 
 /** Download one app, see it marked as local, inspect it, and stop when files have local edits. */
 async function download(t) {
+  assert.equal((await t.cli("unbuild", "app-sales", "--json")).code, 0);
+  t.commit();
   await t.launch();
   await t.expand("Development");
   await t.time("download one app", async () => {
@@ -382,6 +391,8 @@ async function download(t) {
   assert.ok(existsSync(t.path("apps/Stock/src/objects/sheet-1.json")));
   t.commit();
 
+  // The list refreshes half a second after a download. See the feature's gotchas.
+  await t.page.waitForTimeout(1500);
   await t.menu("Stock", "Open Inspector");
   await t.page.getByRole("tab", { name: "Inspector: Stock" }).waitFor();
   const inspector = t.page.frameLocator("iframe.webview.ready").frameLocator("#active-frame");
@@ -393,9 +404,9 @@ async function download(t) {
   await t.notice("Uncommitted git changes");
   assert.match(await t.read("apps/Stock/src/measures.json"), /Sum\(Mine\)/);
 
-  // Broken JSON shows as an error on the row and in the Problems panel.
-  await t.edit("apps/Stock/src/dimensions.json", "[", "");
-  await waitFor("the row to show the error", async () => (await t.row("Stock").innerText()).includes("1 error"));
+  // Broken JSON shows as an error on the row. Sales was there before the editor started: see the feature's gotchas.
+  await t.edit("apps/Sales/src/dimensions.json", "[", "");
+  await waitFor("the row to show the error", async () => (await t.row("Sales").innerText()).includes("1 error"));
   await t.shot("app-check");
 }
 
@@ -432,6 +443,12 @@ async function build(t) {
   await t.dialog("Push the load script to Sales in demo?", "Push");
   await t.notice("Pushed the load script");
   assert.match((await t.cloud("app-sales")).script, /LOAD Amount/);
+
+  await t.command("Qlik Forge: Compare with Cloud");
+  await t.pick("Sales");
+  await t.page.getByText("local and cloud differences").waitFor();
+  await t.shot("compare");
+  await t.page.keyboard.press("Escape");
 
   // The folder belongs to demo, so another tenant gets a question first.
   await t.cli("contexts", "use", "other");

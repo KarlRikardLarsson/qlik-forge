@@ -1,47 +1,19 @@
-import { access, constants } from "node:fs/promises";
-import { delimiter, isAbsolute, join } from "node:path";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
+import { access } from "node:fs/promises";
+import { delimiter, join } from "node:path";
 
-const execFileAsync = promisify(execFile);
-
-export interface CliDetection {
-  found: boolean;
-  resolvedPath?: string;
-  version?: string;
-}
-
-async function isExecutable(filePath: string): Promise<boolean> {
-  try {
-    await access(filePath, constants.X_OK);
-    return true;
-  } catch {
-    try {
-      await access(filePath, constants.F_OK);
-      return true;
-    } catch {
-      return false;
-    }
+/** The full path of qlik-cli, from a command name on PATH or a path. Undefined when it is missing. */
+export async function findCli(command = "qlik"): Promise<string | undefined> {
+  if (/[/\\]/.test(command)) {
+    return (await exists(command)) ? command : undefined;
   }
-}
-
-async function which(command: string, pathEnv = process.env.PATH ?? ""): Promise<string | undefined> {
-  if (isAbsolute(command) || command.includes("/") || command.includes("\\")) {
-    return (await isExecutable(command)) ? command : undefined;
-  }
-
   const extensions =
     process.platform === "win32"
       ? (process.env.PATHEXT ?? ".EXE;.CMD;.BAT").split(";").filter(Boolean)
       : [""];
-
-  for (const dir of pathEnv.split(delimiter)) {
-    if (!dir) {
-      continue;
-    }
-    for (const ext of extensions) {
-      const candidate = join(dir, command + ext);
-      if (await isExecutable(candidate)) {
+  for (const directory of (process.env.PATH ?? "").split(delimiter).filter(Boolean)) {
+    for (const extension of extensions) {
+      const candidate = join(directory, command + extension);
+      if (await exists(candidate)) {
         return candidate;
       }
     }
@@ -49,20 +21,9 @@ async function which(command: string, pathEnv = process.env.PATH ?? ""): Promise
   return undefined;
 }
 
-export async function detectCli(cliPath = "qlik"): Promise<CliDetection> {
-  const resolvedPath = await which(cliPath);
-  if (!resolvedPath) {
-    return { found: false };
-  }
-
-  try {
-    const { stdout, stderr } = await execFileAsync(resolvedPath, ["version"], {
-      timeout: 8000,
-      windowsHide: true,
-    });
-    const version = `${stdout}\n${stderr}`.trim().split(/\r?\n/)[0] ?? "";
-    return { found: true, resolvedPath, version };
-  } catch {
-    return { found: true, resolvedPath };
-  }
+async function exists(path: string): Promise<boolean> {
+  return access(path).then(
+    () => true,
+    () => false,
+  );
 }

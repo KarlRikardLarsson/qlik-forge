@@ -19,7 +19,7 @@ export function parseDataProduct(output: string): QlikDataProduct | undefined {
   return dataProductFromUnknown(json) ?? dataProductFromUnknown(asRecord(json)?.data);
 }
 
-export function dataProductFromUnknown(entry: unknown): QlikDataProduct | undefined {
+function dataProductFromUnknown(entry: unknown): QlikDataProduct | undefined {
   const record = asRecord(entry);
   if (!record) {
     return undefined;

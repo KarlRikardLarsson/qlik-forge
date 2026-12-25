@@ -1,10 +1,11 @@
 .claude/**
+docs/**
 .vscode/**
 .github/**
 src/**
 test/**
 scripts/**
-out/**/*.map
+out/**
 .gitignore
 .eslintrc*
 eslint.config.mjs
@@ -15,5 +16,5 @@ CONTRIBUTING.md
 **/*.ts
 node_modules/**
 !media/**
-!dist/**
+dist/*.map
 !skills/**
