@@ -33,7 +33,7 @@ function run() {
   if (argv[0] === "version") return print("version: 4.1.0-simulated");
   if (argv[0] === "context") return context(contexts);
 
-  const tenant = contexts.find((entry) => entry.current);
+  const tenant = contexts.find((entry) => (flag("--context") ? entry.name === flag("--context") : entry.current));
   if (!tenant) fail("No active context");
   const at = (file) => path.join(new URL(tenant.server).host, file);
   const spaces = readJson(at("spaces.json"), []);
@@ -41,6 +41,22 @@ function run() {
   const text = argv.join(" ");
   const starts = (prefix) => text === prefix || text.startsWith(`${prefix} `);
 
+  if (tenant.clientId && starts("oauth-client")) fail("403 Forbidden");
+  if (starts("oauth-client ls")) return print(readJson(at("clients.json"), []));
+  if (starts("oauth-client create") || starts("oauth-client client-secret create")) {
+    const clients = readJson(at("clients.json"), []);
+    let client = clients.find((entry) => entry.clientId === flag("--oauth-clientId"));
+    if (!client) clients.push((client = { clientId: "team-client", clientName: flag("--clientName"), clientSecrets: [] }));
+    const hint = `s${client.clientSecrets.length + 1}`;
+    client.clientSecrets.push({ hint });
+    writeJson(at("clients.json"), clients);
+    return print({ ...client, hint, clientSecret: `secret-${hint}` });
+  }
+  if (starts("user ls")) return print([{ id: "bot-1", subject: "qlikbot\\team-client" }]);
+  if (starts("space assignment ls")) return print([]);
+  if (starts("space assignment create")) return print({ id: "assignment-1" });
+  if (starts("license assignment ls")) return print([{ subject: "qlikbot\\team-client", type: "professional" }]);
+  if (starts("user me") && tenant.clientId) return print({ id: "bot-1", subject: `qlikbot\\${tenant.clientId}` });
   if (starts("user me")) return print({ id: "user-1", subject: "auth0|user-1", name: "Demo User" });
   if (starts("space ls")) return print(spaces);
   if (starts("license overview")) return print({ product: "Qlik Cloud Analytics Premium" });
@@ -130,7 +146,9 @@ function context(contexts) {
   }
   if (action === "get") return print(contexts.find((entry) => entry.current)?.name ?? "");
   if (action === "create") {
-    return writeJson("contexts.json", [...contexts, { name, server: flag("--server"), current: false }]);
+    if (contexts.some((entry) => entry.name === name)) fail(`Error: Context '${name}' already exists`);
+    const clientId = flag("--oauth-client-id");
+    return writeJson("contexts.json", [...contexts, { name, server: flag("--server"), clientId, current: false }]);
   }
   if (!contexts.some((entry) => entry.name === name)) fail(`context ${name} not found`);
   if (action === "rm") return writeJson("contexts.json", contexts.filter((entry) => entry.name !== name));

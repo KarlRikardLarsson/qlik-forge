@@ -2,7 +2,7 @@
 
 Run **Qlik Forge: Generate GitHub Deploy Workflow** from the Command Palette or the Spaces & Apps view menu. It shows the tenant, the repository, and everything it will change, and waits for your confirmation. It then:
 
-1. Creates a trusted machine-to-machine OAuth client named `Qlik Forge deploy: <owner>/<repo>` in the active tenant.
+1. Creates a trusted machine-to-machine OAuth client named `Qlik Forge` in the active tenant. If [Create Team Login](../README.md#connect-a-tenant) or another repository already created it, GitHub gets a secret of its own for it.
 2. Signs in as the client. Qlik Cloud creates the client's bot user at that point.
 3. Adds the bot user to the spaces that the downloaded apps need, and checks that it can open the apps and has, or can automatically get, a Professional license.
 4. Saves the three OAuth secrets below in the GitHub repository.
@@ -30,9 +30,13 @@ Apps in a personal space cannot be deployed, because the client cannot reach the
 
 ## Change it later
 
-Run the command again after you add apps from other spaces, or turn on `autoPublish` or `deployScript`. It reuses the client, creates a new secret, and deletes the old ones. **Update Workflow Only** just opens a pull request with the latest workflow. If a pull request from Qlik Forge is already open, it is updated. If a step fails, the message says what was created, and running the command again continues from there.
+Run the command again after you add apps from other spaces, or turn on `autoPublish` or `deployScript`. It reuses the client, creates a new secret, and deletes the one GitHub had. The secrets of the team and of other repositories keep working. The repository variable `QLIK_OAUTH_SECRET_HINT` says which one is GitHub's. It does not hold the secret.
 
-The client secret is never shown, logged, or written to disk, and is not passed as a command argument. Everyone who can push to the repository can use the client through a workflow. To remove the access, delete the client in Qlik Cloud under **Administration > OAuth**, and its bot user under **Users**.
+Earlier versions created a client for each repository, named `Qlik Forge deploy: <owner>/<repo>`. Such a repository keeps its client until the tenant has the shared one. After that, the next setup moves it, and tells you which client to delete to free its license.
+
+**Update Workflow Only** just opens a pull request with the latest workflow. If a pull request from Qlik Forge is already open, it is updated. If a step fails, the message says what was created, and running the command again continues from there.
+
+The client secret is never shown, logged, or written to disk, and is not passed as a command argument. Everyone who can push to the repository can use the client through a workflow, in every space that the client is in. To remove only GitHub's access, delete its secret in Qlik Cloud under **Administration > OAuth**. To remove all access, also the team's, delete the client in Qlik Cloud under **Administration > OAuth**, and its bot user under **Users**.
 
 ## Secrets
 

@@ -38,6 +38,7 @@
     "onView:qlikForge.dataProductList",
     "onCommand:qlikForge.refresh",
     "onCommand:qlikForge.connectTenant",
+    "onCommand:qlikForge.createTeamLogin",
     "onCommand:qlikForge.generateGitHubDeployWorkflow",
     "onCommand:qlikForge.openInspector",
     "onCommand:qlikForge.testPersonalSandbox",
@@ -158,6 +159,12 @@
         "icon": "$(cloud-download)"
       },
       {
+        "command": "qlikForge.createTeamLogin",
+        "title": "Create Team Login",
+        "category": "Qlik Forge",
+        "icon": "$(organization)"
+      },
+      {
         "command": "qlikForge.generateGitHubDeployWorkflow",
         "title": "Generate GitHub Deploy Workflow",
         "category": "Qlik Forge",
@@ -273,6 +280,11 @@
           "command": "qlikForge.updateAllApps",
           "when": "view == qlikForge.spacesApps",
           "group": "navigation@2"
+        },
+        {
+          "command": "qlikForge.createTeamLogin",
+          "when": "view == qlikForge.spacesApps",
+          "group": "1_gitops"
         },
         {
           "command": "qlikForge.generateGitHubDeployWorkflow",
