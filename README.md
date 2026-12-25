@@ -91,7 +91,6 @@ Right-click an app in the list, or run a command from the Command Palette and pi
 | **Publish Sheet** | Publishes one sheet, or every unpublished sheet |
 | **Switch Tenant** | Switches to, adds, or removes a context. You can also click the tenant in the status bar. |
 | **Create Context**, **Create Both**, **Create Team Login** | See [Create a context](#create-a-context) |
-| **Test Browser Login (Preview)** | Tries a login in the browser instead of an API key, as a tenant admin. An admin approves a test app in the tenant, and the test otherwise only reads. |
 | **Set Up AI Agents** | See [AI agents](#ai-agents) |
 | **Create GitHub Integration** | See [Deploy with GitHub Actions](docs/deploy.md) |
 
