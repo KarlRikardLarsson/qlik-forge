@@ -5,6 +5,7 @@ export interface ParsedCliArgs {
   wait: boolean;
   noReload: boolean;
   force: boolean;
+  approved: boolean;
   github: boolean;
   since?: string;
   requireCleanGit: boolean;
@@ -17,7 +18,7 @@ export interface ParsedCliArgs {
   error?: string;
 }
 
-const COMMANDS_WITH_SUBCOMMAND = new Set(["contexts", "automations", "data-products"]);
+const COMMANDS_WITH_SUBCOMMAND = new Set(["contexts", "automations", "data-products", "agents"]);
 
 export function parseCliArgs(argv: string[]): ParsedCliArgs {
   const parsed: ParsedCliArgs = {
@@ -27,6 +28,7 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
     wait: false,
     noReload: false,
     force: false,
+    approved: false,
     github: false,
     requireCleanGit: true,
     files: [],
@@ -61,6 +63,10 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
     }
     if (token === "--force") {
       parsed.force = true;
+      continue;
+    }
+    if (token === "--approved") {
+      parsed.approved = true;
       continue;
     }
     if (token === "--github") {
