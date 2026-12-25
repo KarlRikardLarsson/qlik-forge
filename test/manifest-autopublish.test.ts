@@ -52,6 +52,7 @@ describe("manifest autoPublish", () => {
             scriptPath: "qlik cloud/Sales.app.qvs",
             autoPublish: true,
             deployScript: true,
+            saveVariables: true,
             publishedAppId: "published-1",
             targetSpaceId: "managed-1",
           },
@@ -76,6 +77,7 @@ describe("manifest autoPublish", () => {
       spaceId: "space-2",
       autoPublish: true,
       deployScript: true,
+      saveVariables: true,
       publishedAppId: "published-1",
       targetSpaceId: "managed-1",
     });

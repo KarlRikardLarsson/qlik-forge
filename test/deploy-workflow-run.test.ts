@@ -74,12 +74,14 @@ describe.skipIf(process.platform === "win32")("generated deploy workflow, execut
             deployScript: true,
           },
           { appId: "off-1", appName: "Off", srcPath: "apps/Off/src", scriptPath: "qlik cloud/Off.app.qvs" },
-          { appId: "vars-1", appName: "Vars [EU]", srcPath: "apps/Vars [EU]/src" },
+          { appId: "vars-1", appName: "Vars [EU]", srcPath: "apps/Vars [EU]/src", saveVariables: true },
+          { appId: "novars-1", appName: "NoVars", srcPath: "apps/NoVars/src" },
           { appId: "prod-1", appName: "Sales", srcPath: "apps/Sales (prod)/src" },
         ],
       }),
     );
     await write("apps/Vars [EU]/variables.json", "[1]\n");
+    await write("apps/NoVars/variables.json", "[1]\n");
     await write("qlik cloud/Lager.app.qvs", "LOAD 1;\n");
     await write("qlik cloud/Off.app.qvs", "LOAD 1;\n");
     await write("qlik", FAKE_QLIK);
@@ -90,6 +92,7 @@ describe.skipIf(process.platform === "win32")("generated deploy workflow, execut
     await write("apps/Försäljning/src/objects/a.json", '{"o":"a2"}\n');
     await write("apps/Sales (prod)/src/measures.json", "[2]\n");
     await write("apps/Vars [EU]/variables.json", "[2]\n");
+    await write("apps/NoVars/variables.json", "[2]\n");
     await write("qlik cloud/Lager.app.qvs", "LOAD 2;\n");
     await write("qlik cloud/Off.app.qvs", "LOAD 2;\n");
     git("commit", "-qam", "two");
@@ -114,6 +117,7 @@ describe.skipIf(process.platform === "win32")("generated deploy workflow, execut
     expect(calls).not.toContain("app build --app script-1");
     expect(calls).toContain("app variable set variables.json --app vars-1");
     expect(calls).not.toContain("app build --app vars-1");
+    expect(calls).not.toMatch(/(set|build) .*novars-1/);
     expect(calls).not.toContain("off-1");
     expect(calls).not.toContain("reload create");
   });

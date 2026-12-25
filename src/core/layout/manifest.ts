@@ -48,6 +48,12 @@ export async function readForgeManifest(workspaceRoot: string): Promise<ForgeMan
   }
 }
 
+/** Off unless the app has "saveVariables": true. */
+export async function savesVariables(workspaceRoot: string, appId: string): Promise<boolean> {
+  const { apps } = await readForgeManifest(workspaceRoot);
+  return apps.find((app) => app.appId === appId)?.saveVariables === true;
+}
+
 export async function upsertDownloadedApp(
   workspaceRoot: string,
   app: DownloadedApp,
@@ -189,6 +195,7 @@ function preservePublishSettings(
     ...incoming,
     autoPublish: existing.autoPublish ?? incoming.autoPublish,
     deployScript: existing.deployScript ?? incoming.deployScript,
+    saveVariables: existing.saveVariables ?? incoming.saveVariables,
     publishedAppId: existing.publishedAppId || incoming.publishedAppId,
     targetSpaceId: existing.targetSpaceId || incoming.targetSpaceId,
     sandboxAppId: incoming.sandboxAppId || existing.sandboxAppId,
@@ -211,6 +218,7 @@ function mergeDownloadedApp(
     scriptPath: existing.scriptPath || incoming.scriptPath,
     autoPublish: existing.autoPublish ?? incoming.autoPublish,
     deployScript: existing.deployScript ?? incoming.deployScript,
+    saveVariables: existing.saveVariables ?? incoming.saveVariables,
     publishedAppId: existing.publishedAppId || incoming.publishedAppId,
     targetSpaceId: existing.targetSpaceId || incoming.targetSpaceId,
     sandboxAppId: incoming.sandboxAppId || existing.sandboxAppId,
@@ -241,6 +249,10 @@ function downloadedAppFromUnknown(entry: unknown): DownloadedApp | undefined {
   const deployScript = readBoolean(record, ["deployScript"]);
   if (deployScript !== undefined) {
     app.deployScript = deployScript;
+  }
+  const saveVariables = readBoolean(record, ["saveVariables"]);
+  if (saveVariables !== undefined) {
+    app.saveVariables = saveVariables;
   }
   const publishedAppId = readString(record, ["publishedAppId"]);
   if (publishedAppId) {
@@ -287,6 +299,9 @@ function serializeApp(app: DownloadedApp): Record<string, unknown> {
   }
   if (app.deployScript !== undefined) {
     serialized.deployScript = app.deployScript;
+  }
+  if (app.saveVariables !== undefined) {
+    serialized.saveVariables = app.saveVariables;
   }
   if (app.publishedAppId) {
     serialized.publishedAppId = app.publishedAppId;

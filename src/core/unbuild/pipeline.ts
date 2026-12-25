@@ -12,7 +12,7 @@ import {
   appSrcPath,
   relativeWorkspacePath,
 } from "../layout/paths";
-import { upsertDownloadedApp } from "../layout/manifest";
+import { savesVariables, upsertDownloadedApp } from "../layout/manifest";
 import { writeBaseline } from "../compare/baseline";
 import { readSourceItems } from "../compare/items";
 import { readResourceMap } from "../layout/resourceMap";
@@ -34,6 +34,8 @@ export interface CleanUnbuildRequest {
   scriptPath?: string;
   requireCleanGit: boolean;
   cleanup?: UnbuildCleanupOptions;
+  /** Defaults to the app's saveVariables in the manifest. */
+  saveVariables?: boolean;
   user?: QlikUser;
 }
 
@@ -85,8 +87,11 @@ export async function cleanUnbuild(
   const staleObjectsRemoved = await removeStaleObjects(objectsDir, snapshot);
   const scriptPath = await writeLoadScript(cli, request.appId, layout);
   const cleanupOptions = request.cleanup ?? DEFAULT_CLEANUP_OPTIONS;
+  const saveVariables =
+    request.saveVariables ??
+    (layout.workspaceRoot ? await savesVariables(layout.workspaceRoot, request.appId) : false);
   const secretVariables =
-    layout.variablesPath && scriptPath
+    saveVariables && layout.variablesPath && scriptPath
       ? await extractVariables(
           layout.srcDir,
           layout.variablesPath,
@@ -122,7 +127,12 @@ export async function cleanUnbuild(
       srcPath: relativeWorkspacePath(layout.workspaceRoot, layout.srcDir),
       scriptPath: relativeWorkspacePath(layout.workspaceRoot, scriptPath),
     });
-    const items = await readSourceItems(layout.srcDir, scriptPath, () => undefined);
+    const items = await readSourceItems(
+      layout.srcDir,
+      scriptPath,
+      saveVariables,
+      () => undefined,
+    );
     await writeBaseline(
       layout.workspaceRoot,
       request.appId,

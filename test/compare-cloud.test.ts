@@ -208,6 +208,12 @@ describe("qlik-forge push-script", () => {
 describe("variables", () => {
   const download = (): ReturnType<typeof runCli> =>
     runCli(["unbuild", "app-1", "--cwd", root, "--no-require-clean-git", "--json"], { cli });
+  const saveVariables = async (value: boolean): Promise<void> => {
+    const path = join(root, ".qlik-forge", "manifest.json");
+    const manifest = JSON.parse(await readFile(path, "utf8")) as { apps: object[] };
+    manifest.apps = manifest.apps.map((app) => ({ ...app, saveVariables: value }));
+    await writeFile(path, JSON.stringify(manifest));
+  };
   const variablesPath = (): string => join(root, "apps", "Sales", "variables.json");
   const build = (...extra: string[]): ReturnType<typeof runCli> =>
     runCli(
@@ -223,6 +229,7 @@ describe("variables", () => {
       variable("vApiToken", "abc"),
       variable("vA", "=Sum(X)"),
     ]);
+    await saveVariables(true);
     await download();
   });
 
@@ -235,6 +242,19 @@ describe("variables", () => {
     await put(cloud, "variables.json", []);
     await download();
     await expect(readFile(variablesPath())).rejects.toThrow();
+  });
+
+  it("is off by default: no file, no differences, and nothing pushed", async () => {
+    await rm(variablesPath());
+    await saveVariables(false);
+    expect(JSON.parse((await download()).stdout).data.secretVariables).toEqual([]);
+    await expect(readFile(variablesPath())).rejects.toThrow();
+    await put(cloud, "variables.json", [variable("vA", "changed")]);
+    expect(await changes()).toEqual({});
+    await writeFile(variablesPath(), JSON.stringify([variable("vA", "mine")]));
+    expect(await changes()).toEqual({});
+    expect(JSON.parse((await build("--force")).stdout).error.code).toBe("VARIABLES_OFF");
+    expect(cli.invocations().some((line) => line.startsWith("app variable set"))).toBe(false);
   });
 
   it("pushes only variables when only they changed", async () => {

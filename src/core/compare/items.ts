@@ -56,11 +56,12 @@ export function scriptItem(text: string): SourceItem {
 export async function readSourceItems(
   srcDir: string,
   scriptPath: string,
+  includeVariables: boolean,
   onInvalid: (file: string) => void,
 ): Promise<Map<string, SourceItem>> {
   const objects = await readdir(join(srcDir, "objects")).catch(() => [] as string[]);
   const files = [
-    ...Object.keys(LIST_FILES),
+    ...Object.keys(LIST_FILES).filter((file) => includeVariables || file !== VARIABLES_FILE),
     ...objects.filter((name) => name.toLowerCase().endsWith(".json")).map((name) => `objects/${name}`),
   ];
   const items = new Map<string, SourceItem>();

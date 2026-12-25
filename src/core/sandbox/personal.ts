@@ -86,7 +86,7 @@ export async function testInPersonalSandbox(
   }
 
   const variablesPath = join(srcDirectory, VARIABLES_FILE);
-  if (await pathExists(variablesPath)) {
+  if (app.saveVariables && (await pathExists(variablesPath))) {
     options.onProgress?.(`Pushing variables to ${sandbox.sandboxAppName}`);
     await setAppVariables(cli, sandbox.sandboxAppId, variablesPath);
   }

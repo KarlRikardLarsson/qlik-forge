@@ -20,11 +20,11 @@ Use Node.js 20 or newer.
 - `--no-data` is allowed for Clean Unbuild and for read-only `qlik app object ls` when listing objects without engine data.
 - Never pass `--no-data` to `qlik app build`, pre-flight `qlik app object properties`, `qlik app script set`, publish, reload, or other write/verify commands.
 - Safe Build scans `apps/<App>/src/` for leftover `script.qvs`, `script.txt`, `variables.json`, and `variable.json` and refuses to build when any are present.
-- Safe Build never passes `--config`, `--script`, `--variables`, `--connections`, or `--app-properties`, and always passes `--no-reload`. Variables are pushed only from `apps/<App name>/variables.json`, with `qlik app variable set`.
+- Safe Build never passes `--config`, `--script`, `--variables`, `--connections`, or `--app-properties`, and always passes `--no-reload`. Variables are saved and pushed only for apps with `saveVariables` set to `true`, through `apps/<App name>/variables.json` and `qlik app variable set`. Keep that off by default: changing values add noise to git.
 - Reloads go through `qlik reload create` and `qlik reload get`.
 - Keep download output in `apps/<App name>/src/`, `apps/<App name>/variables.json`, and `qlik cloud/<App name>.app.qvs`. Never leave `script.qvs`, `script.txt`, `variables.json`, or `variable.json` in `src/`.
 - Read `resource-map.json` when present. Do not rewrite Qlik Code fields.
-- Preserve `.qlik-forge/manifest.json` `defaults` and per-app `autoPublish`, `deployScript`, `publishedAppId`, `targetSpaceId`, `sandboxAppId`, and `sandboxAppName` when refreshing downloaded apps.
+- Preserve `.qlik-forge/manifest.json` `defaults` and per-app `autoPublish`, `deployScript`, `saveVariables`, `publishedAppId`, `targetSpaceId`, `sandboxAppId`, and `sandboxAppName` when refreshing downloaded apps.
 - Personal sandbox builds may run `qlik app script set` only against `sandboxAppId`. Safe Build never touches the load script. Only Push Load Script, after a comparison and confirmation (or `--force`), and a deploy workflow with `deployScript` set to `true` may write it to a development app.
 - Abort if `sandboxAppId` is not verified as a personal-space app from `qlik app get` attributes, `resourceAttributes`, and space metadata. GitHub Actions must keep using `appId`, never `sandboxAppId`.
 - Never log API keys, OAuth client secrets, or unredacted `qlik context create` arguments.

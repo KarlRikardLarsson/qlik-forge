@@ -11,6 +11,7 @@ import {
   type SafeBuildResult,
 } from "../build/safeBuild";
 import { setAppVariables } from "../build/variables";
+import { savesVariables } from "../layout/manifest";
 import { VARIABLES_FILE } from "../layout/paths";
 import { AccessDeniedError, CliCommandError, InvalidJsonError, QlikForgeError } from "../errors";
 import type { CliExecutor, UnbuildCleanupOptions } from "../types";
@@ -67,7 +68,12 @@ export async function compareWithCloud(
   git: GitRunner = defaultGitRunner,
 ): Promise<CloudComparison> {
   const invalid: string[] = [];
-  const local = await readSourceItems(request.srcDir, request.scriptPath, (file) => invalid.push(file));
+  const local = await readSourceItems(
+    request.srcDir,
+    request.scriptPath,
+    await savesVariables(request.workspaceRoot, request.appId),
+    (file) => invalid.push(file),
+  );
   if (invalid.length > 0) {
     throw new InvalidJsonError(invalid);
   }
@@ -187,6 +193,12 @@ export async function buildAndRecord(
   const pushVariables = request.files.includes(VARIABLES_FILE);
   // Measures and objects can refer to new variables, so those go first.
   if (pushVariables) {
+    if (!(await savesVariables(request.workspaceRoot, request.appId))) {
+      throw new QlikForgeError(
+        "VARIABLES_OFF",
+        `Variables are not pushed for app ${request.appId}. Set "saveVariables" to true for it in .qlik-forge/manifest.json first.`,
+      );
+    }
     await setAppVariables(cli, request.appId, join(request.srcDir, VARIABLES_FILE));
   }
   const result =
@@ -212,7 +224,12 @@ async function recordPushed(
   cli: CliExecutor,
   request: CompareRequest & { files: string[] },
 ): Promise<void> {
-  const local = await readSourceItems(request.srcDir, request.scriptPath, () => undefined);
+  const local = await readSourceItems(
+    request.srcDir,
+    request.scriptPath,
+    await savesVariables(request.workspaceRoot, request.appId),
+    () => undefined,
+  );
   const pushed = [...local.values()].filter((item) => request.files.includes(item.file));
   const baseline = await readBaseline(request.workspaceRoot, request.appId);
   let cloud = local;
@@ -308,6 +325,7 @@ async function downloadCloudCopy(
   scriptPath: string;
   dispose: () => Promise<void>;
 }> {
+  const saveVariables = await savesVariables(request.workspaceRoot, request.appId);
   const root = await mkdtemp(join(tmpdir(), "qlik-forge-cloud-"));
   const dispose = (): Promise<void> => rm(root, { recursive: true, force: true });
   try {
@@ -321,8 +339,9 @@ async function downloadCloudCopy(
       scriptPath,
       requireCleanGit: false,
       cleanup: request.cleanup,
+      saveVariables,
     });
-    const items = await readSourceItems(srcDir, scriptPath, () => undefined);
+    const items = await readSourceItems(srcDir, scriptPath, saveVariables, () => undefined);
     return { items, srcDir, scriptPath, dispose };
   } catch (error) {
     await dispose();

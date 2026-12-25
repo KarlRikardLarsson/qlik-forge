@@ -231,6 +231,9 @@ ${envBlock}
               if not app_id:
                   missing.append(name)
                   continue
+              if app.get("variables") and (manifest_entry or {}).get("saveVariables") is not True:
+                  print(f"Not deploying apps/{name}/variables.json: saveVariables is not true in .qlik-forge/manifest.json.")
+                  app["variables"] = False
               app_auto_publish = manifest_entry.get("autoPublish") if manifest_entry else None
               auto_publish = app_auto_publish if isinstance(app_auto_publish, bool) else manifest_defaults_auto_publish
               resolved.append({

@@ -70,6 +70,8 @@ export interface DownloadedApp {
   scriptPath: string;
   autoPublish?: boolean;
   deployScript?: boolean;
+  /** Opt-in: variable values can change without anyone editing the app, which adds noise to git. */
+  saveVariables?: boolean;
   publishedAppId?: string;
   targetSpaceId?: string;
   sandboxAppId?: string;

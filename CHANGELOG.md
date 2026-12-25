@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Keep variables in git. Downloads save them to `apps/<App name>/variables.json`, and Compare with Cloud, Safe Build, the personal sandbox, and the generated deploy workflow include them. Variables set by the load script, and variables with names that look like secrets, are left out. Run Generate GitHub Deploy Workflow again to deploy variables.
+- Optionally keep an app's variables in git. Set `saveVariables` to `true` for the app in `.qlik-forge/manifest.json`. Downloads then save them to `apps/<App name>/variables.json`, and Compare with Cloud, Safe Build, the personal sandbox, and the generated deploy workflow include them. It is off by default, because values that change on their own would show up in every diff. Run Generate GitHub Deploy Workflow again to deploy variables.
 
 ## 0.10.0
 
