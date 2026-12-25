@@ -2,6 +2,9 @@ name: Release
 
 on:
   push:
+    # Merging a new package.json version to main publishes it.
+    branches: [main]
+    paths: [package.json]
     tags:
       - "v*"
   workflow_dispatch:
@@ -15,8 +18,35 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release
+
 jobs:
+  # package.json also changes without a new version. Those pushes release nothing.
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.check.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          RELEASE=true
+          if [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            TAG="v$(node -p "require('./package.json').version")"
+            PUBLISHED="$(gh release list --limit 1000 --json tagName --jq '.[].tagName')"
+            if grep -Fxq "$TAG" <<< "$PUBLISHED"; then
+              echo "$TAG is already released"
+              RELEASE=false
+            fi
+          fi
+          echo "release=$RELEASE" >> "$GITHUB_OUTPUT"
+
   release:
+    needs: check
+    if: ${{ needs.check.outputs.release == 'true' }}
     runs-on: ubuntu-latest
     env:
       OVSX_PAT: ${{ secrets.OVSX_PAT }}
@@ -36,11 +66,13 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             TAG="${INPUT_TAG}"
-            if [ -z "$TAG" ]; then
-              TAG="v$(node -p "require('./package.json').version")"
-            fi
-          else
+          elif [ "$GITHUB_REF_TYPE" = "tag" ]; then
             TAG="${GITHUB_REF_NAME}"
+          else
+            TAG=""
+          fi
+          if [ -z "$TAG" ]; then
+            TAG="v$(node -p "require('./package.json').version")"
           fi
 
           case "$TAG" in
@@ -87,6 +119,10 @@ jobs:
             echo "No qlik-forge-*.vsix file was produced"
             exit 1
           fi
+
+          # The install command in the README downloads this fixed name from the latest release.
+          cp "${files[0]}" qlik-forge.vsix
+          files+=(qlik-forge.vsix)
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${files[@]}" --clobber
