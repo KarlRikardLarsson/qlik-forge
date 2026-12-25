@@ -90,6 +90,10 @@ class DeploySetupError extends QlikForgeError {
 /** The Actions variable that says which of the shared client's secrets belongs to the repository. */
 const SECRET_HINT_VARIABLE = "QLIK_OAUTH_SECRET_HINT";
 
+/** Not a problem when the client is added to the team's spaces in the same go. */
+export const NO_APPS_WARNING =
+  "No apps are downloaded to this folder yet, so the client gets no access to any space. Run this again after you download apps.";
+
 /** Earlier versions gave every repository a client of its own. */
 function repositoryClientName(repository: string): string {
   return `Qlik Forge deploy: ${repository}`;
@@ -107,23 +111,44 @@ export async function planDeploySetup(
   }
   const repository = await readGitHubRepository(root, gh);
   const pinned = pinContext(cli, context.name);
-  const clients = await listClients(pinned, host);
-  const shared = clients.find(({ name }) => name === SHARED_CLIENT_NAME);
-  const own = clients.find(({ name }) => name === repositoryClientName(repository.name));
-  const existingClient = shared ?? own;
 
   return {
     contextName: context.name,
     tenantUrl: normalizeTenantUrl(context.server),
     tenantHost: host,
     repository,
+    ...(await planClient(pinned, host, repository.name, gh)),
+    ...(await planAccess(pinned, root)),
+  };
+}
+
+/** The same plan with the client that the tenant has now, for when Create Team Login ran in between. */
+export async function withCurrentClient(
+  cli: CliExecutor,
+  plan: DeploySetupPlan,
+  gh: GitHubCli = defaultGitHubCli,
+): Promise<DeploySetupPlan> {
+  const pinned = pinContext(cli, plan.contextName);
+  return { ...plan, ...(await planClient(pinned, plan.tenantHost, plan.repository.name, gh)) };
+}
+
+async function planClient(
+  cli: CliExecutor,
+  host: string,
+  repository: string,
+  gh: GitHubCli,
+): Promise<Pick<DeploySetupPlan, "clientName" | "existingClient" | "replacedSecrets" | "previousClient">> {
+  const clients = await listClients(cli, host);
+  const shared = clients.find(({ name }) => name === SHARED_CLIENT_NAME);
+  const own = clients.find(({ name }) => name === repositoryClientName(repository));
+  const existingClient = shared ?? own;
+  return {
     clientName: existingClient?.name ?? SHARED_CLIENT_NAME,
     existingClient,
     replacedSecrets: shared
-      ? await secretsOfRepository(gh, repository.name, shared)
+      ? await secretsOfRepository(gh, repository, shared)
       : (own?.secretHints ?? []),
     previousClient: shared && own?.name,
-    ...(await planAccess(pinned, root)),
   };
 }
 
@@ -232,9 +257,7 @@ async function planAccess(
     return {
       spaces: [],
       apps: [],
-      warnings: [
-        "No apps are downloaded to this folder yet, so the client gets no access to any space. Run this again after you download apps.",
-      ],
+      warnings: [NO_APPS_WARNING],
     };
   }
 

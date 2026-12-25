@@ -27,7 +27,7 @@ const { values: options, positionals } = parseArgs({
 const codeServer = process.env.CODE_SERVER ?? "code-server";
 const evidence = resolve(options.evidence);
 
-const journeys = { cli, browse, team, download, build, sandbox };
+const journeys = { cli, browse, setup, team, download, build, sandbox };
 const [action = "run", ...names] = positionals;
 if (action === "doctor") {
   doctor();
@@ -380,6 +380,63 @@ async function browse(t) {
   await t.dialog("Remove demo?", "Remove");
   await t.notice("Removed demo");
   assert.ok((await t.calls()).includes("context rm demo"));
+}
+
+/** An admin on a new tenant connects, and sets up the team login and GitHub in one go. */
+async function setup(t) {
+  const tenant = await signInServer(t);
+  await writeFile(join(t.sim, "contexts.json"), "[]");
+  await writeFile(join(t.sim, "github.json"), "{}");
+  t.git("remote", "add", "origin", "https://github.com/acme/reports.git");
+  await t.launch();
+  const list = t.page.locator(".quick-input-list");
+  const accept = () => t.page.keyboard.press("Enter");
+  const connect = async () => {
+    await t.command("Qlik Forge: Connect Tenant");
+    await t.pick("Personal API Key");
+    await t.type(tenant);
+    await t.page.getByText("Paste an API key").waitFor();
+  };
+
+  await connect();
+  const popup = t.page.waitForEvent("popup");
+  await t.page.getByRole("button", { name: "Open Tenant" }).click();
+  await (await popup).close();
+  await t.shot("api-key");
+  await t.type("admin-key");
+  await list.getByText("GitHub deploys for acme/reports").waitFor();
+  await t.shot("choose-parts");
+  assert.equal(await list.locator("input:checked").count(), 2, "both parts are preselected");
+  await accept();
+  await list.getByText("Development").click();
+  await accept();
+  await t.page.locator(".monaco-dialog-box").waitFor();
+  await t.shot("confirm");
+  assert.ok(!(await t.calls()).some((call) => / (create|rm) /.test(call.replace("context create", ""))), "nothing before the confirmation");
+  await t.dialog(["Create the trusted OAuth client", "Create a secret of its own for GitHub", "GitHub, acme/reports", "Development: Can edit"], "Set Up");
+  await t.page.locator(".monaco-dialog-box").filter({ hasText: "is set up." }).waitFor();
+  await t.shot("done");
+  await t.dialog(["uses it, as 127-team", "acme/reports is connected", "Opened a pull request", "you can delete the key"], "Copy Team Login");
+  await t.notice("Copied the team login");
+  await t.page.getByText("Tenant: 127-team").waitFor();
+  const created = (await t.calls()).filter((call) => call.startsWith("oauth-client") && call.includes("create"));
+  assert.deepEqual(created.map((call) => call.split(" --")[0]), ["oauth-client create", "oauth-client client-secret create"], "one client, two secrets");
+  const github = JSON.parse(await readFile(join(t.sim, "github.json"), "utf8"));
+  assert.deepEqual(Object.keys(github.secrets), ["QLIK_TENANT_URL", "QLIK_OAUTH_CLIENT_ID", "QLIK_OAUTH_CLIENT_SECRET"]);
+  assert.equal(github.variables.QLIK_OAUTH_SECRET_HINT, "team-client s2");
+  assert.equal(github.pulls.length, 1);
+
+  // Without a GitHub sign-in, and with a team login that exists, nothing is preselected and nothing is required.
+  await rm(join(t.sim, "github.json"));
+  await writeFile(join(t.sim, "contexts.json"), "[]");
+  await connect();
+  await t.type("admin-key");
+  await list.getByText("This tenant already has one").waitFor();
+  await t.notice("GitHub deploys are not available: The GitHub CLI is not signed in. Run gh auth login");
+  await t.shot("without-github");
+  assert.equal(await list.locator("input:checked").count(), 0);
+  await t.page.keyboard.press("Escape");
+  await t.notice("Connected 127 as Demo User");
 }
 
 /** An admin creates the login that the team shares, and a colleague connects with it. */

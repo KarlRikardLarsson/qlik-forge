@@ -3,6 +3,7 @@
 | Feature | Journey |
 | --- | --- |
 | [Browse spaces and switch tenant](browse-spaces.md) | `browse` |
+| [Connect and set up a tenant](set-up-tenant.md) | `setup` |
 | [Team login](team-login.md) | `team` |
 | [Download and check apps](download-apps.md) | `download` |
 | [Safe Build and Push Load Script](safe-build.md) | `build` |

@@ -1,10 +1,17 @@
 import * as vscode from "vscode";
 import { roleLabels, SHARED_CLIENT_NAME, type ClientSpace } from "../core/cloud/oauthClient";
 import { planTeamLogin, runTeamLogin, type TeamLoginPlan } from "../core/context/teamLogin";
+import { bullets } from "./deploySetup";
 import { run } from "./prompts";
 import type { Session } from "./session";
 
 const TITLE = "Create Team Login";
+export const COPY_LOGIN = "Copy Team Login";
+export const COPIED = "Copied the team login. Save it in the team's password manager.";
+export const HOW_TO_SHARE = [
+  "Copy the team login now and save it in the team's password manager. It holds the secret, which cannot be shown again. Do not send it in a chat or save it in git.",
+  "Colleagues run Connect Tenant, choose Team Login, and paste it.",
+];
 
 /**
  * Lets a tenant admin create the login that the team shares. It creates access to a tenant,
@@ -53,23 +60,21 @@ export async function createTeamLogin(session: Session, refreshAll: () => Promis
     return;
   }
 
-  const copy = "Copy Team Login";
   const choice = await vscode.window.showInformationMessage(
     `The team login for ${plan.tenantHost} is ready.`,
     {
       modal: true,
       detail: [
         ...(contextName ? [`This computer now uses it, as ${contextName}.`] : []),
-        "Copy it now and save it in the team's password manager. It holds the secret, which cannot be shown again. Do not send it in a chat or save it in git.",
-        "Colleagues run Connect Tenant, choose Team Login, and paste it.",
+        ...HOW_TO_SHARE,
         ...attention,
       ].join("\n\n"),
     },
-    copy,
+    COPY_LOGIN,
   );
-  if (choice === copy) {
+  if (choice === COPY_LOGIN) {
     await vscode.env.clipboard.writeText(login);
-    void vscode.window.showInformationMessage("Copied the team login. Save it in the team's password manager.");
+    void vscode.window.showInformationMessage(COPIED);
   }
 }
 
@@ -90,9 +95,12 @@ async function askWhatToDo({ existingClient }: TeamLoginPlan): Promise<boolean |
   return choice?.spacesOnly;
 }
 
-async function pickSpaces({ spaces }: TeamLoginPlan): Promise<ClientSpace[] | undefined> {
+export async function pickSpaces(
+  { spaces }: TeamLoginPlan,
+  preselected: string[] = [],
+): Promise<ClientSpace[] | undefined> {
   const picked = await vscode.window.showQuickPick(
-    spaces.map((space) => ({ label: space.name, description: roleLabels(space), space })),
+    spaces.map((space) => ({ label: space.name, description: roleLabels(space), picked: preselected.includes(space.id), space })),
     {
       title: TITLE,
       placeHolder: "Choose the spaces the team works in. The login cannot see any other.",
@@ -106,13 +114,7 @@ async function pickSpaces({ spaces }: TeamLoginPlan): Promise<ClientSpace[] | un
 
 async function confirm(plan: TeamLoginPlan, spaces: ClientSpace[], spacesOnly: boolean): Promise<boolean> {
   const steps = [
-    ...(spacesOnly
-      ? []
-      : [
-          plan.existingClient
-            ? `Create a new secret for the OAuth client "${SHARED_CLIENT_NAME}".`
-            : `Create the trusted OAuth client "${SHARED_CLIENT_NAME}". Its bot user takes one Professional license.`,
-        ]),
+    ...(spacesOnly ? [] : [describeLogin(plan)]),
     ...spaces.map((space) => `Give it access to ${space.name}: ${roleLabels(space)}.`),
     ...(spacesOnly ? [] : ["Connect this computer with it."]),
   ];
@@ -123,7 +125,7 @@ async function confirm(plan: TeamLoginPlan, spaces: ClientSpace[], spacesOnly: b
       modal: true,
       detail: [
         `As ${plan.contextName}:\n${bullets(steps)}`,
-        "Everyone with the login has this access, and Qlik Cloud shows their changes as made by the bot user.",
+        SHARED_ACCESS,
       ].join("\n\n"),
     },
     button,
@@ -131,6 +133,11 @@ async function confirm(plan: TeamLoginPlan, spaces: ClientSpace[], spacesOnly: b
   return choice === button;
 }
 
-function bullets(lines: string[]): string {
-  return lines.map((line) => `• ${line}`).join("\n");
+export const SHARED_ACCESS =
+  "Everyone with the login has this access, and Qlik Cloud shows their changes as made by the bot user.";
+
+export function describeLogin({ existingClient }: TeamLoginPlan): string {
+  return existingClient
+    ? `Create a new secret for the OAuth client "${SHARED_CLIENT_NAME}". The other secrets keep working.`
+    : `Create the trusted OAuth client "${SHARED_CLIENT_NAME}". Its bot user takes one Professional license.`;
 }
