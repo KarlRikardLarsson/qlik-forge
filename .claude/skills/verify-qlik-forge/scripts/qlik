@@ -33,7 +33,10 @@ function run() {
   if (argv[0] === "version") return print("version: 4.1.0-simulated");
   if (argv[0] === "context") return context(contexts);
 
-  const tenant = contexts.find((entry) => (flag("--context") ? entry.name === flag("--context") : entry.current));
+  // Test Browser Login passes a token in a config file instead of a context.
+  const config = flag("--config") && fs.readFileSync(flag("--config"), "utf8");
+  if (config && (!config.includes('Authorization: "Bearer access-2"') || fs.statSync(flag("--config")).mode & 0o77)) fail("401 Unauthorized");
+  const tenant = config ? { server: /server: "(.*)"/.exec(config)[1] } : contexts.find((entry) => (flag("--context") ? entry.name === flag("--context") : entry.current));
   if (!tenant) fail("No active context");
   const at = (file) => path.join(new URL(tenant.server).host, file);
   const spaces = readJson(at("spaces.json"), []);
