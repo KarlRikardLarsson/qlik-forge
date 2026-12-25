@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.19.0
 
 - You now work as yourself, and the shared OAuth client is only for GitHub. **Create Both** connects you with your own API key, and uses the same key once to create the client that goes to GitHub Secrets. **Create Context** only connects you. **Create GitHub Integration** leaves your own login as it is.
 - **Test in Personal Sandbox** works in your own personal space. If you still use the login that the team shared, it offers **Connect as Yourself** instead of a sandbox that nobody can open. **Switch Tenant** offers it too. A sandbox that belongs to the shared login or to a colleague is left alone, and you get your own.
