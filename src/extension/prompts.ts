@@ -164,7 +164,7 @@ export async function promptConnectTenant(contexts: QlikContext[]): Promise<Conn
       },
       {
         label: "Personal API Key",
-        detail: "Acts as your own user. An admin starts with this, and then runs Create Team Login.",
+        detail: "Acts as your own user. A tenant admin can set up the team login and GitHub deploys right after.",
         method: "api-key",
       },
       {
@@ -198,22 +198,60 @@ export async function promptConnectTenant(contexts: QlikContext[]): Promise<Conn
     return undefined;
   }
   const tenantUrl = normalizeTenantUrl(url);
-  const name = (
-    await ask("Context name", normalizeContextName, { value: defaultContextNameFromTenantUrl(tenantUrl) })
-  )?.trim();
+  const names = contexts.map((context) => context.name);
+  const suggested = defaultContextNameFromTenantUrl(tenantUrl);
+  // Only a name that is taken needs an answer.
+  const name = names.includes(suggested)
+    ? (
+        await ask(
+          `You already have a context named ${suggested}. Name for the new one`,
+          (value) => {
+            if (names.includes(normalizeContextName(value))) {
+              throw new Error(`You already have a context named ${value.trim()}.`);
+            }
+          },
+          { value: `${suggested}-2` },
+        )
+      )?.trim()
+    : suggested;
   if (!name) {
     return undefined;
   }
   if (auth.method === "api-key") {
-    const apiKey = await ask(
-      "API key. To create one, open your tenant, click your profile icon, then Settings, API keys, and Generate new key.",
-      required("API key"),
-      { password: true },
-    );
+    const apiKey = await askApiKey(title, tenantUrl);
     return apiKey ? { name, tenantUrl, authMethod: "api-key", apiKey } : undefined;
   }
   const clientId = await ask("OAuth client ID", required("Client ID"));
   const clientSecret =
     clientId && (await ask("OAuth client secret", required("Client secret"), { password: true }));
   return clientSecret ? { name, tenantUrl, authMethod: "oauth", clientId, clientSecret } : undefined;
+}
+
+/** Asks for an API key, with a button that opens the tenant to create one. */
+function askApiKey(title: string, tenantUrl: string): Promise<string | undefined> {
+  const input = vscode.window.createInputBox();
+  input.title = title;
+  input.prompt =
+    "Paste an API key. To create one, open the tenant with the button above, click your profile icon, then Settings, API keys, and Generate new key.";
+  input.password = true;
+  input.ignoreFocusOut = true;
+  input.buttons = [{ iconPath: new vscode.ThemeIcon("link-external"), tooltip: "Open Tenant" }];
+  return new Promise((resolve) => {
+    input.onDidTriggerButton(() => void vscode.env.openExternal(vscode.Uri.parse(new URL(tenantUrl).origin)));
+    input.onDidChangeValue(() => (input.validationMessage = undefined));
+    input.onDidAccept(() => {
+      const key = input.value.trim();
+      if (!key) {
+        input.validationMessage = "API key is required.";
+        return;
+      }
+      resolve(key);
+      input.hide();
+    });
+    input.onDidHide(() => {
+      resolve(undefined);
+      input.dispose();
+    });
+    input.show();
+  });
 }

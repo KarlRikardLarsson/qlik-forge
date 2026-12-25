@@ -1,0 +1,48 @@
+#!/usr/bin/env node
+// Stands in for the GitHub CLI and one repository, acme/reports. State is in github.json in QLIK_SIM_DIR.
+// It stores the length of a secret and not its value. Without github.json, nobody is signed in.
+const fs = require("node:fs");
+const path = require("node:path");
+
+const file = path.join(process.env.QLIK_SIM_DIR, "github.json");
+const [command, target, name, ...rest] = process.argv.slice(2);
+const input = fs.readFileSync(0, "utf8");
+if (!fs.existsSync(file)) {
+  console.error("To get started with GitHub CLI, please run: gh auth login");
+  process.exit(4);
+}
+const state = { secrets: {}, variables: {}, pulls: [], ...JSON.parse(fs.readFileSync(file, "utf8")) };
+const print = (value) => console.log(JSON.stringify(value));
+const save = () => fs.writeFileSync(file, JSON.stringify(state, null, 2));
+const missing = () => {
+  console.error("gh: Not Found (HTTP 404)");
+  process.exit(1);
+};
+
+if (command === "secret") {
+  state.secrets[name] = input.length;
+  save();
+} else if (command === "variable") {
+  state.variables[name] = rest[rest.indexOf("--body") + 1];
+  save();
+} else if (/\/actions\/secrets/.test(target)) {
+  print({ secrets: Object.keys(state.secrets).map((entry) => ({ name: entry })) });
+} else if (/\/actions\/variables\//.test(target)) {
+  const variable = target.split("/").at(-1);
+  if (!(variable in state.variables)) missing();
+  print({ name: variable, value: state.variables[variable] });
+} else if (/\/contents\//.test(target)) {
+  missing();
+} else if (/\/git\/ref\//.test(target)) {
+  print({ object: { sha: "base" } });
+} else if (/\/git\//.test(target)) {
+  print({ sha: "abcdef0123", tree: { sha: "tree" } });
+} else if (/\/pulls\?/.test(target)) {
+  print([]);
+} else if (/\/pulls$/.test(target)) {
+  state.pulls.push(JSON.parse(input).title);
+  save();
+  print({ html_url: "https://github.com/acme/reports/pull/1" });
+} else {
+  print({ full_name: "acme/reports", default_branch: "main" });
+}

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deployClientSignIn } from "../src/core/gitops/deployClient";
 import { findLicenseProblem } from "../src/core/gitops/deployLicense";
 import { NotTenantAdminError } from "../src/core/cloud/oauthClient";
-import { planDeploySetup, runDeploySetup } from "../src/core/gitops/deploySetup";
+import { planDeploySetup, runDeploySetup, withCurrentClient } from "../src/core/gitops/deploySetup";
 import { GitHubAccessError, parseGitHubRemote, type GitHubCli } from "../src/core/gitops/github";
 import { GITHUB_DEPLOY_WORKFLOW_PATH } from "../src/core/gitops/workflow";
 import { openWorkflowPullRequest } from "../src/core/gitops/workflowPullRequest";
@@ -285,6 +285,17 @@ describe("running the GitHub setup", () => {
     expect(github.saved.QLIK_OAUTH_CLIENT_ID).toBe("client-1");
     expect(problems.join()).toContain(`no longer uses "${OLD_CLIENT}"`);
     expect(changes(cli).join()).not.toContain("client-secret rm");
+  });
+
+  it("uses the team login that was created after the plan was made", async () => {
+    const { gh } = fakeGitHub();
+    const plan = await planDeploySetup(tenantCli(), root, gh);
+    expect(plan.existingClient).toBeUndefined();
+    const cli = tenantCli({
+      clients: [{ clientId: "client-1", clientName: CLIENT, clientSecrets: [{ hint: "team" }] }],
+    });
+    await runDeploySetup(cli, await withCurrentClient(cli, plan, gh), { gh, signIn, sleep });
+    expect(changes(cli).map((call) => call.split(" --")[0])).toEqual(["oauth-client client-secret create"]);
   });
 
   it("stops before the sixth secret", async () => {
