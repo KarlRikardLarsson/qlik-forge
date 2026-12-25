@@ -34,6 +34,18 @@ export async function cleanupUnbuiltApp(
     }
   }
 
+  const { filesRewritten } = await rewriteCleanFiles(directory, options);
+  report.filesRewritten.push(...filesRewritten);
+  return report;
+}
+
+/** Strips volatile fields and secrets, and writes JSON with the indentation of a download. */
+export async function rewriteCleanFiles(
+  directory: string,
+  options: UnbuildCleanupOptions = DEFAULT_CLEANUP_OPTIONS,
+): Promise<{ filesRewritten: string[]; invalidFiles: string[] }> {
+  const filesRewritten: string[] = [];
+  const invalidFiles: string[] = [];
   const files = await listFilesRecursive(directory);
   for (const filePath of files) {
     if (!isStructuredDataFile(filePath)) {
@@ -56,17 +68,18 @@ export async function cleanupUnbuiltApp(
         next = isJson ? redactSecretsInJsonText(next) : redactSecretsInYamlText(next);
       }
     } catch {
+      invalidFiles.push(filePath);
       continue;
     }
 
     const normalizedOriginal = original.replace(/\r\n/g, "\n");
     if (next !== normalizedOriginal) {
       await writeFile(filePath, next, "utf8");
-      report.filesRewritten.push(filePath);
+      filesRewritten.push(filePath);
     }
   }
 
-  return report;
+  return { filesRewritten, invalidFiles };
 }
 
 async function removeIfExists(filePath: string, report: CleanupReport): Promise<void> {

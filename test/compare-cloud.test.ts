@@ -172,10 +172,10 @@ describe("qlik-forge push-script", () => {
   it("pushes a changed script once and never reloads", async () => {
     expect(JSON.parse((await push()).stdout)).toMatchObject({ data: { pushed: false } });
     await writeFile(request.scriptPath, "LOAD 2;\n");
-    expect(JSON.parse((await push()).stdout)).toMatchObject({ data: { pushed: true } });
+    expect(JSON.parse((await push("--approved")).stdout)).toMatchObject({ data: { pushed: true } });
     expect(await readFile(join(cloud, "script.qvs"), "utf8")).toBe("LOAD 2;\n");
     await writeFile(request.scriptPath, "LOAD 3;\n");
-    expect((await push()).exitCode).toBe(0);
+    expect((await push("--approved")).exitCode).toBe(0);
     expect(setCalls()).toBe(2);
     expect(cli.invocations().some((line) => line.startsWith("reload"))).toBe(false);
   });
@@ -183,10 +183,23 @@ describe("qlik-forge push-script", () => {
   it("exits 10 when the cloud script changed, unless forced", async () => {
     await writeFile(request.scriptPath, "LOAD 2;\n");
     await put(cloud, "script.qvs", "LOAD theirs;\n");
-    expect((await push()).exitCode).toBe(10);
+    expect((await push("--approved")).exitCode).toBe(10);
+    expect((await push("--force")).exitCode).toBe(12);
     expect(setCalls()).toBe(0);
-    expect((await push("--force")).exitCode).toBe(0);
+    expect((await push("--force", "--approved")).exitCode).toBe(0);
     expect(setCalls()).toBe(1);
+  });
+
+  it("shows the change and waits for a person to approve it", async () => {
+    await writeFile(request.scriptPath, "LOAD 2;\n");
+    const result = await push();
+    expect(result.exitCode).toBe(12);
+    const { data, error } = JSON.parse(result.stdout);
+    expect(error).toMatchObject({ code: "APPROVAL_REQUIRED", exitCode: 12 });
+    expect(data).toMatchObject({ pushed: false });
+    expect(data.diff).toMatch(/^@@/);
+    expect(data.diff).toContain("+LOAD 2;");
+    expect(setCalls()).toBe(0);
   });
 
   it("refuses to push an empty script", async () => {

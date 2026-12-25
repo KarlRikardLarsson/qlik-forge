@@ -1,43 +1,67 @@
 ---
 name: qlik-forge
-description: Use the standalone qlik-forge CLI for git-safe Qlik Cloud unbuild, inspect, Safe Build, personal sandbox test, reload, automations, and data products. Prefer qlik-forge ... --json over raw qlik-cli.
+description: Work with downloaded Qlik Cloud apps in git through the qlik-forge command line. Use to download, inspect, edit, check, compare, build, and reload Qlik apps. Prefer qlik-forge ... --json over raw qlik-cli.
 ---
 
-# Qlik Forge CLI
+# Qlik Cloud apps in this repository
 
-Use `qlik-forge` for Qlik Cloud app work. Call `qlik-forge ... --json` and read the structured result. Use raw `qlik-cli` only when a `qlik-forge` command does not cover the task.
+Qlik Forge downloads Qlik Cloud apps as files and sends changes back. Use the `qlik-forge` command for this, not raw `qlik`, because raw `qlik` skips the safety checks. Run it from the folder that holds `.qlik-forge/`, and add `--json` to get a structured result.
+
+If `qlik-forge` is not found, use the full path that the VS Code extension creates: `~/.qlik-forge/bin/qlik-forge`, or `& "$HOME\.qlik-forge\bin\qlik-forge.cmd"` in PowerShell. If that is missing too, ask the person to open this folder in VS Code or Cursor with the Qlik Forge extension installed.
+
+## Files
+
+- `apps/<App>/src/`: measures, dimensions, and one file for each sheet or other object
+- `qlik cloud/<App>.app.qvs`: the load script
+- `.qlik-forge/manifest.json`: the id, name, and paths of each downloaded app
+
+Before you add or edit an app file, read `.qlik-forge/FORMAT.md`. If it is missing, run `qlik-forge agents init`.
 
 ## Workflow
 
-1. `qlik-forge contexts ls --json` and `qlik-forge contexts use <name> --json` if needed.
-2. `qlik-forge unbuild <appId> --json` to write `apps/<App>/src/` and `qlik cloud/<App>.app.qvs`.
-3. `qlik-forge inspect apps/<App>/src --json` to list master measures, master dimensions, master visualizations, sheets with the fields and expressions of each object, and the load script tabs, connections, sources, and stored files.
-4. Edit the local files.
-5. `qlik-forge check <appIdOrName> --json` after editing. Fix every error before you build (exit 11).
-6. `qlik-forge compare <appId> --json` to see what differs from the cloud app and which side changed.
-7. `qlik-forge build <appId> --files <path...> --json` to Safe Build only the changed files.
-8. `qlik-forge push-script <appId> --json` after editing `qlik cloud/<App>.app.qvs`. `build` never sends the script.
-9. `qlik-forge reload <appId> --wait --json` only when the load script or data model must run. If it fails, read the end of `error.log` for the cause.
-10. `qlik-forge sandbox <appIdOrName> --json` to push the full local app into a personal sandbox and reload it. This never writes to the development `appId` used by CI.
+1. Find the app id in `.qlik-forge/manifest.json`. To get the latest version from Qlik Cloud, run `qlik-forge unbuild <appId> --json`. It replaces the local files, and stops if they have changes that are not committed.
+2. `qlik-forge inspect "apps/<App>/src" --json` lists measures, dimensions, sheets with their fields and expressions, and the parts of the load script. Reuse what is there before you add something new.
+3. Edit the local files.
+4. `qlik-forge format <appId> --json` writes your files with the same formatting as a download.
+5. `qlik-forge check <appId> --json` finds broken references, duplicates, and passwords. Fix every error that you caused.
+6. `qlik-forge compare <appId> --json` lists what differs from the cloud app, and which side changed.
 
-Batch and catalog commands:
+Stop here and report, unless the person asked you to change Qlik Cloud. Then use:
 
-- `qlik-forge unbuild-space <spaceId> --json`
-- `qlik-forge update-all --json`
-- `qlik-forge automations pull [automationId] --json`
-- `qlik-forge data-products pull [productId] --json`
+- `qlik-forge sandbox <appId> --json`: test everything in a private copy and reload it. The app itself is not touched. Prefer this for trying out a change.
+- `qlik-forge build <appId> --files <path...> --json`: send changed measures, dimensions, and objects to the app. It never sends the load script.
+- `qlik-forge push-script <appId> --json`: show how the load script in the cloud would change. It replaces the script only with `--approved`.
+- `qlik-forge reload <appId> --wait --json`: run the load script. Needed only when the script or data must change. If it fails, the cause is at the end of `error.log`.
 
-## Guardrails
+Other downloads: `unbuild-space <spaceId>`, `update-all`, `automations pull [id]`, and `data-products pull [id]`. `qlik-forge --help` lists every command.
 
-`qlik-forge` enforces these automatically:
+## Ask a person first
 
-- Clean Unbuild writes `apps/<App>/src/` and `qlik cloud/<App>.app.qvs`, strips volatile timestamps and secrets, removes stale objects, sorts private sheets, and updates `.qlik-forge/manifest.json`.
-- Dirty git aborts a single-app unbuild (exit 3). `update-all` and `unbuild-space` skip dirty apps.
-- Safe Build scans `apps/*/src/` for leftover script and variable files, pre-flights with data, never passes `--config`, `--script`, `--variables`, `--connections`, `--app-properties`, or `--no-data`, always passes `--no-reload`, and fails on a stray app named after the app id.
-- `build` and `push-script` refuse to overwrite cloud changes that were not downloaded (exit 10). Tell the user which items changed. Pass `--force` only when the user agrees to overwrite them.
-- Forbidden files in `apps/*/src/` (`script.qvs`, `script.txt`, `variables.json`, `variable.json`) fail the build (exit 6).
-- Access Denied fails closed (exit 4) so qlik-cli cannot create an empty junk app.
-- Unlicensed Data Products fail with exit 7.
-- Personal sandbox reuses `sandboxAppId` from `.qlik-forge/manifest.json`, recreates it after a 404, and aborts if `qlik app get` metadata does not verify a personal-space app (exit 9).
+Never decide these yourself, even if the command suggests the flag. Show the person what would change and wait for a clear yes. A yes covers that one change only.
 
-Every command supports `--json`. Non-zero exit codes mean a guardrail or command failure; inspect `error.code` and `error.exitCode`.
+- `--approved`: replaces the load script in Qlik Cloud.
+- `--force`: overwrites changes that someone made in Qlik Cloud.
+- `contexts use`, or any command after a tenant mismatch: another tenant can belong to another customer.
+
+Do not get around a stop with raw `qlik` commands, `--no-require-clean-git`, or by editing `.qlik-forge/`.
+
+## Exit codes
+
+With `--json`, stdout holds one JSON object: `{ "ok": true, "data": ... }`, or `{ "ok": false, "error": { "code", "message", "exitCode" } }`.
+
+| Exit code | Meaning | What to do |
+| --- | --- | --- |
+| 0 | Success | |
+| 1 | The command failed | Read `error.message` |
+| 2 | Wrong arguments | See `qlik-forge --help` |
+| 3 | Local files have uncommitted changes | Ask the person to commit or discard them |
+| 4 | Access Denied | Ask the person to check their access |
+| 5 | The build left a stray app in Qlik Cloud | Tell the person which app to delete |
+| 6 | A script or variables file is in `src/` | Move the script to `qlik cloud/`, and remove the file |
+| 7 | The tenant has no Data Products | |
+| 8 | `qlik` is not installed | Ask the person to install qlik-cli |
+| 9 | The sandbox app is not in the personal space | Tell the person |
+| 10 | The cloud app has changes that are not downloaded | Stop. Tell the person which items changed |
+| 11 | `check` found errors | Fix those you caused, and report the rest |
+| 12 | A person must approve the change | Stop. Show `data.diff` and ask |
+| 13 | The active tenant is not the one these apps came from | Stop and ask |
