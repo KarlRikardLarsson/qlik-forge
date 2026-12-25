@@ -2,6 +2,7 @@ import { join } from "node:path";
 import * as vscode from "vscode";
 import { listSpacesWithApps } from "../../core/catalog";
 import type { QlikApp, QlikSpace } from "../../core/types";
+import type { AppProblems } from "../checks";
 import { downloadedApps } from "../paths";
 import type { Session } from "../session";
 
@@ -19,6 +20,10 @@ function spaceIcon(type: string): vscode.TreeItem["iconPath"] {
   };
 }
 
+function isManaged(space: QlikSpace): boolean {
+  return space.type.toLowerCase() === "managed";
+}
+
 export class SpaceItem extends vscode.TreeItem {
   constructor(
     readonly space: QlikSpace,
@@ -30,22 +35,50 @@ export class SpaceItem extends vscode.TreeItem {
         ? vscode.TreeItemCollapsibleState.Collapsed
         : vscode.TreeItemCollapsibleState.None,
     );
-    this.contextValue = apps.length > 0 ? "space" : "emptySpace";
+    this.contextValue = apps.length === 0 ? "emptySpace" : isManaged(space) ? "managedSpace" : "space";
     this.description = apps.length > 0 ? `${apps.length} ${apps.length === 1 ? "app" : "apps"}` : "no apps";
     this.tooltip = `${space.name}\n${space.type} space`;
     this.iconPath = spaceIcon(space.type);
   }
 }
 
+function count(amount: number, noun: string): string {
+  return `${amount} ${noun}${amount === 1 ? "" : "s"}`;
+}
+
 export class AppItem extends vscode.TreeItem {
+  /** Apps in managed spaces are published copies of a development app. */
+  readonly managed: boolean;
+
   constructor(
     readonly app: QlikApp,
+    space: QlikSpace,
     downloaded: boolean,
+    readonly problems?: AppProblems,
   ) {
     super(app.name, vscode.TreeItemCollapsibleState.None);
-    this.contextValue = downloaded ? "downloadedApp" : "app";
-    this.description = downloaded ? "local" : "";
-    this.tooltip = [app.name, app.id, app.description, downloaded ? "Downloaded to the open folder" : ""]
+    this.managed = isManaged(space);
+    const kind = this.managed ? "ManagedApp" : "App";
+    const base = downloaded ? `downloaded${kind}` : kind[0].toLowerCase() + kind.slice(1);
+    this.contextValue = problems ? `${base}WithProblems` : base;
+    const found = problems
+      ? [
+          problems.errors > 0 ? count(problems.errors, "error") : "",
+          problems.warnings > 0 ? count(problems.warnings, "warning") : "",
+        ].filter(Boolean)
+      : [];
+    // Warnings show on the row only when there are no errors, so that the row stays short.
+    this.description = [downloaded ? "local" : "", found[0]].filter(Boolean).join(" · ");
+    this.tooltip = [
+      app.name,
+      app.id,
+      app.description,
+      this.managed ? "Published app. Change it in the development app, then publish again." : "",
+      downloaded ? "Downloaded to the open folder" : "",
+      found.length > 0
+        ? `App checks found ${found.join(" and ")}. The Explorer shows files with errors in red.`
+        : "",
+    ]
       .filter(Boolean)
       .join("\n");
     this.iconPath = new vscode.ThemeIcon("graph");
@@ -60,14 +93,17 @@ export class SpacesAppsProvider implements vscode.TreeDataProvider<SpacesNode> {
 
   private groups: SpaceItem[] | undefined;
 
-  constructor(private readonly session: Session) {}
+  constructor(
+    private readonly session: Session,
+    private readonly problems: (srcDir: string) => AppProblems | undefined,
+  ) {}
 
   refresh(): void {
     this.groups = undefined;
     this.emitter.fire(undefined);
   }
 
-  /** Updates which apps are marked as downloaded, without listing the cloud apps again. */
+  /** Updates which apps are marked as downloaded or have problems, without listing the cloud apps again. */
   refreshDownloaded(): void {
     if (this.groups) {
       this.emitter.fire(undefined);
@@ -81,7 +117,10 @@ export class SpacesAppsProvider implements vscode.TreeDataProvider<SpacesNode> {
   async getChildren(element?: SpacesNode): Promise<SpacesNode[]> {
     if (element instanceof SpaceItem) {
       const downloaded = await downloadedApps();
-      return element.apps.map((app) => new AppItem(app, downloaded.has(app.id)));
+      return element.apps.map((app) => {
+        const local = downloaded.get(app.id);
+        return new AppItem(app, element.space, Boolean(local), local && this.problems(local.srcDir));
+      });
     }
     if (element instanceof AppItem) {
       return [];

@@ -269,7 +269,9 @@ export function registerCommands(
             `Unbuilt ${app.name} to ${result.directory} and wrote ${result.scriptPath ?? "no script"}`,
           );
           void vscode.window.showInformationMessage(
-            `Downloaded ${app.name} to ${result.directory}`,
+            item?.managed
+              ? `Downloaded the published copy of ${app.name} to ${result.directory}. To change the app, edit the development app and publish it again.`
+              : `Downloaded ${app.name} to ${result.directory}`,
           );
         } catch (error) {
           if (error instanceof DirtyGitError) {
@@ -446,6 +448,24 @@ export function registerCommands(
         );
       },
     ),
+    vscode.commands.registerCommand("qlikForge.downloadPublishedApp", (item: AppItem) =>
+      vscode.commands.executeCommand("qlikForge.cleanUnbuild", item),
+    ),
+    vscode.commands.registerCommand("qlikForge.reloadPublishedApp", (item: AppItem) =>
+      vscode.commands.executeCommand("qlikForge.reloadApp", item),
+    ),
+    vscode.commands.registerCommand("qlikForge.showProblems", async (item?: AppItem) => {
+      if (!item?.problems) {
+        return;
+      }
+      const { uri, line } = item.problems.first;
+      try {
+        await vscode.window.showTextDocument(uri, { selection: new vscode.Range(line, 0, line, 0) });
+      } catch (error) {
+        session.showError(error);
+      }
+      await vscode.commands.executeCommand("workbench.actions.view.problems");
+    }),
     vscode.commands.registerCommand("qlikForge.reloadApp", async (item?: AppItem) => {
       const app = await resolveApp(item);
       if (!app) {
@@ -453,6 +473,19 @@ export function registerCommands(
       }
       if (!(await confirmTenant(app.id))) {
         return;
+      }
+      if (item?.managed) {
+        const choice = await vscode.window.showWarningMessage(
+          `Reload the published app ${app.name} in ${tenantName(session)}?`,
+          {
+            modal: true,
+            detail: "This app is in a managed space, so other people may be using it. The reload replaces its data.",
+          },
+          "Reload",
+        );
+        if (choice !== "Reload") {
+          return;
+        }
       }
       const config = readConfig();
       await vscode.window.withProgress(
