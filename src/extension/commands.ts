@@ -48,6 +48,7 @@ import {
 import type { Session } from "./session";
 import type { AutomationItem } from "./views/automationsProvider";
 import type { DataProductItem } from "./views/dataProductsProvider";
+import { LocalAppItem } from "./views/localFilesProvider";
 import type { AppItem, SpaceItem } from "./views/spacesAppsProvider";
 import type { ContextItem as ContextTreeItem } from "./views/contextsProvider";
 
@@ -389,11 +390,13 @@ export function registerCommands(
         },
       );
     }),
-    vscode.commands.registerCommand("qlikForge.openInspector", async (item?: AppItem) => {
+    vscode.commands.registerCommand("qlikForge.openInspector", async (item?: AppItem | LocalAppItem) => {
       try {
         const config = readConfig();
         let directory: string | undefined;
-        if (item?.app) {
+        if (item instanceof LocalAppItem) {
+          directory = item.local.srcDir;
+        } else if (item?.app) {
           directory = await findUnbuiltDirectoryForApp(
             item.app.id,
             item.app.name,
