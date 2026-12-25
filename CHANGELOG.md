@@ -12,7 +12,8 @@
 - `qlik-forge build` exits with code `10` when it would overwrite cloud changes that were not downloaded. Pass `--force` to build anyway.
 - Add a **Local Files** view with the downloaded apps, load scripts, automations, and data products. It works without a tenant connection.
 - The Inspector shows the load script (tabs, connections, sources, stored files), the fields and expressions of each object, objects inside containers, and master visualizations. Clicking a name opens it in the file. `qlik-forge inspect --json` returns the same details.
-- Sort spaces, apps, automations, and data products by name, with å, ä, and ö after z. The personal space stays first.
+- Sort spaces, apps, automations, and data products by name, with å, ä, and ö after z. Spaces are grouped by type: personal, shared, data, then managed.
+- Each space type has its own colored icon: personal, shared, data, and managed.
 - Downloads create `other-private/` and `cli-private/` only when there are private sheets to put in them, and remove empty ones left by earlier downloads.
 
 ## 0.9.0
