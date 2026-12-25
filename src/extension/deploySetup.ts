@@ -246,11 +246,11 @@ export function githubHelp(error: Error): { text: string; install?: boolean } | 
   switch (error.problem) {
     case "no-cli":
       return {
-        text: "Qlik Forge uses it to save the secrets. Install it, run gh auth login in a terminal, restart VS Code, and run Generate GitHub Deploy Workflow.",
+        text: "Qlik Forge uses it to save the secrets. Install it, run gh auth login in a terminal, restart VS Code, and run Create GitHub Integration.",
         install: true,
       };
     case "signed-out":
-      return { text: "Run gh auth login in a terminal, and run Generate GitHub Deploy Workflow." };
+      return { text: "Run gh auth login in a terminal, and run Create GitHub Integration." };
     case "no-access":
       return {
         text: "Run gh auth switch or gh auth login in a terminal to use another account, or ask an owner of the repository for access.",
@@ -309,7 +309,7 @@ async function writeWorkflowByHand(
       },
     ],
     {
-      title: "Generate GitHub Deploy Workflow",
+      title: "Create GitHub Integration",
       placeHolder: "Choose how GitHub Actions should authenticate to Qlik Cloud",
       ignoreFocusOut: true,
     },

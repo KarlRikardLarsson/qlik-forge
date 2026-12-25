@@ -10,7 +10,7 @@ export const COPY_LOGIN = "Copy Team Login";
 export const COPIED = "Copied the team login. Save it in the team's password manager.";
 export const HOW_TO_SHARE = [
   "Copy the team login now and save it in the team's password manager. It holds the secret, which cannot be shown again. Do not send it in a chat or save it in git.",
-  "Colleagues run Connect Tenant, choose Team Login, and paste it.",
+  "Colleagues run Create Context, choose Team Login, and paste it.",
 ];
 
 /**

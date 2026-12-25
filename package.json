@@ -2,7 +2,7 @@
   "name": "qlik-forge",
   "displayName": "Qlik Forge",
   "description": "A modern, git- and AI-agent-friendly VS Code / Cursor extension that wraps qlik-cli for unbuild, safe build, reload, automations, data products, and app inspection.",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "publisher": "qlik-forge",
   "icon": "media/icon.png",
   "license": "MIT",
@@ -38,6 +38,7 @@
     "onView:qlikForge.dataProductList",
     "onCommand:qlikForge.refresh",
     "onCommand:qlikForge.connectTenant",
+    "onCommand:qlikForge.createContextAndGitHub",
     "onCommand:qlikForge.createTeamLogin",
     "onCommand:qlikForge.generateGitHubDeployWorkflow",
     "onCommand:qlikForge.openInspector",
@@ -82,7 +83,7 @@
     "viewsWelcome": [
       {
         "view": "qlikForge.spacesApps",
-        "contents": "Connect a Qlik Cloud tenant to see its spaces and apps.\n[Connect Tenant](command:qlikForge.connectTenant)",
+        "contents": "Create a context to connect a Qlik Cloud tenant and see its spaces and apps.\n[Create Context](command:qlikForge.connectTenant)\nLet a GitHub repository deploy its apps when you merge to main.\n[Create GitHub Integration](command:qlikForge.generateGitHubDeployWorkflow)\nNew tenant? A tenant admin can do both in one go.\n[Create Both](command:qlikForge.createContextAndGitHub)",
         "when": "!qlikForge.cliMissing && qlikForge.noContexts"
       },
       {
@@ -92,7 +93,7 @@
       },
       {
         "view": "qlikForge.spacesApps",
-        "contents": "No spaces or apps to show in this tenant.\n[Switch Tenant](command:qlikForge.switchTenant)\n[Refresh](command:qlikForge.refresh)",
+        "contents": "No spaces or apps to show in this tenant.\nIf you connected with a client ID and secret, add the client's user to the spaces in Qlik Cloud. It may also need a Professional license.\n[Switch Tenant](command:qlikForge.switchTenant)\n[Refresh](command:qlikForge.refresh)",
         "when": "!qlikForge.cliMissing && !qlikForge.noContexts && qlikForge.noSpaces"
       },
       {
@@ -131,7 +132,7 @@
       },
       {
         "command": "qlikForge.connectTenant",
-        "title": "Connect Tenant",
+        "title": "Create Context",
         "category": "Qlik Forge",
         "icon": "$(add)"
       },
@@ -166,9 +167,15 @@
       },
       {
         "command": "qlikForge.generateGitHubDeployWorkflow",
-        "title": "Generate GitHub Deploy Workflow",
+        "title": "Create GitHub Integration",
         "category": "Qlik Forge",
         "icon": "$(github)"
+      },
+      {
+        "command": "qlikForge.createContextAndGitHub",
+        "title": "Create Both",
+        "category": "Qlik Forge",
+        "icon": "$(rocket)"
       },
       {
         "command": "qlikForge.setUpAgents",
@@ -282,19 +289,24 @@
           "group": "navigation@2"
         },
         {
-          "command": "qlikForge.createTeamLogin",
+          "command": "qlikForge.connectTenant",
           "when": "view == qlikForge.spacesApps",
-          "group": "1_gitops"
+          "group": "1_create@1"
         },
         {
           "command": "qlikForge.generateGitHubDeployWorkflow",
           "when": "view == qlikForge.spacesApps",
-          "group": "1_gitops"
+          "group": "1_create@2"
+        },
+        {
+          "command": "qlikForge.createContextAndGitHub",
+          "when": "view == qlikForge.spacesApps",
+          "group": "1_create@3"
         },
         {
           "command": "qlikForge.setUpAgents",
           "when": "view == qlikForge.spacesApps",
-          "group": "1_gitops"
+          "group": "2_agents"
         },
         {
           "command": "qlikForge.downloadAllAutomations",
