@@ -7,6 +7,7 @@ import {
   CLI_PRIVATE_DIR,
   FORBIDDEN_SRC_FILES,
   OTHER_PRIVATE_DIR,
+  VARIABLES_FILE,
   appScriptPath,
   appSrcPath,
   relativeWorkspacePath,
@@ -21,6 +22,7 @@ import type { CliExecutor, QlikUser, UnbuildCleanupOptions } from "../types";
 import { cleanupUnbuiltApp, DEFAULT_CLEANUP_OPTIONS, type CleanupReport } from "./cleanup";
 import { assertCleanGitPaths, type GitRunner } from "./gitCheck";
 import { sortPrivateSheets, type PrivateSheetMove } from "./privateSheets";
+import { extractVariables } from "./variables";
 import { removeStaleObjects, snapshotObjects } from "./staleObjects";
 
 export interface CleanUnbuildRequest {
@@ -41,6 +43,8 @@ export interface CleanUnbuildResult {
   cleanup: CleanupReport;
   staleObjectsRemoved: string[];
   privateSheetMoves: PrivateSheetMove[];
+  /** Variables not written to disk because their names look like secrets. */
+  secretVariables: string[];
 }
 
 export async function cleanUnbuild(
@@ -58,6 +62,7 @@ export async function cleanUnbuild(
   const guardPaths = [
     layout.srcDir,
     layout.scriptPath,
+    layout.variablesPath,
     layout.otherPrivateDir,
     layout.cliPrivateDir,
   ].filter((path): path is string => Boolean(path));
@@ -79,6 +84,16 @@ export async function cleanUnbuild(
 
   const staleObjectsRemoved = await removeStaleObjects(objectsDir, snapshot);
   const scriptPath = await writeLoadScript(cli, request.appId, layout);
+  const cleanupOptions = request.cleanup ?? DEFAULT_CLEANUP_OPTIONS;
+  const secretVariables =
+    layout.variablesPath && scriptPath
+      ? await extractVariables(
+          layout.srcDir,
+          layout.variablesPath,
+          await readFile(scriptPath, "utf8"),
+          cleanupOptions,
+        )
+      : [];
   await removeForbiddenSrcFiles(layout.srcDir);
 
   const user = request.user ?? (await fetchCurrentUser(cli));
@@ -92,7 +107,6 @@ export async function cleanUnbuild(
         })
       : [];
 
-  const cleanupOptions = request.cleanup ?? DEFAULT_CLEANUP_OPTIONS;
   const cleanup = await cleanupUnbuiltApp(layout.srcDir, cleanupOptions);
   for (const directory of new Set(privateSheetMoves.map((move) => move.destination))) {
     await cleanupUnbuiltApp(join(dirname(layout.srcDir), directory), cleanupOptions);
@@ -122,6 +136,7 @@ export async function cleanUnbuild(
     cleanup,
     staleObjectsRemoved,
     privateSheetMoves,
+    secretVariables,
   };
 }
 
@@ -138,6 +153,7 @@ interface ResolvedLayout {
   appName?: string;
   srcDir: string;
   scriptPath?: string;
+  variablesPath?: string;
   otherPrivateDir?: string;
   cliPrivateDir?: string;
 }
@@ -150,6 +166,7 @@ function resolveLayout(request: CleanUnbuildRequest): ResolvedLayout {
       appName: request.appName,
       srcDir,
       scriptPath: request.scriptPath ?? appScriptPath(request.workspaceRoot, request.appName),
+      variablesPath: join(srcDir, VARIABLES_FILE),
       otherPrivateDir: join(dirname(srcDir), OTHER_PRIVATE_DIR),
       cliPrivateDir: join(dirname(srcDir), CLI_PRIVATE_DIR),
     };

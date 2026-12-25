@@ -209,6 +209,11 @@ export function registerCommands(
           session.log(
             `Unbuilt ${app.name} to ${result.directory} and wrote ${result.scriptPath ?? "no script"}`,
           );
+          if (result.secretVariables.length > 0) {
+            session.log(
+              `Not saved, because the names look like secrets: ${result.secretVariables.join(", ")}`,
+            );
+          }
           void vscode.window.showInformationMessage(
             `Downloaded ${app.name} to ${result.directory}`,
           );

@@ -62,7 +62,7 @@ jobs:
             exit 1
           fi
 
-      - name: Validate JSON under apps/*/src
+      - name: Validate JSON under apps
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -75,7 +75,7 @@ jobs:
               sys.exit(0)
 
           failed = False
-          for path in root.glob("*/src/**/*.json"):
+          for path in [*root.glob("*/src/**/*.json"), *root.glob("*/variables.json")]:
               try:
                   json.loads(path.read_text(encoding="utf-8"))
               except Exception as error:
@@ -115,6 +115,7 @@ ${envBlock}
             'apps/*/src/measures.json' \\
             'apps/*/src/dimensions.json' \\
             'apps/*/src/objects/*.json' \\
+            'apps/*/variables.json' \\
             'qlik cloud/*.app.qvs' > /tmp/qlik-changed-files.txt
           python3 - <<'PY'
           import json
@@ -125,6 +126,7 @@ ${envBlock}
               re.compile(r"^apps/([^/]+)/src/measures\\.json$"),
               re.compile(r"^apps/([^/]+)/src/dimensions\\.json$"),
               re.compile(r"^apps/([^/]+)/src/objects/[^/]+\\.json$"),
+              re.compile(r"^apps/([^/]+)/variables\\.json$"),
           ]
           apps = {}
           scripts = []
@@ -143,6 +145,8 @@ ${envBlock}
                       current["measures"] = True
                   elif path.endswith("/dimensions.json"):
                       current["dimensions"] = True
+                  elif path.endswith("/variables.json"):
+                      current["variables"] = True
                   else:
                       current["objects"].append(path)
           pathlib.Path("/tmp/qlik-changed-apps.json").write_text(json.dumps(list(apps.values())), encoding="utf-8")
@@ -286,6 +290,8 @@ ${authStep}
                   flags.append("measures")
               if app.get("dimensions"):
                   flags.append("dimensions")
+              if app.get("variables"):
+                  flags.append("variables")
               if app.get("objects"):
                   flags.append("objects")
                   objects_dir = tempfile.mkdtemp(prefix="qlik-objects-")
@@ -367,6 +373,18 @@ ${authStep}
               ./qlik app script set "$SCRIPT_PATH" --app "$APP_ID"
             fi
 
+            PUSHED="$SCRIPT_PATH"
+            case ",$FLAGS," in
+              *,variables,*)
+                echo "Updating variables for \${APP_NAME}"
+                (
+                  cd "apps/\${APP_NAME}"
+                  "$ROOT/qlik" app variable set variables.json --app "$APP_ID"
+                )
+                PUSHED=1
+                ;;
+            esac
+
             BUILD_ARGS=(app build --app "$APP_ID" --no-reload)
             case ",$FLAGS," in
               *,objects,*) BUILD_ARGS+=(--objects "$OBJECTS_DIR/*.json") ;;
@@ -388,7 +406,7 @@ ${authStep}
 
             if [ "\${#BUILD_ARGS[@]}" -le 5 ]; then
               echo "No changed measures, dimensions, or objects to build for \${APP_NAME}."
-              if [ -z "$SCRIPT_PATH" ]; then
+              if [ -z "$PUSHED" ]; then
                 continue
               fi
             else

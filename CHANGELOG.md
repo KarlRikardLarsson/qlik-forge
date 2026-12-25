@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep variables in git. Downloads save them to `apps/<App name>/variables.json`, and Compare with Cloud, Safe Build, the personal sandbox, and the generated deploy workflow include them. Variables set by the load script, and variables with names that look like secrets, are left out. Run Generate GitHub Deploy Workflow again to deploy variables.
 - When a reload fails, show the script log. **Reload App** and the personal sandbox write the full log to the Qlik Forge output and offer **Show Log**. `qlik-forge reload --wait` and `sandbox` print the last 20 lines, and return the full log in `error.log` with `--json`.
 - Fix garbled characters such as `å` in long qlik-cli output.
 - Add **Push Load Script** and `qlik-forge push-script <appId>`: replace the load script of the development app after a diff and a confirmation. It does not reload the app. Exits with code `10` if the cloud script changed since the last download, unless `--force` is set.

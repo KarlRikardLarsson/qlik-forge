@@ -10,6 +10,8 @@ import {
   type SafeBuildRequest,
   type SafeBuildResult,
 } from "../build/safeBuild";
+import { setAppVariables } from "../build/variables";
+import { VARIABLES_FILE } from "../layout/paths";
 import { AccessDeniedError, CliCommandError, InvalidJsonError, QlikForgeError } from "../errors";
 import type { CliExecutor, UnbuildCleanupOptions } from "../types";
 import { defaultGitRunner, type GitRunner } from "../unbuild/gitCheck";
@@ -174,19 +176,29 @@ export function describeItem(item: Pick<ItemChange, "kind" | "title">): string {
   return item.kind === "script" ? item.title : `${item.kind} "${item.title}"`;
 }
 
-/** Safe Build of selected files, then records what the cloud app holds for them. */
+/** Pushes variables and runs Safe Build for the selected files, then records what the cloud app holds for them. */
 export async function buildAndRecord(
   cli: CliExecutor,
   request: CompareRequest & Pick<SafeBuildRequest, "publishSheets"> & { files: string[] },
 ): Promise<SafeBuildResult> {
-  const paths = request.files.map((file) => join(request.srcDir, file));
-  const result = await safeBuild(cli, {
-    appId: request.appId,
-    directory: request.srcDir,
-    publishSheets: request.publishSheets,
-    files: buildFilesFromPaths(request.srcDir, paths),
-    filePaths: paths,
-  });
+  const paths = request.files
+    .filter((file) => file !== VARIABLES_FILE)
+    .map((file) => join(request.srcDir, file));
+  const pushVariables = request.files.includes(VARIABLES_FILE);
+  // Measures and objects can refer to new variables, so those go first.
+  if (pushVariables) {
+    await setAppVariables(cli, request.appId, join(request.srcDir, VARIABLES_FILE));
+  }
+  const result =
+    pushVariables && paths.length === 0
+      ? { appId: request.appId, publishedSheetIds: [] }
+      : await safeBuild(cli, {
+          appId: request.appId,
+          directory: request.srcDir,
+          publishSheets: request.publishSheets,
+          files: buildFilesFromPaths(request.srcDir, paths),
+          filePaths: paths,
+        });
   await recordPushed(cli, request);
   return result;
 }

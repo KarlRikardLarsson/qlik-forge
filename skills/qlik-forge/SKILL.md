@@ -34,6 +34,7 @@ Batch and catalog commands:
 - Dirty git aborts a single-app unbuild (exit 3). `update-all` and `unbuild-space` skip dirty apps.
 - Safe Build scans `apps/*/src/` for leftover script and variable files, pre-flights with data, never passes `--config`, `--script`, `--variables`, `--connections`, `--app-properties`, or `--no-data`, always passes `--no-reload`, and fails on a stray app named after the app id.
 - `build` and `push-script` refuse to overwrite cloud changes that were not downloaded (exit 10). Tell the user which items changed. Pass `--force` only when the user agrees to overwrite them.
+- Variables are in `apps/<App>/variables.json`, beside `src/`. Push them with `build --files`. Variables that the load script sets are not in the file: change those in the script.
 - Forbidden files in `apps/*/src/` (`script.qvs`, `script.txt`, `variables.json`, `variable.json`) fail the build (exit 6).
 - Access Denied fails closed (exit 4) so qlik-cli cannot create an empty junk app.
 - Unlicensed Data Products fail with exit 7.

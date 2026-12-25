@@ -2,7 +2,7 @@ import { readdir, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { compareNames, sortByName } from "../sort";
 import { discoverDownloadedApps } from "./manifest";
-import { AUTOMATIONS_DIR, CLI_PRIVATE_DIR, DATA_PRODUCTS_DIR, OTHER_PRIVATE_DIR } from "./paths";
+import { AUTOMATIONS_DIR, CLI_PRIVATE_DIR, DATA_PRODUCTS_DIR, OTHER_PRIVATE_DIR, VARIABLES_FILE } from "./paths";
 
 const PRIVATE_SHEET_LABELS: Record<string, string> = {
   [OTHER_PRIVATE_DIR]: "Other users' private sheets",
@@ -57,13 +57,17 @@ export async function listLocalFiles(root: string): Promise<LocalFiles> {
   };
 }
 
-/** The load script, the unbuilt source, and any private sheets kept beside it. */
+/** The load script, the variables, the unbuilt source, and any private sheets kept beside it. */
 export async function listLocalAppFiles(app: LocalApp): Promise<LocalEntry[]> {
   const entries: LocalEntry[] = [];
   if (app.scriptPath) {
     entries.push({ name: basename(app.scriptPath), path: app.scriptPath, isDirectory: false });
   }
   if (app.srcDir) {
+    const variables = join(app.srcDir, VARIABLES_FILE);
+    if ((await kindOf(variables)) === "file") {
+      entries.push({ name: basename(variables), path: variables, isDirectory: false });
+    }
     entries.push(...(await listEntries(app.srcDir)));
     for (const [name, label] of Object.entries(PRIVATE_SHEET_LABELS)) {
       const path = join(dirname(app.srcDir), name);

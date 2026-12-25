@@ -11,6 +11,7 @@ import {
   overwrittenBy,
   type CompareRequest,
 } from "../src/core/compare/cloud";
+import { scriptVariableMatcher } from "../src/core/inspect/script";
 import { cleanUnbuild } from "../src/core/unbuild/pipeline";
 import { FakeCli } from "./helpers/fakeCli";
 
@@ -23,6 +24,11 @@ const measure = (id: string, def: string): object => ({
   qInfo: { qId: id, qType: "measure" },
   qMeasure: { qDef: def },
   qMetaDef: { title: id },
+});
+const variable = (name: string, definition: string): object => ({
+  qInfo: { qId: `id-${name}`, qType: "variable" },
+  qName: name,
+  qDefinition: definition,
 });
 const sheet = (id: string, text: string): string =>
   JSON.stringify({ qProperty: { qInfo: { qId: id, qType: "sheet" }, qMetaDef: { title: id }, text } });
@@ -57,13 +63,16 @@ beforeEach(async () => {
   await put(cloud, "objects/s1.json", sheet("s1", "one"));
   await put(cloud, "objects/s2.json", sheet("s2", "two"));
   await put(cloud, "script.qvs", "LOAD 1;\n");
-  cli = new FakeCli(async (args) => {
+  cli = new FakeCli(async (args, options) => {
     if (args[1] === "unbuild") {
       await cp(cloud, args[args.indexOf("--dir") + 1] ?? "", { recursive: true });
     }
     if (args[1] === "build" && args.includes("--objects")) {
       const path = args[args.indexOf("--objects") + 1] ?? "";
       await cp(join(request.srcDir, path), join(cloud, path));
+    }
+    if (args[1] === "variable" && args[2] === "set") {
+      await cp(join(options?.cwd ?? "", args[3] ?? ""), join(cloud, "variables.json"));
     }
     if (args[1] === "script" && args[2] === "get") {
       return { stdout: await readFile(join(cloud, "script.qvs"), "utf8") };
@@ -193,6 +202,72 @@ describe("qlik-forge push-script", () => {
     await writeFile(request.scriptPath, " \n");
     expect(JSON.parse((await push("--force")).stdout).error.code).toBe("EMPTY_SCRIPT");
     expect(setCalls()).toBe(0);
+  });
+});
+
+describe("variables", () => {
+  const download = (): ReturnType<typeof runCli> =>
+    runCli(["unbuild", "app-1", "--cwd", root, "--no-require-clean-git", "--json"], { cli });
+  const variablesPath = (): string => join(root, "apps", "Sales", "variables.json");
+  const build = (...extra: string[]): ReturnType<typeof runCli> =>
+    runCli(
+      ["build", "app-1", "--files", "apps/Sales/variables.json", "--cwd", root, "--json", ...extra],
+      { cli },
+    );
+
+  beforeEach(async () => {
+    await put(cloud, "script.qvs", "SET vFromScript = 1;\nLOAD 1;\n");
+    await put(cloud, "variables.json", [
+      variable("vZ", "2"),
+      variable("vFromScript", "1"),
+      variable("vApiToken", "abc"),
+      variable("vA", "=Sum(X)"),
+    ]);
+    await download();
+  });
+
+  it("keeps variables beside src, without script variables and secrets", async () => {
+    const saved = JSON.parse(await readFile(variablesPath(), "utf8")) as Array<{ qName: string }>;
+    expect(saved.map((item) => item.qName)).toEqual(["vA", "vZ"]);
+    expect(await readdir(request.srcDir)).not.toContain("variables.json");
+    expect(JSON.parse((await download()).stdout).data.secretVariables).toEqual(["vApiToken"]);
+    expect(await changes()).toEqual({});
+    await put(cloud, "variables.json", []);
+    await download();
+    await expect(readFile(variablesPath())).rejects.toThrow();
+  });
+
+  it("pushes only variables when only they changed", async () => {
+    await writeFile(variablesPath(), JSON.stringify([variable("vA", "=Sum(Y)"), variable("vZ", "2")]));
+    expect(await changes()).toEqual({ "variable:vA": "local" });
+    expect((await build()).exitCode).toBe(0);
+    expect(cli.invocations()).toContain("app variable set variables.json --app app-1");
+    expect(cli.invocations().some((line) => line.startsWith("app build"))).toBe(false);
+    expect(await changes()).toEqual({});
+  });
+
+  it("does not overwrite a variable that changed in the cloud, or push invalid JSON", async () => {
+    await writeFile(variablesPath(), JSON.stringify([variable("vA", "=Sum(Y)"), variable("vZ", "2")]));
+    await put(cloud, "variables.json", [variable("vA", "=Sum(X)"), variable("vZ", "3")]);
+    expect((await build()).exitCode).toBe(10);
+    await writeFile(variablesPath(), "[");
+    expect(JSON.parse((await build("--force")).stdout).error.code).toBe("INVALID_JSON");
+    expect(cli.invocations().some((line) => line.startsWith("app variable set"))).toBe(false);
+  });
+
+  it.each([
+    ["SET a = 1;", "a", true],
+    ["///$tab Main\nLet [my var]=Today();", "my var", true],
+    ["IF 1=1 THEN\n  LET b = 2;\nEND IF", "b", true],
+    ["LET a = 1;\nc = 2;", "c", true],
+    ["FOR EACH f IN FileList('lib://D/*.qvd')\nNEXT f", "f", true],
+    ["FOR i = 1 TO 3\nNEXT", "i", true],
+    ["LET v$(i)_max = 1;", "v3_max", true],
+    ["// SET a = 1;\n/* LET a = 2; */", "a", false],
+    ["LOAD x\nFROM [lib://D/*.qvd] (qvd)\nWHERE\n  a = 1;", "a", false],
+    ["SET vMax = 1;", "vMa", false],
+  ])("knows which variables %j sets", (script, name, expected) => {
+    expect(scriptVariableMatcher(script)(name)).toBe(expected);
   });
 });
 

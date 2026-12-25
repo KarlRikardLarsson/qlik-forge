@@ -1,12 +1,13 @@
 import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { VARIABLES_FILE } from "../layout/paths";
 import { asArray, asRecord, readString } from "../parsers/json";
 import { DEFAULT_TIMESTAMP_FIELDS } from "../types";
 import { redactSecretsInValue } from "../unbuild/secrets";
 import { stripTimestampFields } from "../unbuild/timestamps";
 
-export type SourceItemKind = "measure" | "dimension" | "bookmark" | "object" | "script";
+export type SourceItemKind = "measure" | "dimension" | "bookmark" | "variable" | "object" | "script";
 
 export interface SourceItem {
   /** Stable identity: kind plus the Qlik object id, so renamed files still match. */
@@ -24,6 +25,7 @@ const LIST_FILES: Record<string, SourceItemKind> = {
   "measures.json": "measure",
   "dimensions.json": "dimension",
   "bookmarks.json": "bookmark",
+  [VARIABLES_FILE]: "variable",
 };
 
 /** Items in one source file. Throws a SyntaxError when the file is not valid JSON. */
@@ -87,7 +89,9 @@ function toItem(kind: SourceItemKind, file: string, value: unknown, fallbackId: 
   const property = asRecord(root?.qProperty) ?? root;
   const info = asRecord(property?.qInfo) ?? asRecord(root?.qInfo);
   const meta = asRecord(property?.qMetaDef) ?? asRecord(root?.qMetaDef);
-  const id = readString(info, ["qId"]) ?? fallbackId;
+  // qlik-cli matches variables by name, and a name is unique within an app.
+  const id =
+    (kind === "variable" ? readString(property, ["qName"]) : readString(info, ["qId"])) ?? fallbackId;
   return {
     key: `${kind}:${id}`,
     kind,

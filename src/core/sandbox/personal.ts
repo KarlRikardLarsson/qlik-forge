@@ -10,11 +10,12 @@ import {
 import { combinedOutput } from "../cli/runner";
 import { AccessDeniedError, CliCommandError, ReloadFailedError, SandboxReloadError, SandboxSpaceError } from "../errors";
 import { discoverDownloadedApps, updateSandboxApp } from "../layout/manifest";
-import { relativeWorkspacePath, toPosixPath } from "../layout/paths";
+import { relativeWorkspacePath, toPosixPath, VARIABLES_FILE } from "../layout/paths";
 import { isAccessDeniedResult } from "../parsers/access";
 import { parseApp, parseAppId, parseAppSpaceMetadata } from "../parsers/apps";
 import { parseSpace } from "../parsers/spaces";
 import type { CliExecutor, DownloadedApp, ReloadRecord } from "../types";
+import { setAppVariables } from "../build/variables";
 import { safeBuild } from "../build/safeBuild";
 import { logLines, reloadApp, type ReloadOptions } from "../build/reload";
 
@@ -82,6 +83,12 @@ export async function testInPersonalSandbox(
     options.onProgress?.(`Pushing load script to ${sandbox.sandboxAppName}`);
     await setSandboxScript(cli, sandbox.sandboxAppId, scriptPath);
     scriptPushed = true;
+  }
+
+  const variablesPath = join(srcDirectory, VARIABLES_FILE);
+  if (await pathExists(variablesPath)) {
+    options.onProgress?.(`Pushing variables to ${sandbox.sandboxAppName}`);
+    await setAppVariables(cli, sandbox.sandboxAppId, variablesPath);
   }
 
   options.onProgress?.(`Building ${app.appName} into ${sandbox.sandboxAppName}`);

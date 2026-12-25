@@ -21,7 +21,7 @@ import { downloadAllDataProducts, downloadDataProduct } from "../core/dataProduc
 import { DataProductsUnlicensedError } from "../core/errors";
 import { inspectUnbuiltApp } from "../core/inspect/reader";
 import { resolveDownloadPaths } from "../core/layout/manifest";
-import { toPosixPath } from "../core/layout/paths";
+import { toPosixPath, VARIABLES_FILE } from "../core/layout/paths";
 import type { BatchSummary, CliExecutor } from "../core/types";
 import { testInPersonalSandbox } from "../core/sandbox/personal";
 import { cleanUnbuild } from "../core/unbuild/pipeline";
@@ -149,6 +149,7 @@ async function runUnbuild(
       scriptPath: result.scriptPath,
       staleObjectsRemoved: result.staleObjectsRemoved,
       privateSheetMoves: result.privateSheetMoves,
+      secretVariables: result.secretVariables,
     },
   };
 }
@@ -200,7 +201,6 @@ async function runBuild(
   }
   const directory = await resolveBuildDirectory(workspaceRoot, appId, parsed.files);
   const absoluteFiles = parsed.files.map((filePath) => resolve(workspaceRoot, filePath));
-  const files = buildFilesFromPaths(directory, absoluteFiles);
   const target = {
     appId,
     workspaceRoot,
@@ -208,6 +208,10 @@ async function runBuild(
     scriptPath: await resolveLocalScript(workspaceRoot, appId),
   };
   const selected = absoluteFiles.map((filePath) => toPosixPath(relative(directory, filePath)));
+  const files = buildFilesFromPaths(
+    directory,
+    absoluteFiles.filter((_, index) => selected[index] !== VARIABLES_FILE),
+  );
   if (!parsed.force) {
     const comparison = await compareWithCloud(runtime.cli, target, runtime.git);
     await comparison.dispose();
@@ -222,7 +226,7 @@ async function runBuild(
     data: {
       appId: result.appId,
       directory,
-      files,
+      files: selected.includes(VARIABLES_FILE) ? { ...files, variables: VARIABLES_FILE } : files,
       publishedSheetIds: result.publishedSheetIds,
     },
   };

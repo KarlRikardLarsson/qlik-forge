@@ -8,6 +8,8 @@ export const DATA_PRODUCTS_DIR = "data-products";
 export const OTHER_PRIVATE_DIR = "other-private";
 export const CLI_PRIVATE_DIR = "cli-private";
 export const MANIFEST_RELATIVE_PATH = ".qlik-forge/manifest.json";
+/** Relative to the source folder. It sits beside `src/`, which never holds variables. */
+export const VARIABLES_FILE = "../variables.json";
 export const RESOURCE_MAP_FILE = "resource-map.json";
 
 export const FORBIDDEN_SRC_FILES = [

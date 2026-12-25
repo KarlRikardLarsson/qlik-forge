@@ -10,6 +10,10 @@ const NAME = String.raw`((?:\[[^\]\n]+\]|"[^"\n]+"|'[^'\n]+'|\$\([^)\n]*\)|[^\s;
 const STORE_STATEMENT = new RegExp(String.raw`\bSTORE\b[^;]*?\bINTO\s+${NAME}[^;]*`, "gi");
 const FROM_SOURCE = new RegExp(String.raw`\bFROM\s+${NAME}`, "gi");
 const LIB_CONNECT = new RegExp(String.raw`\bLIB\s+CONNECT\s+TO\s+${NAME}`, "gi");
+const ASSIGNMENT = /(?:^|;|\bTHEN\b)\s*(?:SET|LET)\s+([^=;\n]+?)\s*=/gim;
+/** LET can be left out at the start of a statement. */
+const BARE_ASSIGNMENT = /(?:^|;)\s*([^\s=;]+)\s*=/g;
+const LOOP_VARIABLE = /(?:^|;)\s*FOR\s+(?:EACH\s+)?([^\s=;]+)/gim;
 const LIB_PATH = /lib:\/\/([^/\]'"\r\n;]+)/gi;
 
 export async function inspectAppScript(srcDir: string): Promise<ScriptInspection | undefined> {
@@ -30,9 +34,7 @@ export async function inspectAppScript(srcDir: string): Promise<ScriptInspection
 export function parseScript(text: string): Omit<ScriptInspection, "filePath"> {
   const source = text.replace(/\r\n/g, "\n").trimEnd();
   const lines = source ? source.split("\n") : [];
-  const code = source
-    .replace(QUOTED_OR_COMMENT, (match) => (/^\/[/*]/.test(match) ? " " : match))
-    .replace(/\b(?:TRACE|REM)\b[^;]*;/gi, " ");
+  const code = withoutComments(source);
   const writes = namesIn(code, STORE_STATEMENT);
   const reads = namesIn(code.replace(STORE_STATEMENT, " "), FROM_SOURCE);
   return {
@@ -42,6 +44,25 @@ export function parseScript(text: string): Omit<ScriptInspection, "filePath"> {
     reads,
     writes,
   };
+}
+
+/** Tells whether the script sets a variable, including names built with $(...). */
+export function scriptVariableMatcher(text: string): (name: string) => boolean {
+  const code = withoutComments(text.replace(/\r\n/g, "\n"));
+  const matches = [ASSIGNMENT, BARE_ASSIGNMENT, LOOP_VARIABLE].flatMap((pattern) => [
+    ...code.matchAll(pattern),
+  ]);
+  const patterns = matches.map((match) => {
+    const parts = unquote((match[1] ?? "").trim()).split(/\$\([^)]*\)/);
+    return new RegExp(`^${parts.map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`);
+  });
+  return (name) => patterns.some((pattern) => pattern.test(name));
+}
+
+function withoutComments(source: string): string {
+  return source
+    .replace(QUOTED_OR_COMMENT, (match) => (/^\/[/*]/.test(match) ? " " : match))
+    .replace(/\b(?:TRACE|REM)\b[^;]*;/gi, ";");
 }
 
 function readSections(lines: string[]): ScriptSection[] {

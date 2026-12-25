@@ -241,6 +241,10 @@ export function reloadGetArgs(reloadId: string): string[] {
   return ["reload", "get", reloadId, "--json"];
 }
 
+export function appVariableSetArgs(appId: string, file: string): string[] {
+  return ["app", "variable", "set", file, "--app", appId];
+}
+
 /** The full script log, as text. `reload get` only returns a short summary of it. */
 export function reloadLogArgs(appId: string, reloadId: string): string[] {
   return ["raw", "get", `v1/apps/${appId}/reloads/logs/${reloadId}`];

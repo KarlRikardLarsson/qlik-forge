@@ -74,10 +74,12 @@ describe.skipIf(process.platform === "win32")("generated deploy workflow, execut
             deployScript: true,
           },
           { appId: "off-1", appName: "Off", srcPath: "apps/Off/src", scriptPath: "qlik cloud/Off.app.qvs" },
+          { appId: "vars-1", appName: "Vars [EU]", srcPath: "apps/Vars [EU]/src" },
           { appId: "prod-1", appName: "Sales", srcPath: "apps/Sales (prod)/src" },
         ],
       }),
     );
+    await write("apps/Vars [EU]/variables.json", "[1]\n");
     await write("qlik cloud/Lager.app.qvs", "LOAD 1;\n");
     await write("qlik cloud/Off.app.qvs", "LOAD 1;\n");
     await write("qlik", FAKE_QLIK);
@@ -87,6 +89,7 @@ describe.skipIf(process.platform === "win32")("generated deploy workflow, execut
     git("commit", "-qm", "one");
     await write("apps/Försäljning/src/objects/a.json", '{"o":"a2"}\n');
     await write("apps/Sales (prod)/src/measures.json", "[2]\n");
+    await write("apps/Vars [EU]/variables.json", "[2]\n");
     await write("qlik cloud/Lager.app.qvs", "LOAD 2;\n");
     await write("qlik cloud/Off.app.qvs", "LOAD 2;\n");
     git("commit", "-qam", "two");
@@ -109,6 +112,8 @@ describe.skipIf(process.platform === "win32")("generated deploy workflow, execut
     expect(calls).not.toContain("publish update");
     expect(calls).toContain("app script set qlik cloud/Lager.app.qvs --app script-1");
     expect(calls).not.toContain("app build --app script-1");
+    expect(calls).toContain("app variable set variables.json --app vars-1");
+    expect(calls).not.toContain("app build --app vars-1");
     expect(calls).not.toContain("off-1");
     expect(calls).not.toContain("reload create");
   });
@@ -132,7 +137,7 @@ describe.skipIf(process.platform === "win32")("generated deploy workflow, execut
   it("fails the PR check on forbidden files and invalid JSON", async () => {
     const clean = { "apps/Sales/src/measures.json": "[]" };
     const forbidden = "Fail on forbidden files under apps/*/src";
-    const json = "Validate JSON under apps/*/src";
+    const json = "Validate JSON under apps";
     expect(await runStep(forbidden, clean)).toMatch(/^ok/);
     expect(await runStep(json, clean)).toMatch(/^ok/);
     expect(
@@ -141,6 +146,9 @@ describe.skipIf(process.platform === "win32")("generated deploy workflow, execut
     expect(
       await runStep(json, { ...clean, "apps/Sales/src/objects/broken.json": "{" }),
     ).toMatch(/^failed .*broken\.json/s);
+    expect(await runStep(json, { ...clean, "apps/Sales/variables.json": "[" })).toMatch(
+      /^failed .*variables\.json/s,
+    );
   });
 
   it("resolves app ids from resource-map.json and fails when an app is unknown", async () => {

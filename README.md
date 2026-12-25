@@ -43,7 +43,7 @@ Use Qlik Code when you mainly edit script in the IDE. Use Qlik Forge when you ve
 - **Clean Unbuild** — `qlik app unbuild --app <id> --dir "apps/<App name>/src" --no-data`, then layout cleanup.
 - **Git guard** — skip or abort when the app folder or load script has uncommitted edits (`qlikForge.unbuild.requireCleanGit`, default `true`).
 - **Compare with Cloud** — list the measures, dimensions, objects, and load script that differ from the cloud app, and open a diff for each. Shows whether you or someone in the cloud changed each item.
-- **Safe Build** — list your changes, warn about cloud changes that would be overwritten, and ask before building. Only files with local changes are pushed. Then refuse leftover `script.qvs`, `script.txt`, `variables.json`, or `variable.json` under `apps/<App>/src/`, pre-flight `qlik app object properties` with data, `qlik app build --app <id> --no-reload`, then `qlik app ls --name "<id>"` to catch stray apps.
+- **Safe Build** — list your changes, warn about cloud changes that would be overwritten, and ask before building. Only files with local changes are pushed, with `qlik app variable set` for `apps/<App>/variables.json`. For the rest, refuse leftover `script.qvs`, `script.txt`, `variables.json`, or `variable.json` under `apps/<App>/src/`, pre-flight `qlik app object properties` with data, `qlik app build --app <id> --no-reload`, then `qlik app ls --name "<id>"` to catch stray apps.
 - **Push Load Script** — compare `qlik cloud/<App name>.app.qvs` with the script in the cloud, ask, then replace it with `qlik app script set`. The app does not reload until you run **Reload App**.
 - **Test in Personal Sandbox (Build & Reload)** — create or reuse `[Sandbox] <App name>` in your personal space, push the load script plus measures, dimensions, and sheets, then reload. The sandbox app id stays in `.qlik-forge/manifest.json` and is never used by GitHub Actions deploy.
 - **Reload App** — `qlik reload create --appId <id>` with `qlik reload get` polling. If the reload fails, **Show Log** opens the full script log.
@@ -56,6 +56,7 @@ Use Qlik Code when you mainly edit script in the IDE. Use Qlik Forge when you ve
 
 ```
 apps/<App name>/src/                 unbuild output (no script, no variables)
+apps/<App name>/variables.json       variables created in Qlik, not in the load script
 apps/<App name>/other-private/       another user's private sheets, only when there are any
 apps/<App name>/cli-private/         OAuth client's private sheets, only when there are any
 qlik cloud/<App name>.app.qvs        load script
@@ -73,6 +74,7 @@ Compare with Cloud uses the baseline to tell your changes from changes made in t
 Download cleanup:
 
 - Extract `script.qvs` to `qlik cloud/<App name>.app.qvs`, or run `qlik app script get` if unbuild did not write the script.
+- Save variables to `apps/<App name>/variables.json`, sorted by name. Variables that the load script sets are left out, because the script owns them and their values can change at every reload. A variable set in an included script file cannot be recognized, so it is saved. Variables with names that look like secrets, such as `vApiToken`, are left out and listed in the Qlik Forge output.
 - `apps/<App name>/src/` never keeps `script.qvs`, `script.txt`, `variables.json`, or `variable.json`.
 - Strip `createdDate`, `modifiedDate`, `publishTime`, `lastReloadTime`, `qLastReloadTime`, `qSavedInProductVersion`, `modifiedByUserId`, `createdByUserId`, and `qFileTime`.
 - Delete stale files in `src/objects/` that the latest unbuild did not rewrite.
@@ -190,10 +192,10 @@ Required secrets:
 
 The generated workflow:
 
-- On `pull_request` to `main`, fails if `script.qvs`, `script.txt`, `variables.json`, or `variable.json` exists under `apps/*/src/`, and checks that every JSON file under `apps/*/src/` parses.
+- On `pull_request` to `main`, fails if `script.qvs`, `script.txt`, `variables.json`, or `variable.json` exists under `apps/*/src/`, and checks that `apps/*/variables.json` and every JSON file under `apps/*/src/` parse.
 - On `push` to `main` (and `workflow_dispatch`), finds apps whose `measures.json`, `dimensions.json`, or `objects/*.json` changed, resolves `appId` from `.qlik-forge/manifest.json` or `resource-map.json`, installs qlik-cli, authenticates with the selected secrets, and Safe Builds only those changed files.
 
-Deploy uses the same Safe Build rules as the extension: refuse leftover script or variable files under `apps/*/src/`, pre-flight `qlik app object properties` with data, abort on Access Denied, `qlik app build --no-reload` with only the changed `--measures` / `--dimensions` / `--objects` files, and a post-build `qlik app ls --name "<id>"` stray-app check that fails the job if the listing command exits non-zero. The workflow resolves `appId` only and never builds `sandboxAppId`. Secret values are read from GitHub Secrets and are never printed.
+Deploy uses the same Safe Build rules as the extension: refuse leftover script or variable files under `apps/*/src/`, pre-flight `qlik app object properties` with data, abort on Access Denied, `qlik app build --no-reload` with only the changed `--measures` / `--dimensions` / `--objects` files, `qlik app variable set` when `apps/*/variables.json` changed, and a post-build `qlik app ls --name "<id>"` stray-app check that fails the job if the listing command exits non-zero. The workflow resolves `appId` only and never builds `sandboxAppId`. Secret values are read from GitHub Secrets and are never printed.
 
 Publishing to a managed space is opt-in and runs only after a successful Safe Build on `push` to `main` or `workflow_dispatch`. Pull requests never publish.
 
@@ -242,7 +244,7 @@ Publishing to a managed space is opt-in and runs only after a successful Safe Bu
 
 `--no-data` is used for Clean Unbuild (`qlik app unbuild --no-data`) and for read-only object listing (`qlik app object ls --no-data`) when publishing sheets. Pre-flight `qlik app object properties`, Safe Build, Personal Sandbox script set, publish, and reload open or write the app with data and never pass `--no-data`.
 
-`src/` always drops script and variable files. The load script is stored in `qlik cloud/`.
+`src/` always drops script and variable files. The load script is stored in `qlik cloud/`, and variables in `apps/<App name>/variables.json`.
 
 ## Architecture
 
@@ -313,7 +315,7 @@ Vitest covers:
 - `qlik app unbuild` is still experimental in qlik-cli and omits bookmarks, media, and some personal content.
 - Connection passwords are not exported by qlik-cli; Qlik Forge still redacts leftover secret-like fields.
 - Sheet publish uses `qlik app object publish` and needs engine access to the app.
-- Safe Build updates objects, measures, and dimensions from `src/`. It does not pass the load script; use Push Load Script for that.
+- Safe Build updates objects, measures, and dimensions from `src/`, and variables from `variables.json`. Deleting a variable locally does not delete it in the cloud. It does not pass the load script; use Push Load Script for that.
 
 ## License
 
