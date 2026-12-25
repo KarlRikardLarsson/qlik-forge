@@ -7,6 +7,7 @@ export interface ForgeConfig {
   requireCleanGit: boolean;
   cleanup: UnbuildCleanupOptions;
   checksEnabled: boolean;
+  updatesEnabled: boolean;
   publishSheets: boolean;
   reloadPollIntervalMs: number;
   reloadTimeoutMs: number;
@@ -28,6 +29,7 @@ export function readConfig(): ForgeConfig {
       redactSecrets: config.get<boolean>("unbuild.redactSecrets") ?? true,
     },
     checksEnabled: config.get<boolean>("checks.enabled") ?? true,
+    updatesEnabled: config.get<boolean>("updates.enabled") ?? true,
     publishSheets: config.get<boolean>("build.publishSheets") ?? false,
     reloadPollIntervalMs: config.get<number>("reload.pollIntervalMs") ?? 2000,
     reloadTimeoutMs: config.get<number>("reload.timeoutMs") ?? 600_000,

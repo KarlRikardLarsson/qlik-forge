@@ -8,6 +8,7 @@ import { readConfig } from "./config";
 import { Session } from "./session";
 import { DownloadsWatcher } from "./downloadsWatcher";
 import { TenantStatus } from "./tenantStatus";
+import { Updates } from "./updates";
 import { AutomationsProvider } from "./views/automationsProvider";
 import { ContextsProvider } from "./views/contextsProvider";
 import { DataProductsProvider, refreshDataProductsCapability } from "./views/dataProductsProvider";
@@ -26,6 +27,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     treeDataProvider: spacesAppsProvider,
   });
   const tenantStatus = new TenantStatus(session, spacesView);
+
+  const updates = new Updates(context, session);
 
   const downloads = new DownloadsWatcher(() => {
     spacesAppsProvider.refreshDownloaded();
@@ -68,6 +71,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       }
     }),
     downloads,
+    vscode.commands.registerCommand("qlikForge.checkForUpdates", () => updates.checkNow()),
     vscode.workspace.onDidChangeWorkspaceFolders(() => void refreshAll()),
     vscode.window.registerTreeDataProvider("qlikForge.automationList", automationsProvider),
     vscode.window.registerTreeDataProvider("qlikForge.dataProductList", dataProductsProvider),
@@ -80,6 +84,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   );
 
   checks.restart();
+  void updates.checkInBackground();
   await installCommandLine(context, session);
   registerCommands(context, { session, refreshAll });
   await vscode.commands.executeCommand("setContext", "qlikForge.hasDataProducts", false);
