@@ -7,7 +7,7 @@ import {
   formatBatchSummary,
   updateAllDownloadedApps,
 } from "../core/batch/apps";
-import { publishSheet, publishUnpublishedSheets, safeBuild } from "../core/build/safeBuild";
+import { publishSheet, publishUnpublishedSheets } from "../core/build/safeBuild";
 import { reloadApp } from "../core/build/reload";
 import { testInPersonalSandbox } from "../core/sandbox/personal";
 import { useContext } from "../core/catalog";
@@ -17,6 +17,16 @@ import {
   normalizeContextName,
   normalizeTenantUrl,
 } from "../core/context/tenant";
+import {
+  buildAndRecord,
+  compareWithCloud,
+  describeItem,
+  filesToPush,
+  overwrittenBy,
+  type CloudComparison,
+  type CompareRequest,
+  type ItemChange,
+} from "../core/compare/cloud";
 import { DirtyGitError } from "../core/errors";
 import { resolveDownloadPaths } from "../core/layout/manifest";
 import {
@@ -27,6 +37,7 @@ import { WorkflowExistsError, writeGitHubDeployWorkflow } from "../core/gitops/w
 import { cleanUnbuild } from "../core/unbuild/pipeline";
 import type { BatchSummary, QlikApp, QlikDataProduct } from "../core/types";
 import { readConfig } from "./config";
+import { reviewChanges } from "./compare";
 import { InspectorPanel } from "./inspector/panel";
 import {
   findAnyUnbuiltDirectory,
@@ -282,31 +293,21 @@ export function registerCommands(
         },
       );
     }),
-    vscode.commands.registerCommand("qlikForge.safeBuild", async (item?: AppItem) => {
-      const app = await resolveApp(item);
-      if (!app) {
+    vscode.commands.registerCommand("qlikForge.compareWithCloud", async (item?: AppItem) => {
+      const target = await resolveCompareTarget(session, item);
+      if (!target) {
         return;
       }
-      const config = readConfig();
-      const directory = await findUnbuiltDirectoryForApp(app.id, app.name, config.unbuildDirectory);
-      if (!directory) {
-        session.showError(
-          new Error(`No local source found for ${app.name}. Run Clean Unbuild on it before Safe Build.`),
-        );
-        return;
-      }
-      await runWithProgress(`Safe build: ${app.name}`, session, async () => {
-        const result = await safeBuild(session.cli(), {
-          appId: app.id,
-          directory,
-          publishSheets: config.publishSheets,
-        });
-        const published =
-          result.publishedSheetIds.length > 0
-            ? ` Published ${result.publishedSheetIds.length} sheet(s).`
-            : "";
-        void vscode.window.showInformationMessage(`Built ${app.name}.${published}`);
+      await runWithProgress(`Compare with cloud: ${target.app.name}`, session, async () => {
+        const comparison = await compareWithCloud(session.cli(), target.request);
+        void reviewChanges(target.app.name, target.request, comparison);
       });
+    }),
+    vscode.commands.registerCommand("qlikForge.safeBuild", async (item?: AppItem) => {
+      const target = await resolveCompareTarget(session, item);
+      if (target) {
+        await confirmAndBuild(session, target);
+      }
     }),
     vscode.commands.registerCommand(
       "qlikForge.testPersonalSandbox",
@@ -547,6 +548,103 @@ export function registerCommands(
       );
     }),
   );
+}
+
+interface CompareTarget {
+  app: QlikApp;
+  request: CompareRequest;
+}
+
+async function resolveCompareTarget(
+  session: Session,
+  item?: AppItem,
+): Promise<CompareTarget | undefined> {
+  const app = await resolveApp(item);
+  if (!app) {
+    return undefined;
+  }
+  const config = readConfig();
+  const srcDir = await findUnbuiltDirectoryForApp(app.id, app.name, config.unbuildDirectory);
+  if (!srcDir) {
+    session.showError(new Error(`No local source found for ${app.name}. Run Clean Unbuild on it first.`));
+    return undefined;
+  }
+  const root = layoutRoot(config.unbuildDirectory);
+  const { scriptPath } = await resolveDownloadPaths(root, { appId: app.id, appName: app.name });
+  return {
+    app,
+    request: { appId: app.id, workspaceRoot: root, srcDir, scriptPath, cleanup: config.cleanup },
+  };
+}
+
+async function confirmAndBuild(session: Session, target: CompareTarget): Promise<void> {
+  const { app, request } = target;
+  const { publishSheets } = readConfig();
+  let comparison: CloudComparison | undefined;
+  await runWithProgress(`Checking ${app.name} against the cloud`, session, async () => {
+    comparison = await compareWithCloud(session.cli(), request);
+  });
+  if (!comparison) {
+    return;
+  }
+  const files = filesToPush(comparison.changes);
+  if (files.length === 0) {
+    await comparison.dispose();
+    void vscode.window.showInformationMessage(
+      `Nothing to build for ${app.name}. ${
+        comparison.changes.length > 0
+          ? "The only differences are ones Safe Build does not push. Use Compare with Cloud to see them."
+          : "It matches the cloud app."
+      }`,
+    );
+    return;
+  }
+
+  const overwritten = overwrittenBy(comparison.changes, files);
+  const buildLabel = overwritten.length > 0 ? "Overwrite Cloud Changes" : "Build";
+  const choice = await vscode.window.showWarningMessage(
+    `Safe Build ${app.name} to Qlik Cloud?`,
+    { modal: true, detail: buildSummary(comparison.changes, files, overwritten) },
+    "Review Changes",
+    buildLabel,
+  );
+  if (choice === "Review Changes") {
+    await reviewChanges(app.name, request, comparison);
+    return;
+  }
+  await comparison.dispose();
+  if (choice !== buildLabel) {
+    return;
+  }
+  await runWithProgress(`Safe build: ${app.name}`, session, async () => {
+    const result = await buildAndRecord(session.cli(), { ...request, files, publishSheets });
+    const published =
+      result.publishedSheetIds.length > 0
+        ? ` Published ${result.publishedSheetIds.length} sheet(s).`
+        : "";
+    void vscode.window.showInformationMessage(`Built ${app.name}.${published}`);
+  });
+}
+
+function buildSummary(changes: ItemChange[], files: string[], overwritten: ItemChange[]): string {
+  const pushed = changes.filter(
+    (change) => change.localChanged && change.localFile && files.includes(change.localFile),
+  );
+  const sections = [`Your changes:\n${listItems(pushed)}`];
+  if (overwritten.length > 0) {
+    sections.unshift(
+      `Changed in the cloud since your last download, and will be overwritten:\n${listItems(overwritten)}`,
+    );
+  }
+  return sections.join("\n\n");
+}
+
+function listItems(items: ItemChange[]): string {
+  const shown = items.slice(0, 12).map((item) => `• ${describeItem(item)}`);
+  if (items.length > shown.length) {
+    shown.push(`and ${items.length - shown.length} more`);
+  }
+  return shown.join("\n");
 }
 
 async function writeAndOpenWorkflow(

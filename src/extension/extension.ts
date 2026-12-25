@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
 import { registerCommands } from "./commands";
+import { disposeComparisons } from "./compare";
 import { Session } from "./session";
 import { AutomationsProvider } from "./views/automationsProvider";
 import { ContextsProvider } from "./views/contextsProvider";
@@ -41,6 +42,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   await refreshAll();
 }
 
-export function deactivate(): void {
-  // Views and commands are disposed through extension subscriptions.
+export function deactivate(): Promise<void> {
+  return disposeComparisons();
 }

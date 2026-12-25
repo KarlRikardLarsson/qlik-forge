@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Add **Compare with Cloud** and `qlik-forge compare <appId>`: list what differs between the local files and the cloud app, and which side changed since the last download or build. The extension opens a diff for each item.
+- Safe Build in the extension now lists the changes and asks before it builds. It warns when the cloud app changed since the last download, and pushes only files with local changes.
+- `qlik-forge build` exits with code `10` when it would overwrite cloud changes that were not downloaded. Pass `--force` to build anyway.
+
 ## 0.9.0
 
 - Install or update with one command that downloads the latest GitHub Release. Merging a new version to `main` publishes the release.

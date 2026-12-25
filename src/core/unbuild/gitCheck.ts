@@ -17,6 +17,7 @@ export const defaultGitRunner: GitRunner = async (args, cwd) => {
     const { stdout, stderr } = await execFileAsync("git", args, {
       cwd,
       timeout: 15000,
+      maxBuffer: 256 * 1024 * 1024,
       windowsHide: true,
       env: { ...process.env, LC_ALL: "C" },
     });
