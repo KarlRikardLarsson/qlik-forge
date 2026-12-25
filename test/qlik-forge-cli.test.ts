@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { parseCliArgs } from "../src/cli/args";
 import { EXIT } from "../src/cli/exitCodes";
 import { runCli } from "../src/cli/run";
+import { version as packageVersion } from "../package.json";
 import { FakeCli } from "./helpers/fakeCli";
 
 const fixtureDir = join(__dirname, "fixtures", "sample-unbuild");
@@ -66,7 +67,7 @@ describe("qlik-forge CLI output and guardrails", () => {
     expect(JSON.parse(version.stdout)).toMatchObject({
       ok: true,
       command: "version",
-      data: { version: "0.8.0" },
+      data: { version: packageVersion },
     });
   });
 
