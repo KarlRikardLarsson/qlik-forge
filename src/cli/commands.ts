@@ -13,6 +13,7 @@ import {
   overwrittenBy,
   pushScript,
 } from "../core/compare/cloud";
+import { checkWorkspace, toGitHubAnnotation } from "../core/check/workspace";
 import { listContexts, useContext } from "../core/catalog";
 import { QlikCliRunner } from "../core/cli/runner";
 import { detectDataProductsCapability } from "../core/dataProducts/capability";
@@ -27,6 +28,7 @@ import { testInPersonalSandbox } from "../core/sandbox/personal";
 import { cleanUnbuild } from "../core/unbuild/pipeline";
 import type { GitRunner } from "../core/unbuild/gitCheck";
 import type { ParsedCliArgs } from "./args";
+import { EXIT } from "./exitCodes";
 import {
   resolveAppForUnbuild,
   resolveBuildDirectory,
@@ -45,6 +47,8 @@ export interface CommandResult {
   data: unknown;
   human?: string;
   exitCode?: number;
+  /** The JSON error for a non-zero exitCode. */
+  failure?: { code: string; message: string };
 }
 
 export async function executeCommand(
@@ -71,6 +75,8 @@ export async function executeCommand(
       return runPushScript(parsed, runtime, workspaceRoot, commandName);
     case "reload":
       return runReload(parsed, runtime, commandName);
+    case "check":
+      return runCheck(parsed, runtime, workspaceRoot, commandName);
     case "inspect":
       return runInspect(parsed, workspaceRoot, commandName);
     case "automations":
@@ -320,6 +326,36 @@ async function runReload(
     ? await reloadApp(runtime.cli, appId)
     : await createReload(runtime.cli, appId);
   return { command: commandName, data: record };
+}
+
+async function runCheck(
+  parsed: ParsedCliArgs,
+  runtime: CommandRuntime,
+  workspaceRoot: string,
+  commandName: string,
+): Promise<CommandResult> {
+  const { apps, findings } = await checkWorkspace(workspaceRoot, {
+    app: parsed.positionals[0],
+    since: parsed.since,
+    git: runtime.git,
+  });
+  const count = (severity: string): number =>
+    findings.filter((finding) => finding.severity === severity).length;
+  const errors = count("error");
+  const summary = `Checked ${apps} app(s): ${errors} error(s), ${count("warning")} warning(s), ${count("info")} note(s)`;
+  const lines = findings.map((finding) =>
+    parsed.github
+      ? toGitHubAnnotation(finding)
+      : `${finding.file}:${finding.line}: ${finding.severity}: ${finding.message} [${finding.rule}]`,
+  );
+  return {
+    command: commandName,
+    data: { apps, findings },
+    human: `${[...lines, summary].join("\n")}\n`,
+    ...(errors > 0
+      ? { exitCode: EXIT.CHECK_FAILED, failure: { code: "CHECK_FAILED", message: summary } }
+      : {}),
+  };
 }
 
 async function runInspect(
