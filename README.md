@@ -31,16 +31,17 @@ Use Qlik Code when you mainly edit script in the IDE. Use Qlik Forge when you ve
 
 ## Features
 
-- **Contexts view** — list `qlik context ls`, highlight the active context, switch with one click.
+- **Active tenant and folder** — shown above the list of spaces and in the status bar. Click the status bar to switch tenant. Each download records its tenant in `.qlik-forge/manifest.json`. If the active tenant is a different one, Qlik Forge shows a warning and asks before it downloads, builds, pushes, publishes, or reloads. Safe Build and Push Load Script also name the tenant before they change anything.
+- **Contexts view** — at the bottom of the sidebar. Lists `qlik context ls`, highlights the active context, and switches with one click.
 - **Connect Tenant** — guided in-extension flow that creates a `qlik-cli` context with a personal API key or OAuth M2M client, activates it, and verifies `qlik user me`. No terminal `qlik context init` required.
 - **Remove Context** — delete a local context from the Contexts view after confirmation.
-- **Spaces & Apps view** — browse `qlik space ls` and `qlik app ls`, with Clean Unbuild, Safe Build, Test in Personal Sandbox, Reload, and Open Inspector on each app.
+- **Spaces & Apps view** — browse `qlik space ls` and `qlik app ls`, with Download App, Compare with Cloud, Safe Build, Test in Personal Sandbox, Reload, and Open Inspector on each app.
 - **Download All Apps in Space** — inline and context-menu action on every space. Continues after a dirty git tree or a failed app and reports succeeded / skipped / failed.
 - **Update All Downloaded Apps** — toolbar button and Command Palette command `Qlik Forge: Update All Downloaded Apps`. Re-unbuilds every app found in `.qlik-forge/manifest.json`, `resource-map.json`, or `apps/*/src`.
-- **Local Files view** — browse the apps, load scripts, automations, and data products already in the workspace. Works without a tenant connection. Open the Inspector, Compare with Cloud, Safe Build, Reload App, or Test in Personal Sandbox from a downloaded app.
+- **Downloaded apps** — apps with files in the open folder are marked **local** in Spaces & Apps, with **Show Files in Explorer**. In the VS Code Explorer, right-click an app folder or load script to inspect, compare, build, push, or test it.
 - **Automations view** — list `qlik automation ls` (JSON, with table and `qlik workflows automation` fallback) and download one or all automations to `automations/<Automation name>.json`.
 - **Data Products view** — shown only when the active tenant has Data Products enabled (`qlikForge.hasDataProducts`). Download one or all products.
-- **Clean Unbuild** — `qlik app unbuild --app <id> --dir "apps/<App name>/src" --no-data`, then layout cleanup.
+- **Download App** (Clean Unbuild) — `qlik app unbuild --app <id> --dir "apps/<App name>/src" --no-data`, then layout cleanup.
 - **Git guard** — skip or abort when the app folder or load script has uncommitted edits (`qlikForge.unbuild.requireCleanGit`, default `true`).
 - **Compare with Cloud** — list the measures, dimensions, objects, and load script that differ from the cloud app, and open a diff for each. Shows whether you or someone in the cloud changed each item.
 - **Safe Build** — list your changes, warn about cloud changes that would be overwritten, and ask before building. Only files with local changes are pushed. Then refuse leftover `script.qvs`, `script.txt`, `variables.json`, or `variable.json` under `apps/<App>/src/`, pre-flight `qlik app object properties` with data, `qlik app build --app <id> --no-reload`, then `qlik app ls --name "<id>"` to catch stray apps.
@@ -115,9 +116,9 @@ Reload the window if the **Qlik Forge** view does not appear.
 
 1. Install qlik-cli. You do not need to run `qlik context init` in a terminal.
 2. Install this extension (see [Install](#install)).
-3. Open the **Qlik Forge** activity bar view and run **Connect Tenant** from the Contexts `+` button, the empty-state button, or the Command Palette (`Qlik Forge: Connect Tenant`).
+3. Open the **Qlik Forge** activity bar view and run **Connect Tenant** from the button in the empty view, the Contexts `+` button, or the Command Palette (`Qlik Forge: Connect Tenant`).
 4. Enter the tenant URL, confirm the context name, choose **Personal API Key** or **OAuth M2M Client**, and paste the secret into the masked input.
-5. After the connection toast, expand a space and run **Clean Unbuild** on an app, or **Download All Apps in Space**.
+5. After the connection toast, expand a space and run **Download App** on an app, or **Download All Apps in Space**.
 6. Edit the unbuilt files, then **Safe Build**. If you changed the load script, run **Push Load Script**. Use **Reload App** only when the data model or script must run.
 7. Use **Update All Downloaded Apps** to refresh every app already in the workspace.
 
@@ -155,7 +156,7 @@ The bundled skill is `skills/qlik-forge/SKILL.md`. Copy it into Cursor, Claude C
 
 If a reload fails, `reload --wait` and `sandbox` print the last 20 lines of the script log. With `--json`, `error.log` holds the full log.
 
-Exit codes: `3` dirty git, `4` Access Denied, `5` stray app, `6` forbidden file, `7` unlicensed Data Products, `8` qlik-cli not found, `9` sandbox app is not in the personal space, `10` build or push-script would overwrite cloud changes, `11` check found errors.
+Exit codes: `3` dirty git, `4` Access Denied, `5` stray app, `6` forbidden file, `7` unlicensed Data Products, `8` qlik-cli not found, `9` sandbox app is not in the personal space, `10` build or push-script would overwrite cloud changes, `11` check found errors, `13` the folder was downloaded from another tenant than the active one.
 
 ## Data Products
 
@@ -324,7 +325,7 @@ Vitest covers:
 - `qlik-forge` CLI argument parsing, `--json` output, and guardrail exit codes
 - Personal sandbox create/reuse/recreate, shared-space guardrail, reload log reporting, and manifest preservation
 - Batch skip/fail behavior
-- Sidebar sort order and local file discovery
+- Sidebar sort order, active tenant display, and folder and tenant mismatch
 - Inspector parsing against a realistic unbuilt-app fixture
 
 ## Limitations

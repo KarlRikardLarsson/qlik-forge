@@ -66,6 +66,8 @@ export interface DownloadedApp {
   appId: string;
   appName: string;
   spaceId?: string;
+  /** Host of the tenant the app was downloaded from. Missing in older downloads. */
+  tenant?: string;
   srcPath: string;
   scriptPath: string;
   autoPublish?: boolean;

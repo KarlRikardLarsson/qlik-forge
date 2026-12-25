@@ -15,6 +15,7 @@ import {
 } from "../core/compare/cloud";
 import { checkWorkspace, toGitHubAnnotation } from "../core/check/workspace";
 import { listContexts, useContext } from "../core/catalog";
+import { assertFolderTenant } from "../core/context/mismatch";
 import { QlikCliRunner } from "../core/cli/runner";
 import { detectDataProductsCapability } from "../core/dataProducts/capability";
 import { getDataProduct } from "../core/dataProducts/catalog";
@@ -24,7 +25,7 @@ import { inspectUnbuiltApp } from "../core/inspect/reader";
 import { resolveDownloadPaths } from "../core/layout/manifest";
 import { toPosixPath } from "../core/layout/paths";
 import type { BatchSummary, CliExecutor } from "../core/types";
-import { testInPersonalSandbox } from "../core/sandbox/personal";
+import { resolveSandboxApp, testInPersonalSandbox } from "../core/sandbox/personal";
 import { cleanUnbuild } from "../core/unbuild/pipeline";
 import type { GitRunner } from "../core/unbuild/gitCheck";
 import type { ParsedCliArgs } from "./args";
@@ -74,7 +75,7 @@ export async function executeCommand(
     case "push-script":
       return runPushScript(parsed, runtime, workspaceRoot, commandName);
     case "reload":
-      return runReload(parsed, runtime, commandName);
+      return runReload(parsed, runtime, workspaceRoot, commandName);
     case "check":
       return runCheck(parsed, runtime, workspaceRoot, commandName);
     case "inspect":
@@ -204,6 +205,7 @@ async function runBuild(
   if (parsed.files.length === 0) {
     throw new UsageError("build requires --files <path...>");
   }
+  await assertFolderTenant(runtime.cli, workspaceRoot, appId);
   const directory = await resolveBuildDirectory(workspaceRoot, appId, parsed.files);
   const absoluteFiles = parsed.files.map((filePath) => resolve(workspaceRoot, filePath));
   const files = buildFilesFromPaths(directory, absoluteFiles);
@@ -285,6 +287,7 @@ async function runPushScript(
   if (!appId) {
     throw new UsageError("push-script requires an app id");
   }
+  await assertFolderTenant(runtime.cli, workspaceRoot, appId);
   const app = await resolveDownloadedApp(workspaceRoot, appId);
   if (!app) {
     throw new Error(`App ${appId} is not downloaded. Run unbuild first.`);
@@ -316,12 +319,14 @@ async function runPushScript(
 async function runReload(
   parsed: ParsedCliArgs,
   runtime: CommandRuntime,
+  workspaceRoot: string,
   commandName: string,
 ): Promise<CommandResult> {
   const appId = parsed.positionals[0];
   if (!appId) {
     throw new UsageError("reload requires an app id");
   }
+  await assertFolderTenant(runtime.cli, workspaceRoot, appId);
   const record = parsed.wait
     ? await reloadApp(runtime.cli, appId)
     : await createReload(runtime.cli, appId);
@@ -438,6 +443,8 @@ async function runSandbox(
   if (!target) {
     throw new UsageError("sandbox requires an app id or name");
   }
+  const { appId } = await resolveSandboxApp(workspaceRoot, target);
+  await assertFolderTenant(runtime.cli, workspaceRoot, appId);
   const result = await testInPersonalSandbox(runtime.cli, workspaceRoot, target, {
     reload: !parsed.noReload,
   });

@@ -45,4 +45,5 @@ Exit codes:
   9  sandboxAppId is not in the personal space
   10 build or push-script would overwrite cloud changes
   11 check found errors
+  13 the folder was downloaded from another tenant than the active one
 `;

@@ -1,4 +1,3 @@
-import { join } from "node:path";
 import * as vscode from "vscode";
 import { downloadAllAutomations, downloadAutomation } from "../core/automations/download";
 import { listDataProducts } from "../core/dataProducts/catalog";
@@ -11,6 +10,7 @@ import {
 import { publishSheet, publishUnpublishedSheets } from "../core/build/safeBuild";
 import { reloadApp } from "../core/build/reload";
 import { testInPersonalSandbox } from "../core/sandbox/personal";
+import { findTenantMismatch, tenantHost } from "../core/context/mismatch";
 import { useContext } from "../core/catalog";
 import { connectTenant, formatConnectedUser, removeContext } from "../core/context/connect";
 import {
@@ -31,7 +31,7 @@ import {
   type ItemChange,
 } from "../core/compare/cloud";
 import { DirtyGitError } from "../core/errors";
-import { discoverDownloadedApps, resolveDownloadPaths } from "../core/layout/manifest";
+import { resolveDownloadPaths } from "../core/layout/manifest";
 import {
   requiredGitHubSecrets,
   type GitHubDeployAuthMode,
@@ -43,17 +43,22 @@ import { readConfig } from "./config";
 import { reviewChanges } from "./compare";
 import { InspectorPanel } from "./inspector/panel";
 import {
+  downloadedApps,
   findAnyUnbuiltDirectory,
+  findAppForPath,
   findUnbuiltDirectoryForApp,
+  findUnbuiltDirectoryForPath,
   layoutRoot,
+  localRoot,
   workspaceRoot,
 } from "./paths";
 import type { Session } from "./session";
 import type { AutomationItem } from "./views/automationsProvider";
 import type { DataProductItem } from "./views/dataProductsProvider";
-import { LocalAppItem } from "./views/localFilesProvider";
 import type { AppItem, SpaceItem } from "./views/spacesAppsProvider";
 import type { ContextItem as ContextTreeItem } from "./views/contextsProvider";
+
+type AppSource = Pick<AppItem, "app"> | vscode.Uri;
 
 export interface CommandHosts {
   session: Session;
@@ -66,6 +71,7 @@ export function registerCommands(
 ): void {
   const { session, refreshAll } = hosts;
   const { version: forgeVersion } = context.extension.packageJSON as { version: string };
+  const confirmTenant = (appId?: string): Promise<boolean> => confirmFolderTenant(hosts, appId);
 
   context.subscriptions.push(
     vscode.commands.registerCommand("qlikForge.refresh", () => refreshAll()),
@@ -95,6 +101,31 @@ export function registerCommands(
       await runWithProgress(`Switching to context ${name}`, session, async () => {
         await useContext(session.cli(), name);
       });
+      await refreshAll();
+    }),
+    vscode.commands.registerCommand("qlikForge.switchTenant", async () => {
+      const connect = { label: "$(add) Connect another tenant...", name: undefined };
+      const picked = await vscode.window.showQuickPick(
+        [
+          ...session.contexts().map((context) => ({
+            label: `${context.current ? "$(check)" : "$(cloud)"} ${context.name}`,
+            description: context.current ? "active" : "",
+            detail: context.server,
+            name: context.name,
+          })),
+          connect,
+        ],
+        { title: "Switch Tenant", placeHolder: "Choose the tenant to work in" },
+      );
+      if (!picked) {
+        return;
+      }
+      const { name } = picked;
+      if (!name) {
+        await vscode.commands.executeCommand("qlikForge.connectTenant");
+        return;
+      }
+      await runWithProgress(`Switching to ${name}`, session, () => useContext(session.cli(), name));
       await refreshAll();
     }),
     vscode.commands.registerCommand("qlikForge.connectTenant", async () => {
@@ -193,6 +224,9 @@ export function registerCommands(
       if (!root) {
         return;
       }
+      if (!(await confirmTenant(app.id))) {
+        return;
+      }
       const config = readConfig();
       await runWithProgress(`Download app: ${app.name}`, session, async () => {
         try {
@@ -239,6 +273,9 @@ export function registerCommands(
       if (!root) {
         return;
       }
+      if (!(await confirmTenant())) {
+        return;
+      }
       const config = readConfig();
       await vscode.window.withProgress(
         {
@@ -271,6 +308,9 @@ export function registerCommands(
       if (!root) {
         return;
       }
+      if (!(await confirmTenant())) {
+        return;
+      }
       const config = readConfig();
       await vscode.window.withProgress(
         {
@@ -298,7 +338,11 @@ export function registerCommands(
         },
       );
     }),
-    vscode.commands.registerCommand("qlikForge.compareWithCloud", async (item?: AppItem) => {
+    vscode.commands.registerCommand("qlikForge.compareWithCloud", async (source?: AppSource) => {
+      const item = await resolveSource(session, source);
+      if (source && !item) {
+        return;
+      }
       const target = await resolveCompareTarget(session, item);
       if (!target) {
         return;
@@ -308,19 +352,23 @@ export function registerCommands(
         void reviewChanges(target.app.name, target.request, comparison);
       });
     }),
-    vscode.commands.registerCommand("qlikForge.safeBuild", async (item?: AppItem) => {
-      const target = await resolveCompareTarget(session, item);
-      if (target) {
-        await confirmAndBuild(session, target);
-      }
-    }),
-    vscode.commands.registerCommand("qlikForge.pushScript", async (source?: AppItem | vscode.Uri) => {
-      const item = source instanceof vscode.Uri ? await appForScript(session, source) : source;
-      if (source instanceof vscode.Uri && !item) {
+    vscode.commands.registerCommand("qlikForge.safeBuild", async (source?: AppSource) => {
+      const item = await resolveSource(session, source);
+      if (source && !item) {
         return;
       }
       const target = await resolveCompareTarget(session, item);
-      if (target) {
+      if (target && (await confirmTenant(target.app.id))) {
+        await confirmAndBuild(session, target);
+      }
+    }),
+    vscode.commands.registerCommand("qlikForge.pushScript", async (source?: AppSource) => {
+      const item = await resolveSource(session, source);
+      if (source && !item) {
+        return;
+      }
+      const target = await resolveCompareTarget(session, item);
+      if (target && (await confirmTenant(target.app.id))) {
         await confirmAndPushScript(session, target);
       }
     }),
@@ -332,7 +380,8 @@ export function registerCommands(
           return;
         }
         const selector = await resolveSandboxSelector(target);
-        if (!selector) {
+        const app = target && "app" in target ? target.app : await findAppForPath(selector ?? "");
+        if (!selector || !(await confirmTenant(app?.id))) {
           return;
         }
         const config = readConfig();
@@ -378,11 +427,14 @@ export function registerCommands(
       if (!app) {
         return;
       }
+      if (!(await confirmTenant(app.id))) {
+        return;
+      }
       const config = readConfig();
       await vscode.window.withProgress(
         {
           location: vscode.ProgressLocation.Notification,
-          title: `Reloading ${app.name}`,
+          title: `Reloading ${app.name} in ${tenantName(session)}`,
           cancellable: false,
         },
         async (progress) => {
@@ -404,12 +456,13 @@ export function registerCommands(
         },
       );
     }),
-    vscode.commands.registerCommand("qlikForge.openInspector", async (item?: AppItem | LocalAppItem) => {
+    vscode.commands.registerCommand("qlikForge.openInspector", async (source?: AppSource) => {
       try {
         const config = readConfig();
         let directory: string | undefined;
-        if (item instanceof LocalAppItem) {
-          directory = item.local.srcDir;
+        const item = source instanceof vscode.Uri ? undefined : source;
+        if (source instanceof vscode.Uri) {
+          directory = await findUnbuiltDirectoryForPath(source.fsPath);
         } else if (item?.app) {
           directory = await findUnbuiltDirectoryForApp(
             item.app.id,
@@ -418,10 +471,10 @@ export function registerCommands(
           );
           if (!directory) {
             const choice = await vscode.window.showInformationMessage(
-              `No local unbuild found for ${item.app.name}. Download it first?`,
-              "Clean Unbuild",
+              `No local files found for ${item.app.name}. Download it first?`,
+              "Download App",
             );
-            if (choice === "Clean Unbuild") {
+            if (choice === "Download App") {
               await vscode.commands.executeCommand("qlikForge.cleanUnbuild", item);
               directory = await findUnbuiltDirectoryForApp(
                 item.app.id,
@@ -450,9 +503,18 @@ export function registerCommands(
         session.showError(error);
       }
     }),
+    vscode.commands.registerCommand("qlikForge.showInExplorer", async (item?: AppItem) => {
+      const app = item && (await downloadedApps()).get(item.app.id);
+      if (app) {
+        await vscode.commands.executeCommand("revealInExplorer", vscode.Uri.file(app.srcDir));
+      }
+    }),
     vscode.commands.registerCommand("qlikForge.publishSheet", async (item?: AppItem) => {
       const app = await resolveApp(item);
       if (!app) {
+        return;
+      }
+      if (!(await confirmTenant(app.id))) {
         return;
       }
       const sheetId = await vscode.window.showInputBox({
@@ -481,6 +543,9 @@ export function registerCommands(
       if (!root) {
         return;
       }
+      if (!(await confirmTenant())) {
+        return;
+      }
       const automation = item?.automation ?? (await promptAutomation());
       if (!automation) {
         return;
@@ -493,6 +558,9 @@ export function registerCommands(
     vscode.commands.registerCommand("qlikForge.downloadAllAutomations", async () => {
       const root = requireWorkspace(session);
       if (!root) {
+        return;
+      }
+      if (!(await confirmTenant())) {
         return;
       }
       await vscode.window.withProgress(
@@ -525,6 +593,9 @@ export function registerCommands(
       if (!root) {
         return;
       }
+      if (!(await confirmTenant())) {
+        return;
+      }
       const product = item?.product ?? (await promptDataProduct(session));
       if (!product) {
         return;
@@ -537,6 +608,9 @@ export function registerCommands(
     vscode.commands.registerCommand("qlikForge.downloadAllDataProducts", async () => {
       const root = requireWorkspace(session);
       if (!root) {
+        return;
+      }
+      if (!(await confirmTenant())) {
         return;
       }
       await vscode.window.withProgress(
@@ -583,7 +657,7 @@ async function resolveCompareTarget(
   const config = readConfig();
   const srcDir = await findUnbuiltDirectoryForApp(app.id, app.name, config.unbuildDirectory);
   if (!srcDir) {
-    session.showError(new Error(`No local source found for ${app.name}. Run Clean Unbuild on it first.`));
+    session.showError(new Error(`No local source found for ${app.name}. Run Download App on it first.`));
     return undefined;
   }
   const root = layoutRoot(config.unbuildDirectory);
@@ -597,6 +671,7 @@ async function resolveCompareTarget(
 async function confirmAndBuild(session: Session, target: CompareTarget): Promise<void> {
   const { app, request } = target;
   const { publishSheets } = readConfig();
+  const tenant = await readTenantName(session);
   let comparison: CloudComparison | undefined;
   await runWithProgress(`Checking ${app.name} against the cloud`, session, async () => {
     comparison = await compareWithCloud(session.cli(), request);
@@ -620,7 +695,7 @@ async function confirmAndBuild(session: Session, target: CompareTarget): Promise
   const overwritten = overwrittenBy(comparison.changes, files);
   const buildLabel = overwritten.length > 0 ? "Overwrite Cloud Changes" : "Build";
   const choice = await vscode.window.showWarningMessage(
-    `Safe Build ${app.name} to Qlik Cloud?`,
+    `Safe Build ${app.name} to ${tenant}?`,
     { modal: true, detail: buildSummary(comparison.changes, files, overwritten) },
     "Review Changes",
     buildLabel,
@@ -630,7 +705,7 @@ async function confirmAndBuild(session: Session, target: CompareTarget): Promise
     return;
   }
   await comparison.dispose();
-  if (choice !== buildLabel) {
+  if (choice !== buildLabel || !(await isStillTenant(session, tenant))) {
     return;
   }
   await runWithProgress(`Safe build: ${app.name}`, session, async () => {
@@ -639,23 +714,24 @@ async function confirmAndBuild(session: Session, target: CompareTarget): Promise
       result.publishedSheetIds.length > 0
         ? ` Published ${result.publishedSheetIds.length} sheet(s).`
         : "";
-    void vscode.window.showInformationMessage(`Built ${app.name}.${published}`);
+    void vscode.window.showInformationMessage(`Built ${app.name} in ${tenant}.${published}`);
   });
 }
 
-async function appForScript(
+/** Menu commands get a sidebar row, or the file or folder clicked in the Explorer. */
+async function resolveSource(
   session: Session,
-  uri: vscode.Uri,
+  source?: AppSource,
 ): Promise<Pick<AppItem, "app"> | undefined> {
-  const root = layoutRoot(readConfig().unbuildDirectory);
-  const app = (await discoverDownloadedApps(root)).find(
-    (entry) => entry.appId && vscode.Uri.file(join(root, entry.scriptPath)).fsPath === uri.fsPath,
-  );
-  if (!app) {
-    session.showError(new Error("This script does not belong to a downloaded app. Run Clean Unbuild on the app first."));
+  if (!(source instanceof vscode.Uri)) {
+    return source;
+  }
+  const app = await findAppForPath(source.fsPath);
+  if (!app?.id) {
+    session.showError(new Error("This file does not belong to a downloaded app. Run Download App on the app first."));
     return undefined;
   }
-  return { app: { id: app.appId, name: app.appName, spaceId: app.spaceId } };
+  return { app };
 }
 
 async function confirmAndPushScript(session: Session, target: CompareTarget): Promise<void> {
@@ -664,6 +740,7 @@ async function confirmAndPushScript(session: Session, target: CompareTarget): Pr
     session.showError(new Error("Save the load script before you push it."));
     return;
   }
+  const tenant = await readTenantName(session);
   let comparison: CloudComparison | undefined;
   await runWithProgress(`Checking the load script of ${app.name}`, session, async () => {
     comparison = await compareScriptWithCloud(session.cli(), request);
@@ -682,7 +759,7 @@ async function confirmAndPushScript(session: Session, target: CompareTarget): Pr
     ? "The script in the cloud changed since your last download, and will be overwritten.\n\n"
     : "";
   const choice = await vscode.window.showWarningMessage(
-    `Push the load script to ${app.name} in Qlik Cloud?`,
+    `Push the load script to ${app.name} in ${tenant}?`,
     {
       modal: true,
       detail: `${warning}This replaces the whole script. The data does not change until the app reloads.`,
@@ -695,7 +772,7 @@ async function confirmAndPushScript(session: Session, target: CompareTarget): Pr
     return;
   }
   await comparison.dispose();
-  if (choice !== pushLabel) {
+  if (choice !== pushLabel || !(await isStillTenant(session, tenant))) {
     return;
   }
   let pushed = false;
@@ -707,12 +784,68 @@ async function confirmAndPushScript(session: Session, target: CompareTarget): Pr
     return;
   }
   const next = await vscode.window.showInformationMessage(
-    `Pushed the load script to ${app.name}.`,
+    `Pushed the load script to ${app.name} in ${tenant}.`,
     "Reload App",
   );
   if (next === "Reload App") {
     await vscode.commands.executeCommand("qlikForge.reloadApp", { app });
   }
+}
+
+function tenantName(session: Session): string {
+  return session.tenant()?.name ?? "Qlik Cloud";
+}
+
+async function readTenantName(session: Session): Promise<string> {
+  await session.loadContexts().catch(() => undefined);
+  return tenantName(session);
+}
+
+/**
+ * Asks before working in one tenant with a folder downloaded from another.
+ * Folders from before tenants were recorded are not questioned.
+ */
+async function confirmFolderTenant(hosts: CommandHosts, appId?: string): Promise<boolean> {
+  const { session, refreshAll } = hosts;
+  const active = await readTenantName(session);
+  const root = localRoot();
+  const recorded = root ? await findTenantMismatch(root, tenantHost(session.tenant()), appId) : [];
+  if (recorded.length === 0) {
+    return true;
+  }
+  const match = session.contexts().find((context) => recorded.includes(tenantHost(context) ?? ""));
+  const switchLabel = match ? `Switch to ${match.name}` : undefined;
+  const continueLabel = `Continue in ${active}`;
+  const choice = await vscode.window.showWarningMessage(
+    `This folder belongs to another tenant. Continue in ${active}?`,
+    {
+      modal: true,
+      detail: `The apps in ${root} were downloaded from ${recorded.join(", ")}. The active tenant is ${active}.`,
+    },
+    ...(switchLabel ? [switchLabel] : []),
+    continueLabel,
+  );
+  if (match && choice === switchLabel) {
+    await runWithProgress(`Switching to ${match.name}`, session, () =>
+      useContext(session.cli(), match.name),
+    );
+    await refreshAll();
+    void vscode.window.showInformationMessage(`Switched to ${match.name}. Run the command again.`);
+    return false;
+  }
+  return choice === continueLabel;
+}
+
+/** A terminal or another window can switch the active tenant while a confirmation is open. */
+async function isStillTenant(session: Session, confirmed: string): Promise<boolean> {
+  const current = await readTenantName(session);
+  if (current === confirmed) {
+    return true;
+  }
+  session.showError(
+    new Error(`The active tenant changed from ${confirmed} to ${current}. Nothing was changed in Qlik Cloud.`),
+  );
+  return false;
 }
 
 function buildSummary(changes: ItemChange[], files: string[], overwritten: ItemChange[]): string {
@@ -776,7 +909,7 @@ async function resolveSandboxSelector(
     return target.app.id || target.app.name;
   }
   if (target instanceof vscode.Uri) {
-    return target.fsPath;
+    return (await findAppForPath(target.fsPath))?.id || target.fsPath;
   }
   return vscode.window.showInputBox({
     title: "Test in Personal Sandbox",

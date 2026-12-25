@@ -39,5 +39,6 @@ Batch and catalog commands:
 - Access Denied fails closed (exit 4) so qlik-cli cannot create an empty junk app.
 - Unlicensed Data Products fail with exit 7.
 - Personal sandbox reuses `sandboxAppId` from `.qlik-forge/manifest.json`, recreates it after a 404, and aborts if `qlik app get` metadata does not verify a personal-space app (exit 9).
+- `build`, `push-script`, `reload`, and `sandbox` refuse to run when the folder was downloaded from another tenant than the active one (exit 13). Stop and ask the user which tenant to use. Do not switch context on your own.
 
 Every command supports `--json`. Non-zero exit codes mean a guardrail or command failure; inspect `error.code` and `error.exitCode`.
