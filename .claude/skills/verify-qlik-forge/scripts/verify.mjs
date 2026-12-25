@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { createWriteStream, existsSync } from "node:fs";
-import { cp, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { createServer as createHttpServer } from "node:http";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
@@ -27,7 +27,7 @@ const { values: options, positionals } = parseArgs({
 const codeServer = process.env.CODE_SERVER ?? "code-server";
 const evidence = resolve(options.evidence);
 
-const journeys = { cli, browse, setup, connected, team, login, download, build, sandbox };
+const journeys = { cli, browse, setup, connected, team, download, build, sandbox };
 const [action = "run", ...names] = positionals;
 if (action === "doctor") {
   doctor();
@@ -114,9 +114,6 @@ async function open(name, vsix, steps, timings) {
   await seed(t.sim);
   const env = {
     ...process.env,
-    // The simulated tenants are on this computer, so a proxy must not see their requests.
-    NO_PROXY: [process.env.NO_PROXY, "127.0.0.1", "127.0.0.2"].filter(Boolean).join(),
-    no_proxy: [process.env.no_proxy, "127.0.0.1", "127.0.0.2"].filter(Boolean).join(),
     HOME: join(root, "home"),
     QLIK_SIM_DIR: t.sim,
     QLIK_SIM_LATENCY: options.latency,
@@ -284,8 +281,10 @@ function drive(t, page) {
     for (const part of [contains].flat()) {
       assert.ok(text.includes(part), `The dialog does not say "${part}":\n${text}`);
     }
+    // The next dialog can follow at once, so this waits for this one only.
+    const shown = await dialog.elementHandle();
     await dialog.getByRole("button", { name: button, exact: true }).click();
-    await dialog.waitFor({ state: "detached" });
+    await shown.waitForElementState("hidden");
   };
   t.notice = async (text) => {
     await page.locator(".notifications-toasts .notification-list-item-message").filter({ hasText: text }).first().waitFor();
@@ -391,10 +390,10 @@ async function browse(t) {
 async function setup(t) {
   const tenant = await signInServer(t);
   await writeFile(join(t.sim, "contexts.json"), "[]");
-  await writeFile(join(t.sim, "github.json"), "{}");
-  t.git("remote", "add", "origin", "https://github.com/acme/reports.git");
   await t.launch();
   const list = t.page.locator(".quick-input-list");
+  const dialog = t.page.locator(".monaco-dialog-box");
+  const github = async () => JSON.parse(await readFile(join(t.sim, "github.json"), "utf8"));
   const accept = () => t.page.keyboard.press("Enter");
   const connect = async () => {
     await t.page.getByText("You need to be a tenant admin").waitFor();
@@ -408,11 +407,15 @@ async function setup(t) {
     await t.page.locator(".welcome-view").getByRole("button", { name, exact: true }).waitFor();
   }
   await t.shot("empty-view");
-  await t.page.getByRole("button", { name: "Spaces & Apps Section" }).hover();
-  await t.page.locator(".pane-header").filter({ hasText: "Spaces & Apps" }).getByRole("button", { name: /More Actions/ }).click();
-  await t.page.getByRole("menuitem", { name: "Create Both", exact: true }).waitFor();
+  let menu = [];
+  // The editor closes an open menu when it finishes starting its extensions.
+  for (let attempt = 0; attempt < 5 && menu.length === 0; attempt += 1) {
+    await t.page.getByRole("button", { name: "Spaces & Apps Section" }).hover();
+    await t.page.locator(".pane-header").filter({ hasText: "Spaces & Apps" }).getByRole("button", { name: /More Actions/ }).click();
+    await t.page.getByRole("menuitem", { name: "Create Both", exact: true }).waitFor({ timeout: 5_000 }).catch(() => undefined);
+    menu = (await t.page.getByRole("menuitem").allInnerTexts()).map((text) => text.trim()).filter((text) => /^(Create|Set Up)/.test(text));
+  }
   await t.shot("menu");
-  const menu = (await t.page.getByRole("menuitem").allInnerTexts()).map((text) => text.trim()).filter((text) => /^(Create|Set Up)/.test(text));
   assert.deepEqual(menu, [...names, "Set Up AI Agents"]);
   await t.page.keyboard.press("Escape");
 
@@ -421,46 +424,75 @@ async function setup(t) {
   await t.page.locator(".monaco-dialog-box").waitFor();
   await t.shot("needs-context");
   await t.dialog("The GitHub integration needs a context first", "Create Both");
+
+  // GitHub comes first: this folder is not on GitHub, and nobody is signed in.
+  await writeFile(t.path("notes.txt"), "notes");
+  await writeFile(t.path(".gitignore"), "private.txt\n");
+  await writeFile(t.path("private.txt"), "private");
+  await dialog.waitFor();
+  await t.shot("not-published");
+  await t.dialog(["GitHub is not ready yet", "not connected to a repository on github.com"], "Publish to GitHub");
+  await t.dialog("The GitHub CLI is not signed in", "Sign In to GitHub");
+  await t.dialog("not connected to a repository on github.com", "Publish to GitHub");
+  await t.page.getByText("Name of the new private repository").waitFor();
+  await t.type("acme/reports");
+  await dialog.waitFor();
+  await t.shot("publish");
+  await t.dialog(["Publish this folder to acme/reports?", "notes.txt", "The repository is private"], "Publish as Private");
   await connect();
+  assert.deepEqual((await github()).created, { name: "acme/reports", private: true, files: [".gitignore", "notes.txt"] });
   const popup = t.page.waitForEvent("popup");
   await t.page.getByRole("button", { name: "Open Tenant" }).click();
   await (await popup).close();
   await t.shot("api-key");
   await t.type("admin-key");
-  await list.getByText("GitHub integration for acme/reports").waitFor();
-  await t.shot("choose-parts");
-  assert.equal(await list.locator("input:checked").count(), 2, "both parts are preselected");
-  await accept();
   await list.getByText("Development").click();
   await accept();
-  await t.page.locator(".monaco-dialog-box").waitFor();
+  await dialog.waitFor();
   await t.shot("confirm");
   assert.ok(!(await t.calls()).some((call) => / (create|rm) /.test(call.replace("context create", ""))), "nothing before the confirmation");
+
+  // GitHub fails after the client was created. Only that part is tried again.
+  await writeFile(join(t.sim, "github.json"), JSON.stringify({ ...(await github()), refuseSecrets: true }));
   await t.dialog(["Create the trusted OAuth client", "Create a secret of its own for GitHub", "GitHub, acme/reports", "Development: Can edit"], "Set Up");
-  await t.page.locator(".monaco-dialog-box").filter({ hasText: "is set up." }).waitFor();
+  await dialog.filter({ hasText: "GitHub is not connected yet." }).waitFor();
+  await t.shot("github-failed");
+  await writeFile(join(t.sim, "github.json"), JSON.stringify({ ...(await github()), refuseSecrets: false }));
+  await t.dialog(["GitHub integration: not done.", "HTTP 502", "Team login: done."], "Try GitHub Again");
+  await dialog.filter({ hasText: "is set up." }).waitFor();
   await t.shot("done");
-  await t.dialog(["uses it, as 127-team", "acme/reports is connected", "Opened a pull request", "you can delete the key"], "Copy Team Login");
-  await t.notice("Copied the team login");
+  await t.dialog(["GitHub integration: done. acme/reports is connected", "Opened a pull request", "Team login: done.", "uses it, as 127-team", "you can delete the key", "View Pull Request", "View GitHub Secrets"], "Copy Team Login");
+  await t.dialog("Copied the team login", "Cancel");
   await t.page.getByText("Tenant: 127-team").waitFor();
   const created = (await t.calls()).filter((call) => call.startsWith("oauth-client") && call.includes("create"));
-  assert.deepEqual(created.map((call) => call.split(" --")[0]), ["oauth-client create", "oauth-client client-secret create"], "one client, two secrets");
-  const github = JSON.parse(await readFile(join(t.sim, "github.json"), "utf8"));
-  assert.deepEqual(Object.keys(github.secrets), ["QLIK_TENANT_URL", "QLIK_OAUTH_CLIENT_ID", "QLIK_OAUTH_CLIENT_SECRET"]);
-  assert.equal(github.variables.QLIK_OAUTH_SECRET_HINT, "team-client s2");
-  assert.equal(github.pulls.length, 1);
+  assert.deepEqual(
+    created.map((call) => call.split(" --")[0]),
+    ["oauth-client create", "oauth-client client-secret create", "oauth-client client-secret create"],
+    "one client, also after the retry",
+  );
+  const [client] = JSON.parse(await readFile(join(t.sim, new URL(tenant).host, "clients.json"), "utf8"));
+  assert.equal(client.clientSecrets.length, 2, "the secret of the failed attempt is gone");
+  const saved = await github();
+  assert.deepEqual(Object.keys(saved.secrets), ["QLIK_TENANT_URL", "QLIK_OAUTH_CLIENT_ID", "QLIK_OAUTH_CLIENT_SECRET"]);
+  assert.match(saved.variables.QLIK_OAUTH_SECRET_HINT, /^team-client s/);
+  assert.equal(saved.pulls.length, 1);
 
-  // Without a GitHub sign-in, and with a team login that exists, nothing is preselected and nothing is required.
+  // Without a GitHub sign-in, it goes on only when the person says so.
   await rm(join(t.sim, "github.json"));
   await writeFile(join(t.sim, "contexts.json"), "[]");
   await t.command("Qlik Forge: Create Both");
+  await dialog.waitFor();
+  await t.shot("signed-out");
+  await t.dialog(["GitHub is not ready yet", "The GitHub CLI is not signed in"], "Continue Without GitHub");
   await connect();
   await t.type("admin-key");
-  await list.getByText("This tenant already has one").waitFor();
-  await t.notice("The GitHub integration is not available: The GitHub CLI is not signed in. Run gh auth login");
+  await t.pick("Create One More Secret for the Team Login");
+  await list.getByText("Development").waitFor();
+  await accept();
+  await t.dialog("Create a new secret", "Set Up");
+  await dialog.filter({ hasText: "is set up, without GitHub." }).waitFor();
   await t.shot("without-github");
-  assert.equal(await list.locator("input:checked").count(), 0);
-  await t.page.keyboard.press("Escape");
-  await t.notice("Connected 127 as Demo User");
+  await t.dialog(["GitHub integration: not done, as you chose", "Team login: done."], "Cancel");
 
   // Create Context offers an admin the team login, and nothing about GitHub.
   await writeFile(join(t.sim, "contexts.json"), "[]");
@@ -479,7 +511,8 @@ async function setup(t) {
   const done = t.page.locator(".monaco-dialog-box").filter({ hasText: "is set up." });
   await done.waitFor();
   assert.ok(!(await done.innerText()).includes("GitHub"));
-  await t.dialog("The team login is ready", "Copy Team Login");
+  await t.dialog("Team login: done.", "Copy Team Login");
+  await t.notice("Copied the team login");
 }
 
 /** With a tenant connected, no key is asked for, and a folder of another tenant is left alone. */
@@ -500,12 +533,10 @@ async function connected(t) {
   await list.getByText("Connect Another Tenant").waitFor();
   await t.shot("choose-tenant");
   await t.pick("Use the Connected Tenant (demo)");
-  await list.getByText("GitHub integration for acme/reports").waitFor();
-  await t.page.keyboard.press("Enter");
   await list.getByText("Development").click();
   await t.page.keyboard.press("Enter");
   await t.dialog("Create the trusted OAuth client", "Set Up");
-  await t.dialog(["as 127-team", "acme/reports is connected"], "Copy Team Login");
+  await t.dialog(["as 127-team", "acme/reports is connected"], "Cancel");
   assert.ok(!(await t.calls()).some((call) => call.includes("--api-key")), "no key was needed");
 
   // The team login is active now, and it cannot create clients. The admin's context still can.
@@ -516,6 +547,11 @@ async function connected(t) {
   await t.pick("Use demo");
   await t.dialog("This repository is already set up", "Cancel");
   await t.page.getByText("Tenant: 127-team").waitFor();
+
+  // The latest workflow needs no admin.
+  await t.command("Qlik Forge: Create GitHub Integration");
+  await t.pick("Update Workflow Only");
+  await waitFor("the second pull request", async () => (await github()).pulls.length === 2);
 
   // Without one, a key is used for the setup only.
   await writeFile(contexts, JSON.stringify(JSON.parse(await readFile(contexts, "utf8")).filter(({ name }) => name !== "demo")));
@@ -556,75 +592,6 @@ async function connected(t) {
   await t.dialog("This folder belongs to another tenant", "Cancel");
   assert.ok(!existsSync(join(other, "clients.json")), "nothing was created in the other tenant");
   assert.deepEqual([(await changed()).filter((call) => !call.startsWith("app ")), await github()], before);
-}
-
-/** Qlik Forge registers itself, the person logs in and approves, and qlik-cli reads as them. */
-async function login(t) {
-  const calls = [];
-  let canRegister = false;
-  let redirects;
-  const server = createHttpServer(async (request, response) => {
-    const url = new URL(request.url, "http://127.0.0.1");
-    const chunks = [];
-    for await (const chunk of request) chunks.push(chunk);
-    const text = Buffer.concat(chunks).toString();
-    const body = text ? JSON.parse(text) : Object.fromEntries(url.searchParams);
-    const send = (status, value) => {
-      response.writeHead(status, { "Content-Type": "application/json" });
-      response.end(JSON.stringify(value));
-    };
-    if (url.pathname.startsWith("/.well-known")) return send(200, { client_id_metadata_document_supported: true });
-    calls.push({ path: url.pathname, body });
-    if (url.pathname === "/oauth/register") {
-      if (!canRegister) return send(403, { errors: [{ title: "Registration is off" }] });
-      redirects = body.redirect_uris;
-      return send(201, { client_id: "dcr-1", client_secret: "dcr-secret", scope: "user_default mcp:execute offline_access" });
-    }
-    if (url.pathname === "/oauth/authorize") {
-      if (!redirects.includes(body.redirect_uri)) return send(400, "wrong redirect");
-      response.writeHead(302, { Location: `${body.redirect_uri}?${new URLSearchParams({ code: "code-1", state: body.state })}` });
-      return response.end();
-    }
-    if (body.client_secret !== "dcr-secret") return send(401, { error: "invalid_client" });
-    if (body.grant_type === "refresh_token") return send(200, { access_token: "access-2", refresh_token: "refresh-2" });
-    return send(200, { access_token: "access-1", refresh_token: "refresh-1" });
-  });
-  // code-server sends links to 127.0.0.1 through its own proxy, so this is another address of this computer.
-  await new Promise((done) => server.listen(0, "127.0.0.2", done));
-  const close = t.close;
-  t.close = async () => {
-    server.closeAllConnections();
-    server.close();
-    await close();
-  };
-  const host = `127.0.0.2:${server.address().port}`;
-  await cp(join(t.sim, DEMO), join(t.sim, host), { recursive: true });
-  const contexts = await readFile(join(t.sim, "contexts.json"), "utf8");
-  await t.launch();
-
-  const start = async () => {
-    await t.command("Qlik Forge: Test Browser Login (Preview)");
-    await t.type(`http://${host}`);
-    await t.dialog(["Log in to 127.0.0.2", "log in as one"], "Log In");
-  };
-  await start();
-  await t.dialog(["did not work all the way", "Registration is off", "Dynamic client registration"], "Cancel");
-
-  canRegister = true;
-  const popup = t.page.waitForEvent("popup");
-  await start();
-  await t.dialog("open the external website", "Open");
-  const browser = await popup;
-  await browser.getByText("You can close this tab").waitFor();
-  await browser.close();
-  await t.pick("Stock");
-  await t.page.locator(".monaco-dialog-box").getByText("The browser login works").waitFor();
-  await t.shot("works");
-  await t.dialog(["Stays logged in: yes", "Downloaded an app: yes", "Private sheets left out"], "Copy Result");
-  assert.ok(!(await t.calls()).some((call) => /access-|refresh-|dcr-secret/.test(call)), "no secret in a command");
-  assert.equal(await readFile(join(t.sim, "contexts.json"), "utf8"), contexts);
-  assert.ok(!existsSync(t.path("apps/Stock")));
-  assert.deepEqual(calls.map(({ path }) => path.split("/").at(-1)), ["register", "register", "authorize", "token", "token"]);
 }
 
 /** An admin creates the login that the team shares, and a colleague connects with it. */

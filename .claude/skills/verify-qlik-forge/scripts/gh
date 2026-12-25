@@ -3,9 +3,15 @@
 // It stores the length of a secret and not its value. Without github.json, nobody is signed in.
 const fs = require("node:fs");
 const path = require("node:path");
+const { execFileSync } = require("node:child_process");
 
 const file = path.join(process.env.QLIK_SIM_DIR, "github.json");
 const [command, target, name, ...rest] = process.argv.slice(2);
+if (command === "auth") {
+  // Runs in a terminal, so there is no input to wait for.
+  fs.writeFileSync(file, "{}");
+  process.exit(0);
+}
 const input = fs.readFileSync(0, "utf8");
 if (!fs.existsSync(file)) {
   console.error("To get started with GitHub CLI, please run: gh auth login");
@@ -14,12 +20,23 @@ if (!fs.existsSync(file)) {
 const state = { secrets: {}, variables: {}, pulls: [], ...JSON.parse(fs.readFileSync(file, "utf8")) };
 const print = (value) => console.log(JSON.stringify(value));
 const save = () => fs.writeFileSync(file, JSON.stringify(state, null, 2));
+const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 const missing = () => {
   console.error("gh: Not Found (HTTP 404)");
   process.exit(1);
 };
 
-if (command === "secret") {
+if (command === "repo") {
+  const source = rest[rest.indexOf("--source") + 1];
+  state.created = { name, private: rest.includes("--private"), files: git(source, "ls-tree", "-r", "--name-only", "HEAD").split("\n") };
+  git(source, "remote", "add", "origin", `https://github.com/${name}.git`);
+  save();
+} else if (command === "api" && target === "user") {
+  print({ login: "acme", id: 7 });
+} else if (command === "secret" && state.refuseSecrets) {
+  console.error("HTTP 502");
+  process.exit(1);
+} else if (command === "secret") {
   state.secrets[name] = input.length;
   save();
 } else if (command === "variable") {

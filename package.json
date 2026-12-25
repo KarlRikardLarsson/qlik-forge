@@ -2,7 +2,7 @@
   "name": "qlik-forge",
   "displayName": "Qlik Forge",
   "description": "A modern, git- and AI-agent-friendly VS Code / Cursor extension that wraps qlik-cli for unbuild, safe build, reload, automations, data products, and app inspection.",
-  "version": "0.17.2",
+  "version": "0.18.0",
   "publisher": "qlik-forge",
   "icon": "media/icon.png",
   "license": "MIT",
@@ -39,7 +39,6 @@
     "onCommand:qlikForge.refresh",
     "onCommand:qlikForge.connectTenant",
     "onCommand:qlikForge.createContextAndGitHub",
-    "onCommand:qlikForge.testBrowserLogin",
     "onCommand:qlikForge.createTeamLogin",
     "onCommand:qlikForge.generateGitHubDeployWorkflow",
     "onCommand:qlikForge.openInspector",
@@ -159,11 +158,6 @@
         "title": "Update All Downloaded Apps",
         "category": "Qlik Forge",
         "icon": "$(cloud-download)"
-      },
-      {
-        "command": "qlikForge.testBrowserLogin",
-        "title": "Test Browser Login (Preview)",
-        "category": "Qlik Forge"
       },
       {
         "command": "qlikForge.createTeamLogin",
