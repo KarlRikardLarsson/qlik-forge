@@ -73,122 +73,168 @@ export function renderInspectorHtml(
       cursor: pointer;
     }
     button:hover { background: var(--vscode-button-secondaryHoverBackground); }
-    a.file {
-      color: var(--vscode-textLink-foreground);
-      cursor: pointer;
-      text-decoration: none;
-      font-size: 12px;
-    }
-    a.file:hover { text-decoration: underline; }
     .empty { color: var(--vscode-descriptionForeground); padding: 8px 0; }
-    .objects { margin: 8px 0 0; padding-left: 16px; color: var(--vscode-descriptionForeground); }
+    .toolbar input { max-width: 720px; }
+    .summary { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 14px; }
+    .summary a, a.name { color: var(--vscode-textLink-foreground); cursor: pointer; text-decoration: none; }
+    .summary a:hover, a.name:hover { text-decoration: underline; }
+    a:focus-visible, button:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
+    .card .muted { margin: 0; }
+    .list { list-style: none; margin: 8px 0 0; padding: 0; }
+    .list li { padding: 6px 0; border-top: 1px solid var(--vscode-panel-border); }
+    .fields { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 4px 0 0; }
+    .fields dt { color: var(--vscode-descriptionForeground); }
+    .fields dd { margin: 0; word-break: break-word; }
+    code { font-family: var(--vscode-editor-font-family); font-size: var(--vscode-editor-font-size); }
   </style>
 </head>
 <body>
   <h1 id="app-title"></h1>
   <p class="muted" id="app-dir"></p>
+  <nav class="summary" id="summary"></nav>
   <div class="toolbar">
-    <input id="filter" type="search" placeholder="Filter measures, dimensions, sheets…" />
+    <input id="filter" type="search" aria-label="Filter" placeholder="Filter script tabs, tables, charts, fields, expressions…" />
   </div>
-  <section>
-    <h2>Master measures</h2>
-    <div id="measures"></div>
-  </section>
-  <section>
-    <h2>Master dimensions</h2>
-    <div id="dimensions"></div>
-  </section>
-  <section>
-    <h2>Sheets & objects</h2>
-    <div id="sheets"></div>
-  </section>
+  <main id="content"></main>
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
     const data = ${payload};
     const filterEl = document.getElementById("filter");
+    const contentEl = document.getElementById("content");
     document.getElementById("app-title").textContent = data.appTitle;
     document.getElementById("app-dir").textContent = data.directory;
 
-    function matches(text, query) {
-      return !query || text.toLowerCase().includes(query);
-    }
+    const sections = [
+      { id: "script", label: "Load script", one: "script tab", many: "script tabs", count: data.script ? data.script.sections.length : 0, render: renderScript },
+      { id: "sheets", label: "Sheets & objects", one: "sheet", many: "sheets", count: data.sheets.length, render: renderSheets },
+      { id: "measures", label: "Master measures", one: "master measure", many: "master measures", count: data.measures.length, render: renderMeasures },
+      { id: "dimensions", label: "Master dimensions", one: "master dimension", many: "master dimensions", count: data.dimensions.length, render: renderDimensions },
+      { id: "visualizations", label: "Master visualizations", one: "master visualization", many: "master visualizations", count: data.masterObjects.length, render: renderVisualizations },
+    ];
+    const present = sections.filter((section) => section.count > 0);
+    const absent = sections.filter((section) => section.count === 0);
 
-    function copy(text) {
-      vscode.postMessage({ type: "copy", text });
-    }
-
-    function openFile(path) {
-      vscode.postMessage({ type: "open", path });
-    }
+    document.getElementById("summary").innerHTML = present.map((section) =>
+      \`<a href="#\${section.id}">\${section.count} \${section.count === 1 ? section.one : section.many}</a>\`
+    ).join("");
 
     function render() {
-      const query = (filterEl.value || "").trim().toLowerCase();
-      renderMeasures(query);
-      renderDimensions(query);
-      renderSheets(query);
+      const query = filterEl.value.trim().toLowerCase();
+      const html = present.map((section) => {
+        const inner = section.render(query);
+        return inner ? \`<section id="\${section.id}"><h2>\${escapeHtml(section.label)}</h2>\${inner}</section>\` : "";
+      }).join("");
+      const missing = absent.length && !query
+        ? \`<p class="empty">Not in the local files: \${escapeHtml(absent.map((section) => section.label.toLowerCase()).join(", "))}.</p>\`
+        : "";
+      contentEl.innerHTML = (html || (query ? '<p class="empty">Nothing matches the filter.</p>' : "")) + missing;
     }
 
-    function renderMeasures(query) {
-      const root = document.getElementById("measures");
-      const items = data.measures.filter((item) =>
-        matches([item.title, item.expression, item.description, item.tags.join(" ")].join(" "), query)
-      );
-      root.innerHTML = items.length ? items.map((item) => \`
-        <article class="card">
-          <div class="row">
-            <div>
-              <div class="title">\${escapeHtml(item.title)}</div>
-              <div class="muted">\${escapeHtml(item.description || "No description")}</div>
-            </div>
-            <button data-copy="\${escapeAttr(item.expression)}">Copy</button>
-          </div>
-          <div class="expr">\${escapeHtml(item.expression)}</div>
-          <div class="tags">\${item.tags.map((tag) => \`<span class="tag">\${escapeHtml(tag)}</span>\`).join("")}</div>
-          <div><a class="file" data-open="\${escapeAttr(item.filePath)}">Open file</a></div>
-        </article>
-      \`).join("") : '<div class="empty">No master measures</div>';
+    function matches(parts, query) {
+      return !query || parts.join(" ").toLowerCase().includes(query);
     }
 
-    function renderDimensions(query) {
-      const root = document.getElementById("dimensions");
-      const items = data.dimensions.filter((item) =>
-        matches([item.title, item.fieldDefs.join(" "), item.description, item.tags.join(" ")].join(" "), query)
-      );
-      root.innerHTML = items.length ? items.map((item) => \`
-        <article class="card">
-          <div class="row">
-            <div>
-              <div class="title">\${escapeHtml(item.title)}</div>
-              <div class="muted">\${escapeHtml(item.description || "No description")}</div>
-            </div>
-            <button data-copy="\${escapeAttr(item.fieldDefs.join(", "))}">Copy</button>
-          </div>
-          <div class="expr">\${escapeHtml(item.fieldDefs.join(", "))}</div>
-          <div class="tags">\${item.tags.map((tag) => \`<span class="tag">\${escapeHtml(tag)}</span>\`).join("")}</div>
-          <div><a class="file" data-open="\${escapeAttr(item.filePath)}">Open file</a></div>
-        </article>
-      \`).join("") : '<div class="empty">No master dimensions</div>';
+    function link(label, path, target) {
+      const line = target && target.line ? \` data-line="\${target.line}"\` : "";
+      const find = target && target.find ? \` data-find="\${escapeHtml(target.find)}"\` : "";
+      return \`<a class="name" href="#" data-open="\${escapeHtml(path)}"\${line}\${find}>\${escapeHtml(label)}</a>\`;
+    }
+
+    function renderScript(query) {
+      const script = data.script;
+      const tabs = script.sections.filter((tab) => matches([tab.title], query));
+      const lists = [
+        ["Connections", script.connections],
+        ["Reads from", script.reads],
+        ["Writes to", script.writes],
+      ].map(([label, names]) => [label, names.filter((name) => matches([name], query))])
+        .filter(([, names]) => names.length);
+      const rows = lists.map(([label, names]) =>
+        \`<dt>\${label}</dt><dd>\${names.map((name) => \`<div><code>\${escapeHtml(name)}</code></div>\`).join("")}</dd>\`
+      ).join("");
+      if (!tabs.length && !rows) return "";
+      return \`<article class="card">
+        <div class="row">
+          <div>\${link("Open load script", script.filePath)}</div>
+          <span class="muted">\${countLines(script.lineCount)}</span>
+        </div>
+        \${rows ? \`<dl class="fields">\${rows}</dl>\` : ""}
+        <ul class="list">\${tabs.map((tab) =>
+          \`<li class="row">\${link(tab.title, script.filePath, { line: tab.line })}<span class="muted">\${countLines(tab.lineCount)}</span></li>\`
+        ).join("")}</ul>
+      </article>\`;
+    }
+
+    function countLines(count) {
+      return count + (count === 1 ? " line" : " lines");
     }
 
     function renderSheets(query) {
-      const root = document.getElementById("sheets");
-      const items = data.sheets.filter((item) =>
-        matches([item.title, item.description, item.objects.map((object) => object.title + " " + object.type).join(" ")].join(" "), query)
-      );
-      root.innerHTML = items.length ? items.map((item) => \`
-        <article class="card">
+      return data.sheets.map((sheet) => {
+        const whole = matches([sheet.title, sheet.description], query);
+        const objects = whole ? sheet.objects : sheet.objects.filter((object) => matches(objectText(object), query));
+        if (!whole && !objects.length) return "";
+        const details = [sheet.description, sheet.objectCount === 1 ? "1 object" : sheet.objectCount + " objects"].filter(Boolean).join(" · ");
+        return \`<article class="card">
+          <div class="title">\${link(sheet.title, sheet.filePath)}</div>
+          <div class="muted">\${escapeHtml(details)}</div>
+          \${objects.length ? \`<ul class="list">\${objects.map((object) => \`<li>\${renderObject(object, sheet.filePath)}</li>\`).join("")}</ul>\` : ""}
+        </article>\`;
+      }).join("");
+    }
+
+    function renderVisualizations(query) {
+      return data.masterObjects
+        .filter((object) => matches([object.description, ...objectText(object)], query))
+        .map((object) => \`<article class="card">
+          \${renderObject(object, object.filePath)}
+          \${object.description ? \`<div class="muted">\${escapeHtml(object.description)}</div>\` : ""}
+        </article>\`).join("");
+    }
+
+    function objectText(object) {
+      return [object.title, object.type, ...[...object.dimensions, ...object.measures].flatMap((field) => [field.label, field.expression])];
+    }
+
+    function renderObject(object, filePath) {
+      const untitled = object.title === object.id;
+      const note = [object.type, untitled ? "no title, id " + object.id : "", object.masterObjectId ? "master visualization" : ""].filter(Boolean).join(" · ");
+      const rows = [["Dimensions", object.dimensions], ["Measures", object.measures]]
+        .filter(([, fields]) => fields.length)
+        .map(([label, fields]) => \`<dt>\${label}</dt><dd>\${fields.map(renderField).join("")}</dd>\`)
+        .join("");
+      return \`<div>\${link(untitled ? "Untitled " + object.type : object.title, filePath, { find: object.id })} <span class="muted">\${escapeHtml(note)}</span></div>
+        \${rows ? \`<dl class="fields">\${rows}</dl>\` : ""}\`;
+    }
+
+    function renderField(field) {
+      const expression = field.expression && field.expression !== field.label ? \` <code>\${escapeHtml(field.expression)}</code>\` : "";
+      const master = field.masterItemId ? ' <span class="muted">master item</span>' : "";
+      return \`<div>\${escapeHtml(field.label)}\${expression}\${master}</div>\`;
+    }
+
+    function renderMeasures(query) {
+      return renderMasterItems(data.measures, (item) => item.expression, query);
+    }
+
+    function renderDimensions(query) {
+      return renderMasterItems(data.dimensions, (item) => item.fieldDefs.join(", "), query);
+    }
+
+    function renderMasterItems(items, expressionOf, query) {
+      return items
+        .filter((item) => matches([item.title, expressionOf(item), item.description, ...item.tags], query))
+        .map((item) => \`<article class="card">
           <div class="row">
             <div>
-              <div class="title">\${escapeHtml(item.title)}</div>
-              <div class="muted">\${escapeHtml(item.description || "No description")} · \${item.objectCount} objects</div>
+              <div class="title">\${link(item.title, item.filePath, { find: item.id })}</div>
+              <div class="muted">\${escapeHtml(item.description || "No description")}</div>
             </div>
-            <a class="file" data-open="\${escapeAttr(item.filePath)}">Open file</a>
+            <button data-copy="\${escapeHtml(expressionOf(item))}">Copy</button>
           </div>
-          <ul class="objects">
-            \${item.objects.map((object) => \`<li>\${escapeHtml(object.title)} <span class="muted">(\${escapeHtml(object.type)})</span></li>\`).join("")}
-          </ul>
-        </article>
-      \`).join("") : '<div class="empty">No sheets</div>';
+          <div class="expr">\${escapeHtml(expressionOf(item))}</div>
+          \${item.tags.length ? \`<div class="tags">\${item.tags.map((tag) => \`<span class="tag">\${escapeHtml(tag)}</span>\`).join("")}</div>\` : ""}
+        </article>\`).join("");
     }
 
     function escapeHtml(value) {
@@ -196,20 +242,25 @@ export function renderInspectorHtml(
         .replace(/&/g, "&amp;")
         .replace(/</g, "&lt;")
         .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
     }
 
-    function escapeAttr(value) {
-      return escapeHtml(value).replace(/'/g, "&#39;");
-    }
-
-    document.body.addEventListener("click", (event) => {
+    contentEl.addEventListener("click", (event) => {
       const target = event.target;
       if (!(target instanceof HTMLElement)) return;
-      const copyValue = target.getAttribute("data-copy");
-      const openValue = target.getAttribute("data-open");
-      if (copyValue !== null) copy(copyValue);
-      if (openValue) openFile(openValue);
+      if (target.dataset.copy !== undefined) {
+        vscode.postMessage({ type: "copy", text: target.dataset.copy });
+      }
+      if (target.dataset.open) {
+        event.preventDefault();
+        vscode.postMessage({
+          type: "open",
+          path: target.dataset.open,
+          line: target.dataset.line ? Number(target.dataset.line) : undefined,
+          find: target.dataset.find,
+        });
+      }
     });
 
     filterEl.addEventListener("input", render);
