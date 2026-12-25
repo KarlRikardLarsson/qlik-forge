@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
+import { isIPv4, type AddressInfo } from "node:net";
 import { redactSecretsInText } from "../cli/redact";
 import { QlikForgeError } from "../errors";
 import { asArray, asRecord, extractJsonPayload, readBoolean, readString } from "../parsers/json";
@@ -31,7 +31,7 @@ export interface Tokens {
 /** The tenant's origin. A token must not travel over http, except to this computer. */
 export function loginOrigin(tenantUrl: string): string {
   const { origin, protocol, hostname } = new URL(tenantUrl);
-  if (protocol !== "https:" && !hostname.startsWith("127.0.0.")) {
+  if (protocol !== "https:" && !(isIPv4(hostname) && hostname.startsWith("127."))) {
     throw new BrowserLoginError("The tenant URL must start with https:// to log in.");
   }
   return origin;
