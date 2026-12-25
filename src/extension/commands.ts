@@ -65,6 +65,7 @@ export function registerCommands(
   hosts: CommandHosts,
 ): void {
   const { session, refreshAll } = hosts;
+  const { version: forgeVersion } = context.extension.packageJSON as { version: string };
 
   context.subscriptions.push(
     vscode.commands.registerCommand("qlikForge.refresh", () => refreshAll()),
@@ -162,7 +163,7 @@ export function registerCommands(
       }
 
       try {
-        await writeAndOpenWorkflow(root, auth.authMode, false);
+        await writeAndOpenWorkflow(root, auth.authMode, forgeVersion, false);
       } catch (error) {
         if (!(error instanceof WorkflowExistsError)) {
           session.showError(error);
@@ -177,7 +178,7 @@ export function registerCommands(
           return;
         }
         try {
-          await writeAndOpenWorkflow(root, auth.authMode, true);
+          await writeAndOpenWorkflow(root, auth.authMode, forgeVersion, true);
         } catch (overwriteError) {
           session.showError(overwriteError);
         }
@@ -738,9 +739,10 @@ function listItems(items: ItemChange[]): string {
 async function writeAndOpenWorkflow(
   root: string,
   authMode: GitHubDeployAuthMode,
+  forgeVersion: string,
   overwrite: boolean,
 ): Promise<void> {
-  const result = await writeGitHubDeployWorkflow(root, authMode, { overwrite });
+  const result = await writeGitHubDeployWorkflow(root, authMode, forgeVersion, { overwrite });
   const document = await vscode.workspace.openTextDocument(result.path);
   await vscode.window.showTextDocument(document);
   const secrets = requiredGitHubSecrets(authMode).join(", ");

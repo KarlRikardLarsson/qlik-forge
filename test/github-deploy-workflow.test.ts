@@ -22,7 +22,7 @@ async function tempWorkspace(): Promise<string> {
 
 describe("GitHub deploy workflow generator", () => {
   it("generates an OAuth M2M workflow with CI secrets and safe build flags", () => {
-    const yaml = generateGitHubDeployWorkflow("oauth");
+    const yaml = generateGitHubDeployWorkflow("oauth", "1.2.3");
     expect(requiredGitHubSecrets("oauth")).toEqual([
       "QLIK_TENANT_URL",
       "QLIK_OAUTH_CLIENT_ID",
@@ -39,7 +39,7 @@ describe("GitHub deploy workflow generator", () => {
   });
 
   it("generates an API key workflow with CI secrets and safe build flags", () => {
-    const yaml = generateGitHubDeployWorkflow("api-key");
+    const yaml = generateGitHubDeployWorkflow("api-key", "1.2.3");
     expect(requiredGitHubSecrets("api-key")).toEqual(["QLIK_TENANT_URL", "QLIK_API_KEY"]);
     expect(yaml).toContain("QLIK_API_KEY");
     expect(yaml).toContain("--api-key");
@@ -51,21 +51,23 @@ describe("GitHub deploy workflow generator", () => {
 
   it("refuses to overwrite an existing workflow unless asked", async () => {
     const root = await tempWorkspace();
-    const first = await writeGitHubDeployWorkflow(root, "oauth");
+    const first = await writeGitHubDeployWorkflow(root, "oauth", "1.2.3");
     expect(await readFile(first.path, "utf8")).toContain("OAuth M2M secrets");
 
-    await expect(writeGitHubDeployWorkflow(root, "api-key")).rejects.toBeInstanceOf(
+    await expect(writeGitHubDeployWorkflow(root, "api-key", "1.2.3")).rejects.toBeInstanceOf(
       WorkflowExistsError,
     );
     expect(await readFile(first.path, "utf8")).toContain("OAuth M2M secrets");
 
-    const overwritten = await writeGitHubDeployWorkflow(root, "api-key", { overwrite: true });
+    const overwritten = await writeGitHubDeployWorkflow(root, "api-key", "1.2.3", { overwrite: true });
     expect(await readFile(overwritten.path, "utf8")).toContain("API key secret");
   });
 });
 
 function assertSafeBuildWorkflow(yaml: string): void {
   expect(yaml).toContain("pull_request");
+  expect(yaml).toContain("releases/download/v1.2.3/qlik-forge.vsix");
+  expect(yaml).toContain("cli.js check --since HEAD^1 --github");
   expect(yaml).toContain("script.qvs");
   expect(yaml).toContain("script.txt");
   expect(yaml).toContain("variables.json");
