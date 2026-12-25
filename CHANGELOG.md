@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Add app checks for broken references to master items, duplicate ids, names, and definitions, missing descriptions, invalid JSON, and passwords in load scripts. They appear in the Problems panel, and `qlik-forge check` runs them from the command line. Turn them off in the editor with `qlikForge.checks.enabled`.
+- The generated deploy workflow runs the checks on pull requests and reports only new problems. New errors fail the check. Run Generate GitHub Deploy Workflow again to add this to an existing workflow.
+
 ## 0.10.0
 
 - When a reload fails, show the script log. **Reload App** and the personal sandbox write the full log to the Qlik Forge output and offer **Show Log**. `qlik-forge reload --wait` and `sandbox` print the last 20 lines, and return the full log in `error.log` with `--json`.

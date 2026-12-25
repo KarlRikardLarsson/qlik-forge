@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { AppChecks } from "./checks";
 import { registerCommands } from "./commands";
 import { disposeComparisons } from "./compare";
 import { Session } from "./session";
@@ -15,6 +16,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const spacesAppsProvider = new SpacesAppsProvider(session);
   const localFilesProvider = new LocalFilesProvider();
   const automationsProvider = new AutomationsProvider(session);
+  const checks = new AppChecks(session);
   const dataProductsProvider = new DataProductsProvider(session);
 
   const refreshAll = async (): Promise<void> => {
@@ -29,6 +31,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   context.subscriptions.push(
     output,
+    checks,
     vscode.window.registerTreeDataProvider("qlikForge.contexts", contextsProvider),
     vscode.window.registerTreeDataProvider("qlikForge.spacesApps", spacesAppsProvider),
     localFilesProvider,
@@ -37,11 +40,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.window.registerTreeDataProvider("qlikForge.dataProducts", dataProductsProvider),
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (event.affectsConfiguration("qlikForge")) {
+        checks.restart();
         void refreshAll();
       }
     }),
   );
 
+  checks.restart();
   registerCommands(context, { session, refreshAll });
   await vscode.commands.executeCommand("setContext", "qlikForge.hasDataProducts", false);
   await refreshAll();
