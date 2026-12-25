@@ -1,9 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.12.0
 
 - Fix **Test in Personal Sandbox** stopping with "could not be verified as a personal-space app". Qlik Cloud leaves out the space for apps in the personal space, so Qlik Forge now looks for the app in the list of personal apps. Apps in shared and managed spaces are still refused.
 - A failed sandbox attempt no longer leaves an extra `[Sandbox]` app behind each time. The next attempt reuses the app that was created.
+- App rows show only daily actions: **Download App**, or **Show Files in Explorer** and **Safe Build**. The rest is in the right-click menu.
+- Published apps in managed spaces have no buttons on the row. Right-click to download a copy, or to reload after a confirmation.
+- App rows show the number of errors or warnings from the app checks, and **Show Problems** opens them.
+- Fix a download that could write into the folder of another app with the same name when only `resource-map.json` recorded that app.
 
 ## 0.11.0
 
