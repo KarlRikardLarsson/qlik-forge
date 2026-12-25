@@ -102,6 +102,8 @@ export interface ReloadRecord {
   status: string;
   errorMessage?: string;
   errorCode?: string;
+  /** Qlik Cloud's short summary of the outcome, not the full script log. */
+  log?: string;
 }
 
 export interface MasterMeasure {

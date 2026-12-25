@@ -99,6 +99,7 @@ export async function runCli(argv: string[], runtime: CliRuntime = {}): Promise<
       writeOut,
       writeErr,
       () => ({ exitCode: mapped.exitCode, stdout, stderr }),
+      mapped.log,
     );
   }
 }
@@ -112,9 +113,10 @@ function writeFailure(
   writeOut: (text: string) => void,
   writeErr: (text: string) => void,
   done: () => CliRunResult,
+  log?: string[],
 ): CliRunResult {
   if (json) {
-    writeOut(formatJson({ ok: false, command, error: { code, message, exitCode } }));
+    writeOut(formatJson({ ok: false, command, error: { code, message, exitCode, log } }));
   } else {
     writeErr(`${message}\n`);
   }

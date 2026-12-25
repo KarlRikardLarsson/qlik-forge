@@ -1,6 +1,6 @@
-import { reloadCreateArgs, reloadGetArgs } from "../cli/commands";
+import { reloadCreateArgs, reloadGetArgs, reloadLogArgs } from "../cli/commands";
 import { combinedOutput } from "../cli/runner";
-import { CliCommandError } from "../errors";
+import { CliCommandError, ReloadFailedError } from "../errors";
 import {
   isReloadActive,
   isReloadFailure,
@@ -41,11 +41,33 @@ export async function reloadApp(
   options: ReloadOptions = {},
 ): Promise<ReloadRecord> {
   const initial = await createReload(cli, appId);
-  return pollReload(cli, initial.id, options);
+  return pollReload(cli, appId, initial.id, options);
+}
+
+/** The full script log, or Qlik Cloud's short summary when the full log is not available. */
+async function fetchReloadLog(
+  cli: CliExecutor,
+  appId: string,
+  record: ReloadRecord,
+): Promise<string[]> {
+  // The reload has already failed: a missing log must not hide that error.
+  const result = await cli
+    .run(reloadLogArgs(appId, record.id), { timeoutMs: 60_000 })
+    .catch(() => undefined);
+  const full = result?.exitCode === 0 ? logLines(result.stdout) : [];
+  return full.length > 0 ? full : logLines(record.log);
+}
+
+export function logLines(log = ""): string[] {
+  return log
+    .split(/\r?\n/)
+    .map((line) => line.trimEnd())
+    .filter((line) => line.length > 0);
 }
 
 export async function pollReload(
   cli: CliExecutor,
+  appId: string,
   reloadId: string,
   options: ReloadOptions = {},
 ): Promise<ReloadRecord> {
@@ -72,10 +94,7 @@ export async function pollReload(
       return record;
     }
     if (isReloadFailure(record.status)) {
-      throw new CliCommandError(
-        "qlik reload get",
-        record.errorMessage ?? `Reload ended with status ${record.status}`,
-      );
+      throw new ReloadFailedError(appId, record, await fetchReloadLog(cli, appId, record));
     }
     if (!isReloadActive(record.status) && record.status !== "SUCCEEDED") {
       throw new CliCommandError("qlik reload get", `Unexpected reload status ${record.status}`);

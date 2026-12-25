@@ -16,7 +16,7 @@ Use `qlik-forge` for Qlik Cloud app work. Call `qlik-forge ... --json` and read 
 5. `qlik-forge compare <appId> --json` to see what differs from the cloud app and which side changed.
 6. `qlik-forge build <appId> --files <path...> --json` to Safe Build only the changed files.
 7. `qlik-forge push-script <appId> --json` after editing `qlik cloud/<App>.app.qvs`. `build` never sends the script.
-8. `qlik-forge reload <appId> --wait --json` only when the load script or data model must run.
+8. `qlik-forge reload <appId> --wait --json` only when the load script or data model must run. If it fails, read the end of `error.log` for the cause.
 9. `qlik-forge sandbox <appIdOrName> --json` to push the full local app into a personal sandbox and reload it. This never writes to the development `appId` used by CI.
 
 Batch and catalog commands:

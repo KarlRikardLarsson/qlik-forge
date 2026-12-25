@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- When a reload fails, show the script log. **Reload App** and the personal sandbox write the full log to the Qlik Forge output and offer **Show Log**. `qlik-forge reload --wait` and `sandbox` print the last 20 lines, and return the full log in `error.log` with `--json`.
+- Fix garbled characters such as `å` in long qlik-cli output.
 - Add **Push Load Script** and `qlik-forge push-script <appId>`: replace the load script of the development app after a diff and a confirmation. It does not reload the app. Exits with code `10` if the cloud script changed since the last download, unless `--force` is set.
 - The generated deploy workflow can push changed load scripts. Set `deployScript` to `true` in `.qlik-forge/manifest.json`, then run Generate GitHub Deploy Workflow again.
 - Add **Compare with Cloud** and `qlik-forge compare <appId>`: list what differs between the local files and the cloud app, and which side changed since the last download or build. The extension opens a diff for each item.

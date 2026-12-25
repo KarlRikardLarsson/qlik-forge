@@ -5,20 +5,18 @@ import {
   appCreatePersonalArgs,
   appGetArgs,
   appScriptSetArgs,
-  reloadListLogArgs,
   spaceGetArgs,
 } from "../cli/commands";
 import { combinedOutput } from "../cli/runner";
-import { AccessDeniedError, CliCommandError, SandboxReloadError, SandboxSpaceError } from "../errors";
+import { AccessDeniedError, CliCommandError, ReloadFailedError, SandboxReloadError, SandboxSpaceError } from "../errors";
 import { discoverDownloadedApps, updateSandboxApp } from "../layout/manifest";
 import { relativeWorkspacePath, toPosixPath } from "../layout/paths";
 import { isAccessDeniedResult } from "../parsers/access";
 import { parseApp, parseAppId, parseAppSpaceMetadata } from "../parsers/apps";
 import { parseSpace } from "../parsers/spaces";
-import { asArray, asRecord, extractJsonPayload, readString } from "../parsers/json";
 import type { CliExecutor, DownloadedApp, ReloadRecord } from "../types";
 import { safeBuild } from "../build/safeBuild";
-import { reloadApp, type ReloadOptions } from "../build/reload";
+import { logLines, reloadApp, type ReloadOptions } from "../build/reload";
 
 export interface SandboxSelector {
   appId?: string;
@@ -99,11 +97,9 @@ export async function testInPersonalSandbox(
     try {
       reload = await reloadApp(cli, sandbox.sandboxAppId, options.reloadOptions);
     } catch (error) {
-      reloadLog = await fetchLatestReloadLog(cli, sandbox.sandboxAppId);
-      const status = error instanceof Error ? error.message : String(error);
-      throw new SandboxReloadError(sandbox.sandboxAppId, "FAILED", reloadLog, status);
+      throw error instanceof ReloadFailedError ? new SandboxReloadError(error) : error;
     }
-    reloadLog = await fetchLatestReloadLog(cli, sandbox.sandboxAppId);
+    reloadLog = logLines(reload.log);
   }
 
   return {
@@ -239,20 +235,6 @@ async function setSandboxScript(cli: CliExecutor, sandboxAppId: string, scriptPa
   if (result.exitCode !== 0) {
     throw new CliCommandError("qlik app script set", combinedOutput(result) || `exit ${result.exitCode}`);
   }
-}
-
-export async function fetchLatestReloadLog(cli: CliExecutor, appId: string): Promise<string[]> {
-  const result = await cli.run(reloadListLogArgs(appId), { timeoutMs: 30_000 });
-  if (result.exitCode !== 0) {
-    return [];
-  }
-  const json = extractJsonPayload(result.stdout || result.stderr);
-  const first = asArray(json)[0] ?? asRecord(json);
-  const log = readString(asRecord(first), ["log", "Log"]) ?? "";
-  return log
-    .split(/\r?\n/)
-    .map((line) => line.trimEnd())
-    .filter((line) => line.length > 0);
 }
 
 async function resolveCloudUrl(cli: CliExecutor, sandboxAppId: string): Promise<string | undefined> {
