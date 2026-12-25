@@ -16,7 +16,7 @@ import {
   type Sleep,
 } from "../cloud/oauthClient";
 import { listApps, listContexts, listSpaces } from "../catalog";
-import { tenantHost } from "../context/mismatch";
+import { findTenantMismatch, tenantHost } from "../context/mismatch";
 import { normalizeTenantUrl } from "../context/tenant";
 import { QlikForgeError } from "../errors";
 import { discoverDownloadedApps, readForgeManifest } from "../layout/manifest";
@@ -94,6 +94,17 @@ const SECRET_HINT_VARIABLE = "QLIK_OAUTH_SECRET_HINT";
 export const NO_APPS_WARNING =
   "No apps are downloaded to this folder yet, so the client gets no access to any space. Run this again after you download apps.";
 
+/** The folder or its repository belongs to another tenant. Nothing was changed. */
+export class WrongFolderError extends QlikForgeError {
+  constructor(
+    reason: string,
+    readonly help = "",
+  ) {
+    super("WRONG_FOLDER", reason);
+    this.name = "WrongFolderError";
+  }
+}
+
 /** Earlier versions gave every repository a client of its own. */
 function repositoryClientName(repository: string): string {
   return `Qlik Forge deploy: ${repository}`;
@@ -103,22 +114,40 @@ export async function planDeploySetup(
   cli: CliExecutor,
   root: string,
   gh: GitHubCli = defaultGitHubCli,
+  contextName?: string,
 ): Promise<DeploySetupPlan> {
-  const context = (await listContexts(cli)).find((entry) => entry.current);
+  const context = (await listContexts(cli)).find(({ name, current }) => (contextName ? name === contextName : current));
   const host = tenantHost(context);
   if (!context?.server || !host) {
     throw new QlikForgeError("NO_TENANT", "Connect to a Qlik Cloud tenant first.");
   }
+  const recorded = await findTenantMismatch(root, host);
+  if (recorded.length > 0) {
+    throw new WrongFolderError(`Its apps were downloaded from ${recorded.join(", ")}, not from ${host}.`);
+  }
   const repository = await readGitHubRepository(root, gh);
   const pinned = pinContext(cli, context.name);
+  const { isKnown, ...client } = await planClient(pinned, host, repository.name, gh);
+  if (!isKnown && requiredGitHubSecrets("oauth").some((name) => repository.secretNames.includes(name))) {
+    throw new WrongFolderError(
+      `${repository.name} already has Qlik secrets that Qlik Forge did not create for ${host}, so it probably deploys to another tenant.`,
+      `To move this repository to ${host} anyway, first delete its secrets that start with QLIK_ on GitHub.`,
+    );
+  }
+  const access = await planAccess(pinned, root);
+  if (access.noneFound) {
+    throw new WrongFolderError(`None of the apps in this folder are in ${host}, so they probably come from another tenant.`);
+  }
 
   return {
     contextName: context.name,
     tenantUrl: normalizeTenantUrl(context.server),
     tenantHost: host,
     repository,
-    ...(await planClient(pinned, host, repository.name, gh)),
-    ...(await planAccess(pinned, root)),
+    ...client,
+    spaces: access.spaces,
+    apps: access.apps,
+    warnings: access.warnings,
   };
 }
 
@@ -129,7 +158,8 @@ export async function withCurrentClient(
   gh: GitHubCli = defaultGitHubCli,
 ): Promise<DeploySetupPlan> {
   const pinned = pinContext(cli, plan.contextName);
-  return { ...plan, ...(await planClient(pinned, plan.tenantHost, plan.repository.name, gh)) };
+  const { isKnown: _isKnown, ...client } = await planClient(pinned, plan.tenantHost, plan.repository.name, gh);
+  return { ...plan, ...client };
 }
 
 async function planClient(
@@ -137,8 +167,14 @@ async function planClient(
   host: string,
   repository: string,
   gh: GitHubCli,
-): Promise<Pick<DeploySetupPlan, "clientName" | "existingClient" | "replacedSecrets" | "previousClient">> {
+): Promise<
+  Pick<DeploySetupPlan, "clientName" | "existingClient" | "replacedSecrets" | "previousClient"> & {
+    /** Whether an earlier setup connected the repository to this tenant. */
+    isKnown: boolean;
+  }
+> {
   const clients = await listClients(cli, host);
+  const [savedClient, savedHint] = (await readGitHubVariable(gh, repository, SECRET_HINT_VARIABLE))?.split(" ") ?? [];
   const shared = clients.find(({ name }) => name === SHARED_CLIENT_NAME);
   const own = clients.find(({ name }) => name === repositoryClientName(repository));
   const existingClient = shared ?? own;
@@ -146,15 +182,12 @@ async function planClient(
     clientName: existingClient?.name ?? SHARED_CLIENT_NAME,
     existingClient,
     replacedSecrets: shared
-      ? await secretsOfRepository(gh, repository, shared)
+      ? shared.secretHints.filter((hint) => savedClient === shared.id && hint === savedHint)
       : (own?.secretHints ?? []),
     previousClient: shared && own?.name,
+    // The variable is newer than the clients of one repository, so it decides when it is there.
+    isKnown: savedClient ? clients.some(({ id }) => id === savedClient) : Boolean(own),
   };
-}
-
-async function secretsOfRepository(gh: GitHubCli, repository: string, client: OauthClient): Promise<string[]> {
-  const [clientId, hint] = (await readGitHubVariable(gh, repository, SECRET_HINT_VARIABLE))?.split(" ") ?? [];
-  return clientId === client.id && hint && client.secretHints.includes(hint) ? [hint] : [];
 }
 
 export async function runDeploySetup(
@@ -197,13 +230,7 @@ export async function runDeploySetup(
       problems.push(license);
     }
 
-    progress(`Saving secrets in ${plan.repository.name}`);
-    const values = [plan.tenantUrl, client.clientId, client.secret];
-    for (const [index, name] of requiredGitHubSecrets("oauth").entries()) {
-      await setGitHubSecret(gh, plan.repository.name, name, values[index]!);
-      done.push(`saved ${name}`);
-    }
-
+    // First, so that a setup that stops here can tell the next one which tenant it was for.
     if (client.hint) {
       const saved = await setGitHubVariable(
         gh,
@@ -216,6 +243,13 @@ export async function runDeploySetup(
           `GitHub did not save ${SECRET_HINT_VARIABLE}, so the next setup cannot tell which secret of "${plan.clientName}" to delete. The one it uses now is ${client.hint}.`,
         );
       }
+    }
+
+    progress(`Saving secrets in ${plan.repository.name}`);
+    const values = [plan.tenantUrl, client.clientId, client.secret];
+    for (const [index, name] of requiredGitHubSecrets("oauth").entries()) {
+      await setGitHubSecret(gh, plan.repository.name, name, values[index]!);
+      done.push(`saved ${name}`);
     }
 
     // GitHub now has the new secret, so nothing uses its earlier one.
@@ -250,7 +284,7 @@ export async function runDeploySetup(
 async function planAccess(
   cli: CliExecutor,
   root: string,
-): Promise<Pick<DeploySetupPlan, "spaces" | "apps" | "warnings">> {
+): Promise<Pick<DeploySetupPlan, "spaces" | "apps" | "warnings"> & { noneFound: boolean }> {
   const { defaults } = await readForgeManifest(root);
   const local = (await discoverDownloadedApps(root)).filter((app) => app.appId);
   if (local.length === 0) {
@@ -258,6 +292,7 @@ async function planAccess(
       spaces: [],
       apps: [],
       warnings: [NO_APPS_WARNING],
+      noneFound: false,
     };
   }
 
@@ -312,7 +347,12 @@ async function planAccess(
       }
     }
   }
-  return { spaces: [...granted.values()], apps, warnings };
+  return {
+    spaces: [...granted.values()],
+    apps,
+    warnings,
+    noneFound: !local.some(({ appId }) => cloudApps.has(appId)),
+  };
 }
 
 async function findClosedApps(

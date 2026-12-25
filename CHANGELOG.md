@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Create Both** and **Create GitHub Integration** stop before they create anything when the open folder or its repository belongs to another tenant, and ask for the right folder. That is the case when the apps were downloaded from another tenant, none of them are in this one, or the repository already has Qlik secrets that Qlik Forge did not create for this tenant. Before, Create GitHub Integration could continue, and replace the secrets.
+- **Create Context** and **Create Both** first offer the connected tenant, and then need no new API key.
+- When the active login is the team login or not a tenant admin's, the setup commands say so, and offer an admin's login for the same tenant that is already on this computer before they ask for a key. Your active login stays the same.
+
 ## 0.17.0
 
 - **Create Context**, **Create GitHub Integration**, and **Create Both** are at the top of the `...` menu, and are buttons in the empty view when no tenant is connected. Create Context replaces Connect Tenant, and offers a tenant admin the team login only. Create GitHub Integration replaces Generate GitHub Deploy Workflow. Create Both is for a tenant admin, and does both in one go. Existing keyboard shortcuts keep working.

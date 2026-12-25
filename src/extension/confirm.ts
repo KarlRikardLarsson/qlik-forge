@@ -148,6 +148,7 @@ export async function confirmFolderTenant(
   session: Session,
   refreshAll: () => Promise<void>,
   appId?: string,
+  canContinue = true,
 ): Promise<boolean> {
   const active = await readTenantName(session);
   const root = localRoot();
@@ -157,9 +158,9 @@ export async function confirmFolderTenant(
   }
   const match = session.contexts().find((context) => recorded.includes(tenantHost(context) ?? ""));
   const switchLabel = match ? `Switch to ${match.name}` : undefined;
-  const continueLabel = `Continue in ${active}`;
+  const continueLabel = canContinue ? `Continue in ${active}` : "Open Another Folder";
   const choice = await vscode.window.showWarningMessage(
-    `This folder belongs to another tenant. Continue in ${active}?`,
+    `This folder belongs to another tenant.${canContinue ? ` Continue in ${active}?` : ""}`,
     {
       modal: true,
       detail: `The apps in ${root} were downloaded from ${recorded.join(", ")}. The active tenant is ${active}.`,
@@ -171,6 +172,12 @@ export async function confirmFolderTenant(
     await run(session, `Switching to ${match.name}`, () => useContext(session.cli(), match.name));
     await refreshAll();
     void vscode.window.showInformationMessage(`Switched to ${match.name}. Run the command again.`);
+    return false;
+  }
+  if (!canContinue) {
+    if (choice === continueLabel) {
+      await vscode.commands.executeCommand("vscode.openFolder");
+    }
     return false;
   }
   return choice === continueLabel;

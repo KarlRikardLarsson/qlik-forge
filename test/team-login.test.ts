@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { findAdminContexts } from "../src/core/context/adminContext";
 import {
   formatTeamLogin,
   parseTeamLogin,
@@ -55,6 +56,39 @@ describe("the team login line", () => {
       expect(() => parseTeamLogin(text)).toThrow("not a team login");
       expect(() => parseTeamLogin(text)).not.toThrow(SECRET);
     }
+  });
+});
+
+describe("finding a login that can create clients", () => {
+  const contexts = [
+    { name: "acme-team", current: true, server: URL },
+    { name: "acme", current: false, server: URL },
+    { name: "expired", current: false, server: URL },
+    { name: "other", current: false, server: "https://other.eu.qlikcloud.com" },
+  ];
+  const cli = (admins: string[]) =>
+    new FakeCli((args) => {
+      const context = args.at(-1)!;
+      if (args[0] === "context") return { stdout: contextTable(contexts) };
+      if (args[0] === "user") return { stdout: JSON.stringify({ id: "b", subject: "qlikbot\\client-1" }) };
+      if (context === "expired") return { stderr: "401 Unauthorized", exitCode: 1 };
+      return admins.includes(context) ? { stdout: "[]" } : { stderr: "403 Forbidden", exitCode: 1 };
+    });
+
+  it("uses the active context without asking the others", async () => {
+    const active = cli(["acme-team"]);
+    expect((await findAdminContexts(active)).admins).toEqual(["acme-team"]);
+    expect(active.calls).toHaveLength(2);
+  });
+
+  it("finds another one for the same tenant only", async () => {
+    expect(await findAdminContexts(cli(["acme", "other"]))).toEqual({
+      active: "acme-team",
+      host: "acme.eu.qlikcloud.com",
+      admins: ["acme"],
+      isClient: true,
+    });
+    expect((await findAdminContexts(cli([]))).admins).toEqual([]);
   });
 });
 
