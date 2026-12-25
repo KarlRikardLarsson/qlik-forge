@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import * as vscode from "vscode";
 import { downloadAllAutomations, downloadAutomation } from "../core/automations/download";
 import { listDataProducts } from "../core/dataProducts/catalog";
@@ -19,16 +20,18 @@ import {
 } from "../core/context/tenant";
 import {
   buildAndRecord,
+  compareScriptWithCloud,
   compareWithCloud,
   describeItem,
   filesToPush,
   overwrittenBy,
+  pushScript,
   type CloudComparison,
   type CompareRequest,
   type ItemChange,
 } from "../core/compare/cloud";
 import { DirtyGitError } from "../core/errors";
-import { resolveDownloadPaths } from "../core/layout/manifest";
+import { discoverDownloadedApps, resolveDownloadPaths } from "../core/layout/manifest";
 import {
   requiredGitHubSecrets,
   type GitHubDeployAuthMode,
@@ -309,6 +312,16 @@ export function registerCommands(
         await confirmAndBuild(session, target);
       }
     }),
+    vscode.commands.registerCommand("qlikForge.pushScript", async (source?: AppItem | vscode.Uri) => {
+      const item = source instanceof vscode.Uri ? await appForScript(session, source) : source;
+      if (source instanceof vscode.Uri && !item) {
+        return;
+      }
+      const target = await resolveCompareTarget(session, item);
+      if (target) {
+        await confirmAndPushScript(session, target);
+      }
+    }),
     vscode.commands.registerCommand(
       "qlikForge.testPersonalSandbox",
       async (target?: AppItem | vscode.Uri) => {
@@ -557,7 +570,7 @@ interface CompareTarget {
 
 async function resolveCompareTarget(
   session: Session,
-  item?: AppItem,
+  item?: Pick<AppItem, "app">,
 ): Promise<CompareTarget | undefined> {
   const app = await resolveApp(item);
   if (!app) {
@@ -593,7 +606,7 @@ async function confirmAndBuild(session: Session, target: CompareTarget): Promise
     void vscode.window.showInformationMessage(
       `Nothing to build for ${app.name}. ${
         comparison.changes.length > 0
-          ? "The only differences are ones Safe Build does not push. Use Compare with Cloud to see them."
+          ? "The only differences are ones Safe Build does not push. Use Compare with Cloud to see them, or Push Load Script for the script."
           : "It matches the cloud app."
       }`,
     );
@@ -624,6 +637,78 @@ async function confirmAndBuild(session: Session, target: CompareTarget): Promise
         : "";
     void vscode.window.showInformationMessage(`Built ${app.name}.${published}`);
   });
+}
+
+async function appForScript(
+  session: Session,
+  uri: vscode.Uri,
+): Promise<Pick<AppItem, "app"> | undefined> {
+  const root = layoutRoot(readConfig().unbuildDirectory);
+  const app = (await discoverDownloadedApps(root)).find(
+    (entry) => entry.appId && vscode.Uri.file(join(root, entry.scriptPath)).fsPath === uri.fsPath,
+  );
+  if (!app) {
+    session.showError(new Error("This script does not belong to a downloaded app. Run Clean Unbuild on the app first."));
+    return undefined;
+  }
+  return { app: { id: app.appId, name: app.appName, spaceId: app.spaceId } };
+}
+
+async function confirmAndPushScript(session: Session, target: CompareTarget): Promise<void> {
+  const { app, request } = target;
+  if (vscode.workspace.textDocuments.some((doc) => doc.isDirty && doc.uri.fsPath === request.scriptPath)) {
+    session.showError(new Error("Save the load script before you push it."));
+    return;
+  }
+  let comparison: CloudComparison | undefined;
+  await runWithProgress(`Checking the load script of ${app.name}`, session, async () => {
+    comparison = await compareScriptWithCloud(session.cli(), request);
+  });
+  if (!comparison) {
+    return;
+  }
+  const [change] = comparison.changes;
+  if (!change) {
+    await comparison.dispose();
+    void vscode.window.showInformationMessage(`The load script of ${app.name} already matches the cloud app.`);
+    return;
+  }
+  const pushLabel = change.cloudChanged ? "Overwrite Cloud Script" : "Push";
+  const warning = change.cloudChanged
+    ? "The script in the cloud changed since your last download, and will be overwritten.\n\n"
+    : "";
+  const choice = await vscode.window.showWarningMessage(
+    `Push the load script to ${app.name} in Qlik Cloud?`,
+    {
+      modal: true,
+      detail: `${warning}This replaces the whole script. The data does not change until the app reloads.`,
+    },
+    "Review Changes",
+    pushLabel,
+  );
+  if (choice === "Review Changes") {
+    await reviewChanges(app.name, request, comparison);
+    return;
+  }
+  await comparison.dispose();
+  if (choice !== pushLabel) {
+    return;
+  }
+  let pushed = false;
+  await runWithProgress(`Push load script: ${app.name}`, session, async () => {
+    await pushScript(session.cli(), request);
+    pushed = true;
+  });
+  if (!pushed) {
+    return;
+  }
+  const next = await vscode.window.showInformationMessage(
+    `Pushed the load script to ${app.name}.`,
+    "Reload App",
+  );
+  if (next === "Reload App") {
+    await vscode.commands.executeCommand("qlikForge.reloadApp", { app });
+  }
 }
 
 function buildSummary(changes: ItemChange[], files: string[], overwritten: ItemChange[]): string {
@@ -694,7 +779,7 @@ async function resolveSandboxSelector(
   });
 }
 
-async function resolveApp(item?: AppItem): Promise<QlikApp | undefined> {
+async function resolveApp(item?: Pick<AppItem, "app">): Promise<QlikApp | undefined> {
   if (item?.app) {
     return item.app;
   }

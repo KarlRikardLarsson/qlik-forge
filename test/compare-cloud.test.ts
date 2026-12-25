@@ -65,6 +65,12 @@ beforeEach(async () => {
       const path = args[args.indexOf("--objects") + 1] ?? "";
       await cp(join(request.srcDir, path), join(cloud, path));
     }
+    if (args[1] === "script" && args[2] === "get") {
+      return { stdout: await readFile(join(cloud, "script.qvs"), "utf8") };
+    }
+    if (args[1] === "script" && args[2] === "set") {
+      await cp(args[3] ?? "", join(cloud, "script.qvs"));
+    }
     return { stdout: "[]" };
   });
   await cleanUnbuild(cli, {
@@ -154,6 +160,39 @@ describe("compare with cloud", () => {
     await rm(join(root, ".qlik-forge", "baseline"), { recursive: true });
     await put(request.srcDir, "objects/s1.json", sheet("s1", "mine"));
     expect(await changes()).toEqual({ "object:s1": "local+cloud" });
+  });
+});
+
+describe("qlik-forge push-script", () => {
+  const push = (...extra: string[]): ReturnType<typeof runCli> =>
+    runCli(["push-script", "app-1", "--cwd", root, "--json", ...extra], { cli });
+  const setCalls = (): number =>
+    cli.invocations().filter((line) => line.startsWith("app script set")).length;
+
+  it("pushes a changed script once and never reloads", async () => {
+    expect(JSON.parse((await push()).stdout)).toMatchObject({ data: { pushed: false } });
+    await writeFile(request.scriptPath, "LOAD 2;\n");
+    expect(JSON.parse((await push()).stdout)).toMatchObject({ data: { pushed: true } });
+    expect(await readFile(join(cloud, "script.qvs"), "utf8")).toBe("LOAD 2;\n");
+    await writeFile(request.scriptPath, "LOAD 3;\n");
+    expect((await push()).exitCode).toBe(0);
+    expect(setCalls()).toBe(2);
+    expect(cli.invocations().some((line) => line.startsWith("reload"))).toBe(false);
+  });
+
+  it("exits 10 when the cloud script changed, unless forced", async () => {
+    await writeFile(request.scriptPath, "LOAD 2;\n");
+    await put(cloud, "script.qvs", "LOAD theirs;\n");
+    expect((await push()).exitCode).toBe(10);
+    expect(setCalls()).toBe(0);
+    expect((await push("--force")).exitCode).toBe(0);
+    expect(setCalls()).toBe(1);
+  });
+
+  it("refuses to push an empty script", async () => {
+    await writeFile(request.scriptPath, " \n");
+    expect(JSON.parse((await push("--force")).stdout).error.code).toBe("EMPTY_SCRIPT");
+    expect(setCalls()).toBe(0);
   });
 });
 

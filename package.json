@@ -201,6 +201,12 @@
         "icon": "$(beaker)"
       },
       {
+        "command": "qlikForge.pushScript",
+        "title": "Push Load Script",
+        "category": "Qlik Forge",
+        "icon": "$(cloud-upload)"
+      },
+      {
         "command": "qlikForge.reloadApp",
         "title": "Reload App",
         "category": "Qlik Forge"
@@ -341,6 +347,11 @@
           "group": "1_modify"
         },
         {
+          "command": "qlikForge.pushScript",
+          "when": "view == qlikForge.spacesApps && viewItem == app",
+          "group": "1_modify"
+        },
+        {
           "command": "qlikForge.reloadApp",
           "when": "view == qlikForge.spacesApps && viewItem == app",
           "group": "1_modify"
@@ -362,6 +373,11 @@
         }
       ],
       "explorer/context": [
+        {
+          "command": "qlikForge.pushScript",
+          "when": "resourceFilename =~ /\\.app\\.qvs$/ && resourcePath =~ /qlik cloud[\\\\/]/",
+          "group": "qlikForge"
+        },
         {
           "command": "qlikForge.testPersonalSandbox",
           "when": "resourceFilename =~ /\\.app\\.qvs$/ && resourcePath =~ /qlik cloud[\\\\/]/",

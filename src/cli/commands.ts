@@ -7,9 +7,11 @@ import { buildFilesFromPaths } from "../core/build/safeBuild";
 import {
   buildAndRecord,
   CloudChangedError,
+  compareScriptWithCloud,
   compareWithCloud,
   describeItem,
   overwrittenBy,
+  pushScript,
 } from "../core/compare/cloud";
 import { listContexts, useContext } from "../core/catalog";
 import { QlikCliRunner } from "../core/cli/runner";
@@ -65,6 +67,8 @@ export async function executeCommand(
       return runCompare(parsed, runtime, workspaceRoot, commandName);
     case "build":
       return runBuild(parsed, runtime, workspaceRoot, commandName);
+    case "push-script":
+      return runPushScript(parsed, runtime, workspaceRoot, commandName);
     case "reload":
       return runReload(parsed, runtime, commandName);
     case "inspect":
@@ -262,6 +266,44 @@ async function runCompare(
     command: commandName,
     data: { appId, changes: comparison.changes },
     human: `${lines.join("\n") || "No differences"}\n`,
+  };
+}
+
+async function runPushScript(
+  parsed: ParsedCliArgs,
+  runtime: CommandRuntime,
+  workspaceRoot: string,
+  commandName: string,
+): Promise<CommandResult> {
+  const appId = parsed.positionals[0];
+  if (!appId) {
+    throw new UsageError("push-script requires an app id");
+  }
+  const app = await resolveDownloadedApp(workspaceRoot, appId);
+  if (!app) {
+    throw new Error(`App ${appId} is not downloaded. Run unbuild first.`);
+  }
+  const target = {
+    appId,
+    workspaceRoot,
+    srcDir: resolve(workspaceRoot, app.srcPath),
+    scriptPath: resolve(workspaceRoot, app.scriptPath),
+  };
+  const comparison = await compareScriptWithCloud(runtime.cli, target, runtime.git);
+  await comparison.dispose();
+  const [change] = comparison.changes;
+  if (change?.cloudChanged && !parsed.force) {
+    throw new CloudChangedError([change]);
+  }
+  if (change) {
+    await pushScript(runtime.cli, target);
+  }
+  return {
+    command: commandName,
+    data: { appId, scriptPath: app.scriptPath, pushed: Boolean(change) },
+    human: change
+      ? `Pushed ${app.scriptPath}. It takes effect at the next reload.\n`
+      : "The cloud load script already matches.\n",
   };
 }
 

@@ -1,19 +1,22 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { assertAppAccess } from "../build/preflight";
+import { appScriptGetArgs, appScriptSetArgs } from "../cli/commands";
+import { combinedOutput } from "../cli/runner";
 import {
   buildFilesFromPaths,
   safeBuild,
   type SafeBuildRequest,
   type SafeBuildResult,
 } from "../build/safeBuild";
-import { InvalidJsonError, QlikForgeError } from "../errors";
+import { AccessDeniedError, CliCommandError, InvalidJsonError, QlikForgeError } from "../errors";
 import type { CliExecutor, UnbuildCleanupOptions } from "../types";
 import { defaultGitRunner, type GitRunner } from "../unbuild/gitCheck";
+import { isAccessDeniedResult } from "../parsers/access";
 import { cleanUnbuild } from "../unbuild/pipeline";
 import { readBaseline, writeBaseline } from "./baseline";
-import { itemsFromFile, readSourceItems, scriptItem, type SourceItem, type SourceItemKind } from "./items";
+import { itemsFromFile, readSourceItems, SCRIPT_KEY, scriptItem, type SourceItem, type SourceItemKind } from "./items";
 
 export interface CompareRequest {
   appId: string;
@@ -48,7 +51,7 @@ export class CloudChangedError extends QlikForgeError {
   constructor(items: ItemChange[]) {
     super(
       "CLOUD_CHANGED",
-      `The cloud app has changes this workspace has not downloaded: ${items.map(describeItem).join(", ")}. Building would overwrite them. Run compare to review, or pass --force to overwrite.`,
+      `The cloud app has changes this workspace has not downloaded: ${items.map(describeItem).join(", ")}. Pushing would overwrite them. Run compare to review, or pass --force to overwrite.`,
     );
     this.name = "CloudChangedError";
     this.items = items;
@@ -90,6 +93,66 @@ export async function compareWithCloud(
     await copy.dispose();
     throw error;
   }
+}
+
+/** Like compareWithCloud, for the load script alone, which avoids downloading the whole app. */
+export async function compareScriptWithCloud(
+  cli: CliExecutor,
+  request: CompareRequest,
+  git: GitRunner = defaultGitRunner,
+): Promise<CloudComparison> {
+  const local = scriptItem(await readLocalScript(request.scriptPath));
+  await assertAppAccess(cli, request.appId);
+  const result = await cli.run(appScriptGetArgs(request.appId), { timeoutMs: 60_000 });
+  if (result.exitCode !== 0) {
+    throw new CliCommandError("qlik app script get", combinedOutput(result) || `exit ${result.exitCode}`);
+  }
+  const baseline = await readBaseline(request.workspaceRoot, request.appId);
+  const change = await classify(
+    local,
+    scriptItem(result.stdout),
+    baseline[SCRIPT_KEY],
+    committedLookup(request, git),
+  );
+  const root = await mkdtemp(join(tmpdir(), "qlik-forge-cloud-"));
+  const cloudScriptPath = join(root, "script.qvs");
+  await writeFile(cloudScriptPath, result.stdout.replace(/\r\n/g, "\n"), "utf8");
+  return {
+    changes: change ? [change] : [],
+    cloudSrcDir: join(root, "src"),
+    cloudScriptPath,
+    dispose: () => rm(root, { recursive: true, force: true }),
+  };
+}
+
+/** Replaces the load script of the cloud app. It takes effect at the next reload. */
+export async function pushScript(cli: CliExecutor, request: CompareRequest): Promise<void> {
+  const script = scriptItem(await readLocalScript(request.scriptPath));
+  await assertAppAccess(cli, request.appId);
+  const result = await cli.run(appScriptSetArgs(request.appId, request.scriptPath), {
+    timeoutMs: 60_000,
+  });
+  if (isAccessDeniedResult(result.stdout, result.stderr, result.exitCode)) {
+    throw new AccessDeniedError(request.appId, combinedOutput(result));
+  }
+  if (result.exitCode !== 0) {
+    throw new CliCommandError("qlik app script set", combinedOutput(result) || `exit ${result.exitCode}`);
+  }
+  const baseline = await readBaseline(request.workspaceRoot, request.appId);
+  await writeBaseline(request.workspaceRoot, request.appId, { ...baseline, [SCRIPT_KEY]: script.hash });
+}
+
+async function readLocalScript(scriptPath: string): Promise<string> {
+  const text = await readFile(scriptPath, "utf8").catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") {
+      return "";
+    }
+    throw error;
+  });
+  if (!text.trim()) {
+    throw new QlikForgeError("EMPTY_SCRIPT", `No load script to push: ${scriptPath} is missing or empty.`);
+  }
+  return text;
 }
 
 /** Source files with local edits. Safe Build does not push the load script. */

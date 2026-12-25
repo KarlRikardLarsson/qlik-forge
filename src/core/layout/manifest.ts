@@ -39,6 +39,7 @@ export async function readForgeManifest(workspaceRoot: string): Promise<ForgeMan
       version: 1,
       defaults: {
         autoPublish: readBoolean(defaultsRecord, ["autoPublish"]) ?? false,
+        deployScript: readBoolean(defaultsRecord, ["deployScript"]),
       },
       apps,
     };
@@ -187,6 +188,7 @@ function preservePublishSettings(
   return {
     ...incoming,
     autoPublish: existing.autoPublish ?? incoming.autoPublish,
+    deployScript: existing.deployScript ?? incoming.deployScript,
     publishedAppId: existing.publishedAppId || incoming.publishedAppId,
     targetSpaceId: existing.targetSpaceId || incoming.targetSpaceId,
     sandboxAppId: incoming.sandboxAppId || existing.sandboxAppId,
@@ -208,6 +210,7 @@ function mergeDownloadedApp(
     srcPath: existing.srcPath || incoming.srcPath,
     scriptPath: existing.scriptPath || incoming.scriptPath,
     autoPublish: existing.autoPublish ?? incoming.autoPublish,
+    deployScript: existing.deployScript ?? incoming.deployScript,
     publishedAppId: existing.publishedAppId || incoming.publishedAppId,
     targetSpaceId: existing.targetSpaceId || incoming.targetSpaceId,
     sandboxAppId: incoming.sandboxAppId || existing.sandboxAppId,
@@ -235,6 +238,10 @@ function downloadedAppFromUnknown(entry: unknown): DownloadedApp | undefined {
   if (autoPublish !== undefined) {
     app.autoPublish = autoPublish;
   }
+  const deployScript = readBoolean(record, ["deployScript"]);
+  if (deployScript !== undefined) {
+    app.deployScript = deployScript;
+  }
   const publishedAppId = readString(record, ["publishedAppId"]);
   if (publishedAppId) {
     app.publishedAppId = publishedAppId;
@@ -259,6 +266,7 @@ function serializeManifest(manifest: ForgeManifest): Record<string, unknown> {
     version: 1,
     defaults: {
       autoPublish: manifest.defaults?.autoPublish ?? false,
+      deployScript: manifest.defaults?.deployScript,
     },
     apps: manifest.apps.map((app) => serializeApp(app)),
   };
@@ -276,6 +284,9 @@ function serializeApp(app: DownloadedApp): Record<string, unknown> {
   }
   if (app.autoPublish !== undefined) {
     serialized.autoPublish = app.autoPublish;
+  }
+  if (app.deployScript !== undefined) {
+    serialized.deployScript = app.deployScript;
   }
   if (app.publishedAppId) {
     serialized.publishedAppId = app.publishedAppId;
