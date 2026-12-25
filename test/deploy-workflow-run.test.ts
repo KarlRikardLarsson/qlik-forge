@@ -20,8 +20,7 @@ function stepScript(name: string, tmp: string): string {
     .split("\n")
     .map((line) => line.replace(/^ {10}/, ""))
     .join("\n")
-    .replaceAll("/tmp/", `${tmp}/`)
-    .replace("${{ github.event_name }}", "workflow_dispatch");
+    .replaceAll("/tmp/", `${tmp}/`);
 }
 
 // Stands in for qlik-cli: logs each call, and the files matched by --objects.
@@ -34,7 +33,8 @@ done
 echo '{"data":[]}'
 `;
 
-describe.skipIf(process.platform === "win32")("generated deploy workflow, executed", () => {
+// Each test runs git and bash many times, which is slow on a busy computer.
+describe.skipIf(process.platform === "win32")("generated deploy workflow, executed", { timeout: 30_000 }, () => {
   it("deploys non-ASCII and same-named apps, only changed objects, and publishes to targetSpaceId", async () => {
     const root = await mkdtemp(join(tmpdir(), "qlik-forge-deploy-"));
     temps.push(root);
@@ -92,6 +92,7 @@ describe.skipIf(process.platform === "win32")("generated deploy workflow, execut
     git("commit", "-qam", "two");
 
     const log = join(root, "qlik.log");
+    await writeFile(join(tmp, "qlik-last-deploy.txt"), "");
     for (const name of ["Detect changed apps", "Resolve app ids", "Safe Build changed apps"]) {
       execFileSync("bash", ["-c", stepScript(name, tmp)], {
         cwd: repo,
@@ -151,6 +152,94 @@ describe.skipIf(process.platform === "win32")("generated deploy workflow, execut
     expect(output).toMatch(/^failed .*403 Forbidden\nAccess Denied for app app-1\./s);
     expect(output).toContain("It has the role Can edit");
     expect(output).toContain("It has a Professional license");
+  });
+
+  /** The files that the detection hands to the next steps, for a history with one commit for each entry. */
+  async function detect(
+    commits: Array<Record<string, string>>,
+    run: { last?: number; from?: number; at?: number; apps?: string },
+  ): Promise<string> {
+    const root = await mkdtemp(join(tmpdir(), "qlik-forge-detect-"));
+    temps.push(root);
+    const repo = join(root, "repo");
+    await mkdir(repo);
+    const git = (...args: string[]): string =>
+      execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: repo, encoding: "utf8" }).trim();
+    git("init", "-q");
+    const shas: string[] = [];
+    for (const files of commits) {
+      for (const [path, text] of Object.entries(files)) {
+        await mkdir(join(repo, path, ".."), { recursive: true });
+        await writeFile(join(repo, path), text);
+      }
+      git("add", "-A");
+      git("commit", "-qm", "x", "--allow-empty");
+      shas.push(git("rev-parse", "HEAD"));
+    }
+    const sha = (index: number | undefined): string => (index === undefined ? "" : shas[index]!);
+    git("checkout", "-q", sha(run.at ?? shas.length - 1));
+    await writeFile(join(root, "qlik-last-deploy.txt"), sha(run.last));
+    const env = { ...process.env, PUSHED_FROM: sha(run.from), CHOSEN_APPS: run.apps ?? "" };
+    try {
+      execFileSync("bash", ["-c", stepScript("Detect changed apps", root)], { cwd: repo, env, encoding: "utf8" });
+    } catch (error) {
+      return `failed ${(error as { stdout: string }).stdout}`;
+    }
+    const read = async (name: string) => JSON.parse(await readFile(join(root, name), "utf8")) as never;
+    const apps: Array<{ appName: string; measures: boolean; objects: string[] }> = await read("qlik-changed-apps.json");
+    const scripts: string[] = await read("qlik-changed-scripts.json");
+    return [
+      ...apps.map(({ appName, measures, objects }) => [appName, ...(measures ? ["measures"] : []), ...objects.map((path) => path.split("/").at(-1))].join(" ")),
+      ...scripts,
+    ].sort().join("; ");
+  }
+  const workflow = { ".github/workflows/qlik-deploy.yml": "x" };
+  const measures = (app: string, text: string) => ({ [`apps/${app}/src/measures.json`]: text });
+  const history = [
+    { ...measures("A", "1"), ...measures("B", "1"), "apps/A/src/objects/o.json": "1" },
+    workflow,
+    measures("A", "2"),
+    measures("B", "2"),
+  ];
+
+  it("also sends what a failed run did not", async () => {
+    expect(await detect(history, { last: 1, from: 2 })).toBe("A measures; B measures");
+    expect(await detect(history, { last: 2, from: 2 })).toBe("B measures");
+    // No run has succeeded yet. What is older than the workflow stays out.
+    expect(await detect(history, { from: 2 })).toBe("A measures; B measures");
+    expect(await detect(history.slice(0, 2), { from: 0 })).toBe("");
+    // A failed run can have sent the change that this push undoes.
+    expect(await detect([...history, measures("B", "1")], { last: 2, from: 3 })).toBe("B measures");
+  });
+
+  it("sends nothing from an older commit than the one that is deployed", async () => {
+    expect(await detect(history, { last: 3, from: 1, at: 2 })).toBe("");
+    expect(await detect(history, { last: 3, from: 1, at: 2, apps: "all" })).toBe("");
+  });
+
+  it("sends the chosen apps in full in a manual run", async () => {
+    const manifest = JSON.stringify({ apps: [{ appId: "a", appName: "A", srcPath: "apps/A/src", scriptPath: "qlik cloud/A.app.qvs" }] });
+    const all = [...history, { ".qlik-forge/manifest.json": manifest, "qlik cloud/A.app.qvs": "x", "qlik cloud/B.app.qvs": "x" }];
+    expect(await detect(all, { last: 4 })).toBe("");
+    expect(await detect(all, { last: 4, apps: "A" })).toBe("A measures o.json; qlik cloud/A.app.qvs");
+    expect(await detect(all, { last: 4, apps: " B , A" })).toContain("B measures");
+    expect(await detect(all, { last: 4, apps: "all" })).toContain("B measures");
+    expect(await detect(all, { last: 4, apps: "A, C" })).toMatch(/^failed .*No such folder under apps\/: C\nChoose from: A, B/s);
+  });
+
+  it("builds an app without app properties, and shows why another does not open", async () => {
+    const app = {
+      "qlik-deploy-apps.json": JSON.stringify([{ appId: "app-1", appName: "Sales", measures: true }]),
+      "apps/Sales/src/measures.json": "[1]",
+    };
+    const qlik = (list: string) =>
+      `#!/bin/sh\ncase "$*" in\n"app object properties"*) echo "no object with id appprops" >&2; exit 1 ;;\n"app object ls"*) ${list} ;;\n"app build"*) echo "built $*" ;;\n*) echo "{}" ;;\nesac\n`;
+    const opened = await runStep("Safe Build changed apps", { ...app, qlik: qlik(`echo '[{"qId":"s1","qType":"sheet"}]'`) });
+    expect(opened).toMatch(/^ok .*built app build --app app-1 --no-reload --measures measures\.json/s);
+    expect(await runStep("Safe Build changed apps", { ...app, qlik: qlik("echo '[]'") })).toMatch(/^ok .*built/s);
+    const closed = await runStep("Safe Build changed apps", { ...app, qlik: qlik("echo 'engine is busy' >&2; exit 1") });
+    expect(closed).toMatch(/^failed .*Could not open app app-1\. qlik-cli says:\nno object with id appprops\nengine is busy/s);
+    expect(closed).not.toContain("built");
   });
 
   it("resolves app ids from resource-map.json and fails when an app is unknown", async () => {
