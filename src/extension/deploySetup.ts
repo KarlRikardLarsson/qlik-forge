@@ -8,7 +8,6 @@ import {
   type DeploySetupPlan,
   type DeploySetupResult,
 } from "../core/gitops/deploySetup";
-import { GitHubAccessError } from "../core/gitops/github";
 import {
   GITHUB_DEPLOY_WORKFLOW_PATH,
   generateGitHubDeployWorkflow,
@@ -19,6 +18,8 @@ import { openWorkflowPullRequest, type WorkflowPullRequest } from "../core/gitop
 import { WorkflowExistsError, writeGitHubDeployWorkflow } from "../core/gitops/write";
 import { getGitStatusForPaths } from "../core/unbuild/gitCheck";
 import { askForRightFolder, type AsAdmin } from "./adminContext";
+import { withGitHub } from "./gitHubAccess";
+import { bullets, withProgress } from "./progress";
 import type { Session } from "./session";
 
 const MANUAL = "Set Up by Hand";
@@ -26,7 +27,7 @@ const SET_UP = "Set Up";
 const RENEW = "Set Up Again";
 const WORKFLOW_ONLY = "Update Workflow Only";
 export const VIEW_PULL_REQUEST = "View Pull Request";
-const GET_GITHUB_CLI = "Get GitHub CLI";
+export const VIEW_SECRETS = "View GitHub Secrets";
 
 /**
  * Connects the open repository to the active tenant. Nothing is created before the
@@ -59,15 +60,20 @@ async function connectRepository(
   forgeVersion: string,
   contextName: string,
 ): Promise<void> {
-  let plan: DeploySetupPlan;
+  let planned: Awaited<ReturnType<typeof withGitHub<DeploySetupPlan>>>;
   try {
-    plan = await withProgress("Checking Qlik Cloud and GitHub", () =>
-      planDeploySetup(session.cli(), root, undefined, contextName),
-    );
+    planned = await withGitHub(session, root, MANUAL, () => planDeploySetup(session.cli(), root, undefined, contextName));
   } catch (error) {
     await handleBlocked(session, root, forgeVersion, error);
     return;
   }
+  if (planned === "skipped") {
+    await writeWorkflowByHand(session, root, forgeVersion);
+  }
+  if (!planned || planned === "skipped") {
+    return;
+  }
+  const plan = planned.value;
 
   const choice = await confirmPlan(plan);
   if (choice === MANUAL) {
@@ -115,7 +121,7 @@ async function addWorkflow(
   const remaining = [...problems, ...workflow.problems];
   const message = [summary, workflow.text].filter(Boolean).join(" ");
   session.log([message, ...(url ? [url] : []), ...remaining].join("\n"));
-  const actions = url ? [VIEW_PULL_REQUEST] : [];
+  const actions = [...(url ? [VIEW_PULL_REQUEST] : []), VIEW_SECRETS];
   const shown =
     remaining.length > 0
       ? vscode.window.showWarningMessage(
@@ -125,10 +131,16 @@ async function addWorkflow(
         )
       : vscode.window.showInformationMessage(message, ...actions);
   void shown.then((choice) => {
-    if (choice && url) {
-      void vscode.env.openExternal(vscode.Uri.parse(url));
+    const link = choice === VIEW_SECRETS ? secretsPage(plan) : choice && url;
+    if (link) {
+      void vscode.env.openExternal(vscode.Uri.parse(link));
     }
   });
+}
+
+/** GitHub shows the names of the secrets there, and when each one was saved. */
+export function secretsPage({ repository }: DeploySetupPlan): string {
+  return `https://github.com/${repository.name}/settings/secrets/actions`;
 }
 
 export interface PublishedWorkflow {
@@ -247,8 +259,8 @@ async function handleBlocked(
   forgeVersion: string,
   error: unknown,
 ): Promise<void> {
-  if (error instanceof NotTenantAdminError || error instanceof GitHubAccessError) {
-    await offerManualSetup(session, root, forgeVersion, error.message, githubHelp(error));
+  if (error instanceof NotTenantAdminError) {
+    await offerManualSetup(session, root, forgeVersion, error.message);
     return;
   }
   if (error instanceof WrongFolderError) {
@@ -258,33 +270,11 @@ async function handleBlocked(
   session.showError(error);
 }
 
-export function githubHelp(error: Error): { text: string; install?: boolean } | undefined {
-  if (!(error instanceof GitHubAccessError)) {
-    return undefined;
-  }
-  switch (error.problem) {
-    case "no-cli":
-      return {
-        text: "Qlik Forge uses it to save the secrets. Install it, run gh auth login in a terminal, restart VS Code, and run Create GitHub Integration.",
-        install: true,
-      };
-    case "signed-out":
-      return { text: "Run gh auth login in a terminal, and run Create GitHub Integration." };
-    case "no-access":
-      return {
-        text: "Run gh auth switch or gh auth login in a terminal to use another account, or ask an owner of the repository for access.",
-      };
-    case "no-repository":
-      return undefined;
-  }
-}
-
 async function offerManualSetup(
   session: Session,
   root: string,
   forgeVersion: string,
   reason: string,
-  help?: { text: string; install?: boolean },
 ): Promise<void> {
   const choice = await vscode.window.showWarningMessage(
     "Qlik Forge cannot set this up automatically.",
@@ -292,16 +282,12 @@ async function offerManualSetup(
       modal: true,
       detail: [
         reason,
-        ...(help ? [help.text] : []),
         "You can also write the workflow file now and add the GitHub secrets yourself.",
       ].join("\n\n"),
     },
-    ...(help?.install ? [GET_GITHUB_CLI] : []),
     MANUAL,
   );
-  if (choice === GET_GITHUB_CLI) {
-    await vscode.env.openExternal(vscode.Uri.parse("https://cli.github.com"));
-  } else if (choice === MANUAL) {
+  if (choice === MANUAL) {
     await writeWorkflowByHand(session, root, forgeVersion);
   }
 }
@@ -372,21 +358,7 @@ async function writeAndOpen(
   await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(result.path));
 }
 
-export function withProgress<T>(
-  title: string,
-  task: (report: (message: string) => void) => Promise<T>,
-): Promise<T> {
-  return Promise.resolve(
-    vscode.window.withProgress(
-      { location: vscode.ProgressLocation.Notification, title, cancellable: false },
-      (progress) => task((message) => progress.report({ message })),
-    ),
-  );
-}
 
-export function bullets(lines: string[]): string {
-  return lines.map((line) => `• ${line}`).join("\n");
-}
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);

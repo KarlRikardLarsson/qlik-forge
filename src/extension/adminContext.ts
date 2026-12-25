@@ -6,7 +6,7 @@ import { askApiKey, freeContextName, run } from "./prompts";
 import type { Session } from "./session";
 
 const OPEN_FOLDER = "Open Another Folder";
-const WITHOUT_GITHUB = "Continue Without GitHub";
+export const WITHOUT_GITHUB = "Continue Without GitHub";
 
 /** Runs the task with the name of a context that can create OAuth clients in the active tenant. */
 export type AsAdmin = (title: string, task: (contextName: string) => Promise<void>, byHand?: () => Promise<void>) => Promise<void>;

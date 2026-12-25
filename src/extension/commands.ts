@@ -12,11 +12,12 @@ import { findTenantMismatch, tenantHost } from "../core/context/mismatch";
 import { listDataProducts } from "../core/dataProducts/catalog";
 import { downloadAllDataProducts, downloadDataProduct } from "../core/dataProducts/download";
 import { DirtyGitError } from "../core/errors";
+import { readGitHubRepository } from "../core/gitops/github";
 import { resolveDownloadPaths } from "../core/layout/manifest";
 import { testInPersonalSandbox } from "../core/sandbox/personal";
 import type { QlikApp } from "../core/types";
 import { cleanUnbuild } from "../core/unbuild/pipeline";
-import { asAdmin, askForRightFolder } from "./adminContext";
+import { asAdmin, askForRightFolder, WITHOUT_GITHUB } from "./adminContext";
 import { reviewChanges } from "./compare";
 import { readConfig } from "./config";
 import {
@@ -28,6 +29,7 @@ import {
   type PushTarget,
 } from "./confirm";
 import { setUpGitHubDeploy } from "./deploySetup";
+import { withGitHub as withGitHubAccess } from "./gitHubAccess";
 import { InspectorPanel } from "./inspector/panel";
 import {
   downloadedApps,
@@ -40,7 +42,7 @@ import {
 import { pick, pickCloudApp, pickLocalApp, pickTenant, pickTenantToSetUp, promptConnectTenant, run, runBatch } from "./prompts";
 import type { Session } from "./session";
 import { createTeamLogin } from "./teamLogin";
-import { offerTenantSetup } from "./tenantSetup";
+import { offerTenantSetup, type GitHubPart } from "./tenantSetup";
 import type { AutomationItem } from "./views/automationsProvider";
 import type { DataProductItem } from "./views/dataProductsProvider";
 import type { AppItem, SpaceItem } from "./views/spacesAppsProvider";
@@ -98,29 +100,39 @@ export function registerCommands(context: vscode.ExtensionContext, { session, re
   const createContext = async (withGitHub: boolean): Promise<void> => {
     await session.loadContexts().catch(() => undefined);
     const title = withGitHub ? CREATE_BOTH : CREATE_CONTEXT;
+    let github: GitHubPart = withGitHub ? "included" : "not-offered";
+    if (withGitHub) {
+      // First, so that nothing is created before GitHub is ready.
+      const ready = await withGitHubAccess(session, workspaceRoot(), WITHOUT_GITHUB, (root) => readGitHubRepository(root)).catch(
+        (error: unknown) => session.showError(error),
+      );
+      if (!ready) {
+        return;
+      }
+      github = ready === "skipped" ? "skipped" : "included";
+    }
     const active = session.tenant();
     const tenant = active ? await pickTenantToSetUp(title, active) : "another";
     if (!tenant) {
       return;
     }
 
-    let github = withGitHub;
     /** Asks before anything is created when the open folder is another tenant's. */
     const acceptTenant = async (host: string | undefined): Promise<boolean> => {
       const root = workspaceRoot();
-      const recorded = github && root ? await findTenantMismatch(root, host) : [];
+      const recorded = github === "included" && root ? await findTenantMismatch(root, host) : [];
       if (recorded.length === 0) {
         return true;
       }
-      github = false;
+      github = "skipped";
       return askForRightFolder(`Its apps were downloaded from ${recorded.join(", ")}, not from ${host}.`, "", true);
     };
 
     if (tenant === "connected") {
       if (await acceptTenant(tenantHost(active))) {
         await withAdmin(title, async (contextName) => {
-          await (github
-            ? offerTenantSetup(session, refreshAll, forgeVersion, true, contextName)
+          await (withGitHub
+            ? offerTenantSetup(session, refreshAll, forgeVersion, github, contextName)
             : createTeamLogin(session, refreshAll, contextName));
         });
       }

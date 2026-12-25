@@ -11,8 +11,8 @@ Run **Qlik Forge: Create GitHub Integration** from the Command Palette or the `.
 You need:
 
 - the Tenant Admin role in the tenant. If the team login is active, the command offers an admin's login that is on this computer, or asks for a key
-- the [GitHub CLI](https://cli.github.com), signed in with `gh auth login` to an account that can manage secrets in the repository
-- a repository on github.com as the `origin` remote, with its top folder open
+- the [GitHub CLI](https://cli.github.com), signed in to an account that can manage secrets in the repository. The command opens the sign-in if you need it
+- a repository on github.com as the `origin` remote, with its top folder open. If the folder has no remote, the command can publish it to a new private repository, after you confirm the name and what is uploaded
 
 If GitHub refuses the pull request, the command writes the workflow file to the open folder, so that you can commit and push it. The GitHub CLI needs the `workflow` permission to open it: `gh auth refresh -h github.com -s workflow`.
 
