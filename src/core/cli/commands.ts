@@ -73,6 +73,82 @@ export function spaceGetArgs(spaceId: string): string[] {
   return ["space", "get", spaceId, "--json"];
 }
 
+export function spaceAssignmentListArgs(spaceId: string): string[] {
+  return ["space", "assignment", "ls", "--spaceId", spaceId, "--json", "--limit", LIST_LIMIT];
+}
+
+export function spaceAssignmentCreateArgs(
+  spaceId: string,
+  userId: string,
+  roles: string[],
+): string[] {
+  return [
+    "space",
+    "assignment",
+    "create",
+    "--spaceId",
+    spaceId,
+    "--type",
+    "user",
+    "--assigneeId",
+    userId,
+    "--roles",
+    roles.join(","),
+    "--json",
+  ];
+}
+
+export function spaceAssignmentUpdateArgs(
+  spaceId: string,
+  assignmentId: string,
+  roles: string[],
+): string[] {
+  return [
+    "space",
+    "assignment",
+    "update",
+    assignmentId,
+    "--spaceId",
+    spaceId,
+    "--roles",
+    roles.join(","),
+    "--json",
+  ];
+}
+
+export function oauthClientListArgs(): string[] {
+  return ["oauth-client", "ls", "--json", "--limit", LIST_LIMIT];
+}
+
+/** A machine-to-machine client. Its space roles decide what it can reach with this scope. */
+export function oauthClientCreateArgs(name: string, description: string): string[] {
+  return [
+    "oauth-client",
+    "create",
+    "--appType",
+    "web",
+    "--clientName",
+    name,
+    "--description",
+    description,
+    "--allowedGrantTypes",
+    "client_credentials",
+    "--allowedScopes",
+    "user_default",
+    "--connectionConfig-consentMethod",
+    "trusted",
+    "--json",
+  ];
+}
+
+export function oauthClientSecretCreateArgs(clientId: string): string[] {
+  return ["oauth-client", "client-secret", "create", "--oauth-clientId", clientId, "--json"];
+}
+
+export function oauthClientSecretRemoveArgs(clientId: string, hint: string): string[] {
+  return ["oauth-client", "client-secret", "rm", hint, "--oauth-clientId", clientId];
+}
+
 export function appListArgs(spaceId?: string): string[] {
   const args = ["app", "ls", "--json", "--limit", LIST_LIMIT];
   if (spaceId) {

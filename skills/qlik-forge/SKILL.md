@@ -43,6 +43,8 @@ Never decide these yourself, even if the command suggests the flag. Show the per
 - `--force`: overwrites changes that someone made in Qlik Cloud.
 - `contexts use`, or any command after a tenant mismatch: another tenant can belong to another customer.
 
+You cannot set up deployment from GitHub. Ask the person to run **Qlik Forge: Generate GitHub Deploy Workflow** in VS Code, and never create OAuth clients or GitHub secrets yourself.
+
 Do not get around a stop with raw `qlik` commands, `--no-require-clean-git`, or by editing `.qlik-forge/`.
 
 ## Exit codes

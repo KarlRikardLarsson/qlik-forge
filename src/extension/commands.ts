@@ -33,15 +33,11 @@ import {
 } from "../core/compare/cloud";
 import { DirtyGitError } from "../core/errors";
 import { resolveDownloadPaths } from "../core/layout/manifest";
-import {
-  requiredGitHubSecrets,
-  type GitHubDeployAuthMode,
-} from "../core/gitops/workflow";
-import { WorkflowExistsError, writeGitHubDeployWorkflow } from "../core/gitops/write";
 import { cleanUnbuild } from "../core/unbuild/pipeline";
 import type { BatchSummary, QlikApp, QlikDataProduct } from "../core/types";
 import { readConfig } from "./config";
 import { reviewChanges } from "./compare";
+import { setUpGitHubDeploy } from "./deploySetup";
 import { InspectorPanel } from "./inspector/panel";
 import {
   downloadedApps,
@@ -168,53 +164,7 @@ export function registerCommands(
         session.showError(new Error("Open a workspace folder before generating the GitHub deploy workflow."));
         return;
       }
-
-      const auth = await vscode.window.showQuickPick(
-        [
-          {
-            label: "OAuth M2M Secrets",
-            description: "Recommended for CI",
-            detail: "QLIK_TENANT_URL, QLIK_OAUTH_CLIENT_ID, QLIK_OAUTH_CLIENT_SECRET",
-            authMode: "oauth" as const,
-          },
-          {
-            label: "API Key Secret",
-            description: "QLIK_TENANT_URL, QLIK_API_KEY",
-            detail: "Uses a personal API key stored as a GitHub secret",
-            authMode: "api-key" as const,
-          },
-        ],
-        {
-          title: "Generate GitHub Deploy Workflow",
-          placeHolder: "Choose how GitHub Actions should authenticate to Qlik Cloud",
-          ignoreFocusOut: true,
-        },
-      );
-      if (!auth) {
-        return;
-      }
-
-      try {
-        await writeAndOpenWorkflow(root, auth.authMode, forgeVersion, false);
-      } catch (error) {
-        if (!(error instanceof WorkflowExistsError)) {
-          session.showError(error);
-          return;
-        }
-        const choice = await vscode.window.showWarningMessage(
-          `${error.workflowPath} already exists. Overwrite it?`,
-          { modal: true },
-          "Overwrite",
-        );
-        if (choice !== "Overwrite") {
-          return;
-        }
-        try {
-          await writeAndOpenWorkflow(root, auth.authMode, forgeVersion, true);
-        } catch (overwriteError) {
-          session.showError(overwriteError);
-        }
-      }
+      await setUpGitHubDeploy(session, root, forgeVersion, confirmTenant);
     }),
     vscode.commands.registerCommand("qlikForge.setUpAgents", async () => {
       if (!workspaceRoot()) {
@@ -924,21 +874,6 @@ function listItems(items: ItemChange[]): string {
     shown.push(`and ${items.length - shown.length} more`);
   }
   return shown.join("\n");
-}
-
-async function writeAndOpenWorkflow(
-  root: string,
-  authMode: GitHubDeployAuthMode,
-  forgeVersion: string,
-  overwrite: boolean,
-): Promise<void> {
-  const result = await writeGitHubDeployWorkflow(root, authMode, forgeVersion, { overwrite });
-  const document = await vscode.workspace.openTextDocument(result.path);
-  await vscode.window.showTextDocument(document);
-  const secrets = requiredGitHubSecrets(authMode).join(", ");
-  void vscode.window.showInformationMessage(
-    `Wrote ${result.relativePath}. Configure GitHub secrets: ${secrets}`,
-  );
 }
 
 function requireWorkspace(session: Session): string | undefined {
