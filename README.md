@@ -88,20 +88,23 @@ Download cleanup:
 
 ## Install
 
-There is no published release yet, so build the extension from source. You need Node.js 20 or newer.
+Run one command. It downloads the latest [release](https://github.com/KarlRikardLarsson/qlik-forge/releases/latest) and installs it in VS Code.
 
-```bash
-git clone https://github.com/KarlRikardLarsson/qlik-forge.git
-cd qlik-forge
-npm install
-npm run package
+Windows (PowerShell):
+
+```powershell
+iwr -UseBasicParsing https://github.com/KarlRikardLarsson/qlik-forge/releases/latest/download/qlik-forge.vsix -OutFile "$env:TEMP\qlik-forge.vsix"; code --install-extension "$env:TEMP\qlik-forge.vsix" --force
 ```
 
-Install the generated `qlik-forge-<version>.vsix` in Cursor or VS Code:
+macOS or Linux:
 
-- Drag the file into the Extensions view, or
-- Open Extensions, click `...`, then **Install from VSIX...**, or
-- Run `cursor --install-extension qlik-forge-<version>.vsix` (or `code --install-extension`).
+```bash
+curl -fsSL -o /tmp/qlik-forge.vsix https://github.com/KarlRikardLarsson/qlik-forge/releases/latest/download/qlik-forge.vsix && code --install-extension /tmp/qlik-forge.vsix --force
+```
+
+Run the same command again to update. For Cursor, replace `code` with `cursor`.
+
+If `code` is not found on macOS, run **Shell Command: Install 'code' command in PATH** from the VS Code Command Palette first. To install without a terminal, download [qlik-forge.vsix](https://github.com/KarlRikardLarsson/qlik-forge/releases/latest/download/qlik-forge.vsix), open Extensions, click `...`, then **Install from VSIX...**.
 
 Reload the window if the **Qlik Forge** view does not appear.
 
@@ -261,18 +264,13 @@ Press F5 in VS Code / Cursor to launch an Extension Development Host.
 
 ## Publishing a Release
 
-Maintainers can publish a GitHub Release with the packaged `.vsix` from GitHub Actions:
+Merging a new version to `main` publishes it:
 
-1. Open **Actions** → **Release** → **Run workflow**.
-2. Leave **tag** empty to use `v` plus the version in `package.json`, or enter a `v*` tag that matches that version.
-3. The workflow typechecks, lints, tests, compiles, packages `qlik-forge-*.vsix`, and creates or updates the GitHub Release with generated notes and the `.vsix` attached.
+1. Run `npm version <version> --no-git-tag-version` and move the **Unreleased** entries in `CHANGELOG.md` under that version.
+2. Open a pull request and merge it.
+3. The **Release** workflow typechecks, lints, tests, packages the `.vsix`, and creates the GitHub Release `v<version>`. The file is attached twice: as `qlik-forge-<version>.vsix`, and as `qlik-forge.vsix` for the install command.
 
-You can also push a matching tag:
-
-```bash
-git tag v0.8.0
-git push origin v0.8.0
-```
+To publish again after a failed run, open **Actions** → **Release** → **Run workflow** and leave **tag** empty. Pushing a `v*` tag that matches `package.json` also works.
 
 Optional repository secrets enable marketplace publishing after the GitHub Release:
 
