@@ -184,6 +184,12 @@
         "icon": "$(cloud-download)"
       },
       {
+        "command": "qlikForge.compareWithCloud",
+        "title": "Compare with Cloud",
+        "category": "Qlik Forge",
+        "icon": "$(diff)"
+      },
+      {
         "command": "qlikForge.safeBuild",
         "title": "Safe Build",
         "category": "Qlik Forge"
@@ -321,6 +327,11 @@
         },
         {
           "command": "qlikForge.cleanUnbuild",
+          "when": "view == qlikForge.spacesApps && viewItem == app",
+          "group": "1_modify"
+        },
+        {
+          "command": "qlikForge.compareWithCloud",
           "when": "view == qlikForge.spacesApps && viewItem == app",
           "group": "1_modify"
         },

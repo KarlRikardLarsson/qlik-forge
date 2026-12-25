@@ -41,7 +41,8 @@ Use Qlik Code when you mainly edit script in the IDE. Use Qlik Forge when you ve
 - **Data Products view** — shown only when the active tenant has Data Products enabled (`qlikForge.hasDataProducts`). Download one or all products.
 - **Clean Unbuild** — `qlik app unbuild --app <id> --dir "apps/<App name>/src" --no-data`, then layout cleanup.
 - **Git guard** — skip or abort when the app folder or load script has uncommitted edits (`qlikForge.unbuild.requireCleanGit`, default `true`).
-- **Safe Build** — refuse leftover `script.qvs`, `script.txt`, `variables.json`, or `variable.json` under `apps/<App>/src/`, pre-flight `qlik app object properties` with data, `qlik app build --app <id> --no-reload`, then `qlik app ls --name "<id>"` to catch stray apps.
+- **Compare with Cloud** — list the measures, dimensions, objects, and load script that differ from the cloud app, and open a diff for each. Shows whether you or someone in the cloud changed each item.
+- **Safe Build** — list your changes, warn about cloud changes that would be overwritten, and ask before building. Only files with local changes are pushed. Then refuse leftover `script.qvs`, `script.txt`, `variables.json`, or `variable.json` under `apps/<App>/src/`, pre-flight `qlik app object properties` with data, `qlik app build --app <id> --no-reload`, then `qlik app ls --name "<id>"` to catch stray apps.
 - **Test in Personal Sandbox (Build & Reload)** — create or reuse `[Sandbox] <App name>` in your personal space, push the load script plus measures, dimensions, and sheets, then reload. The sandbox app id stays in `.qlik-forge/manifest.json` and is never used by GitHub Actions deploy.
 - **Reload App** — `qlik reload create --appId <id>` with `qlik reload get` polling.
 - **Publish Sheet** — publish unpublished sheets after build.
@@ -59,10 +60,13 @@ qlik cloud/<App name>.app.qvs        load script
 automations/<Automation name>.json   downloaded automations
 data-products/<Data Product Name>/   product.json, optional README.md and documentation.md
 .qlik-forge/manifest.json            downloaded app ids, paths, and optional autoPublish settings
+.qlik-forge/baseline/                content hashes from your last download or build; ignored by git
 resource-map.json                    read if present; never rewritten
 ```
 
 If two apps share a name, the second one downloaded is written to `apps/<App name> (<short id>)/src/` and `qlik cloud/<App name> (<short id>).app.qvs`. An app keeps its folder if it is renamed in Qlik Cloud.
+
+Compare with Cloud uses the baseline to tell your changes from changes made in the cloud. It also treats the version in your latest git commit as known, so deploys from GitHub Actions are not reported as someone else's changes. An app downloaded before this feature existed has no baseline until you download or build it again, so some differences may be reported as cloud changes.
 
 Download cleanup:
 
@@ -139,7 +143,9 @@ qlik-forge sandbox <app-id-or-name> --json
 
 The bundled skill is `skills/qlik-forge/SKILL.md`. Copy it into Cursor, Claude Code, Codex, or herdr so agents follow `unbuild` → inspect/edit → `build --files` → `reload` only for script or data changes.
 
-Exit codes: `3` dirty git, `4` Access Denied, `5` stray app, `6` forbidden file, `7` unlicensed Data Products, `8` qlik-cli not found, `9` sandbox app is not in the personal space.
+`build` compares with the cloud app first and exits with `10` if it would overwrite changes you have not downloaded. Run `qlik-forge compare <app-id> --json` to see them, and pass `--force` to build anyway.
+
+Exit codes: `3` dirty git, `4` Access Denied, `5` stray app, `6` forbidden file, `7` unlicensed Data Products, `8` qlik-cli not found, `9` sandbox app is not in the personal space, `10` build would overwrite cloud changes.
 
 ## Data Products
 

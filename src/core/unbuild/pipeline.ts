@@ -12,6 +12,8 @@ import {
   relativeWorkspacePath,
 } from "../layout/paths";
 import { upsertDownloadedApp } from "../layout/manifest";
+import { writeBaseline } from "../compare/baseline";
+import { readSourceItems } from "../compare/items";
 import { readResourceMap } from "../layout/resourceMap";
 import { isAccessDeniedResult } from "../parsers/access";
 import { parseUserMe } from "../parsers/user";
@@ -109,6 +111,12 @@ export async function cleanUnbuild(
       srcPath: relativeWorkspacePath(layout.workspaceRoot, layout.srcDir),
       scriptPath: relativeWorkspacePath(layout.workspaceRoot, scriptPath),
     });
+    const items = await readSourceItems(layout.srcDir, scriptPath, () => undefined);
+    await writeBaseline(
+      layout.workspaceRoot,
+      request.appId,
+      Object.fromEntries([...items].map(([key, item]) => [key, item.hash])),
+    );
   }
 
   return {

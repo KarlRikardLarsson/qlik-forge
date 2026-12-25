@@ -1,9 +1,16 @@
-import { resolve } from "node:path";
+import { relative, resolve } from "node:path";
 import { downloadAllAutomations, downloadAutomation } from "../core/automations/download";
 import { getAutomation } from "../core/automations/catalog";
 import { downloadAppsInSpace, formatBatchSummary, updateAllDownloadedApps } from "../core/batch/apps";
 import { createReload, reloadApp } from "../core/build/reload";
-import { buildFilesFromPaths, safeBuild } from "../core/build/safeBuild";
+import { buildFilesFromPaths } from "../core/build/safeBuild";
+import {
+  buildAndRecord,
+  CloudChangedError,
+  compareWithCloud,
+  describeItem,
+  overwrittenBy,
+} from "../core/compare/cloud";
 import { listContexts, useContext } from "../core/catalog";
 import { QlikCliRunner } from "../core/cli/runner";
 import { detectDataProductsCapability } from "../core/dataProducts/capability";
@@ -12,6 +19,7 @@ import { downloadAllDataProducts, downloadDataProduct } from "../core/dataProduc
 import { DataProductsUnlicensedError } from "../core/errors";
 import { inspectUnbuiltApp } from "../core/inspect/reader";
 import { resolveDownloadPaths } from "../core/layout/manifest";
+import { toPosixPath } from "../core/layout/paths";
 import type { BatchSummary, CliExecutor } from "../core/types";
 import { testInPersonalSandbox } from "../core/sandbox/personal";
 import { cleanUnbuild } from "../core/unbuild/pipeline";
@@ -20,6 +28,7 @@ import type { ParsedCliArgs } from "./args";
 import {
   resolveAppForUnbuild,
   resolveBuildDirectory,
+  resolveDownloadedApp,
   resolveInspectDirectory,
   resolveWorkspaceRoot,
 } from "./workspace";
@@ -52,6 +61,8 @@ export async function executeCommand(
       return runUnbuildSpace(parsed, runtime, workspaceRoot, commandName);
     case "update-all":
       return runUpdateAll(parsed, runtime, workspaceRoot, commandName);
+    case "compare":
+      return runCompare(parsed, runtime, workspaceRoot, commandName);
     case "build":
       return runBuild(parsed, runtime, workspaceRoot, commandName);
     case "reload":
@@ -186,12 +197,22 @@ async function runBuild(
   const directory = await resolveBuildDirectory(workspaceRoot, appId, parsed.files);
   const absoluteFiles = parsed.files.map((filePath) => resolve(workspaceRoot, filePath));
   const files = buildFilesFromPaths(directory, absoluteFiles);
-  const result = await safeBuild(runtime.cli, {
+  const target = {
     appId,
-    directory,
-    files,
-    filePaths: absoluteFiles,
-  });
+    workspaceRoot,
+    srcDir: directory,
+    scriptPath: await resolveLocalScript(workspaceRoot, appId),
+  };
+  const selected = absoluteFiles.map((filePath) => toPosixPath(relative(directory, filePath)));
+  if (!parsed.force) {
+    const comparison = await compareWithCloud(runtime.cli, target, runtime.git);
+    await comparison.dispose();
+    const overwritten = overwrittenBy(comparison.changes, selected);
+    if (overwritten.length > 0) {
+      throw new CloudChangedError(overwritten);
+    }
+  }
+  const result = await buildAndRecord(runtime.cli, { ...target, files: selected });
   return {
     command: commandName,
     data: {
@@ -200,6 +221,47 @@ async function runBuild(
       files,
       publishedSheetIds: result.publishedSheetIds,
     },
+  };
+}
+
+async function resolveLocalScript(workspaceRoot: string, appId: string): Promise<string> {
+  const { scriptPath } = await resolveDownloadPaths(workspaceRoot, { appId, appName: appId });
+  return scriptPath;
+}
+
+async function runCompare(
+  parsed: ParsedCliArgs,
+  runtime: CommandRuntime,
+  workspaceRoot: string,
+  commandName: string,
+): Promise<CommandResult> {
+  const appId = parsed.positionals[0];
+  if (!appId) {
+    throw new UsageError("compare requires an app id");
+  }
+  const app = await resolveDownloadedApp(workspaceRoot, appId);
+  if (!app) {
+    throw new Error(`App ${appId} is not downloaded. Run unbuild first.`);
+  }
+  const comparison = await compareWithCloud(
+    runtime.cli,
+    {
+      appId,
+      workspaceRoot,
+      srcDir: resolve(workspaceRoot, app.srcPath),
+      scriptPath: resolve(workspaceRoot, app.scriptPath),
+    },
+    runtime.git,
+  );
+  await comparison.dispose();
+  const lines = comparison.changes.map((change) => {
+    const sides = [change.localChanged && "local", change.cloudChanged && "cloud"].filter(Boolean);
+    return `${describeItem(change)}: changed in ${sides.join(" and ")}`;
+  });
+  return {
+    command: commandName,
+    data: { appId, changes: comparison.changes },
+    human: `${lines.join("\n") || "No differences"}\n`,
   };
 }
 
