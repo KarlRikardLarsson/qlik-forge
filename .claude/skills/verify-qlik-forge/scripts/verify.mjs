@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { createWriteStream, existsSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { createServer as createHttpServer } from "node:http";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
@@ -27,7 +27,7 @@ const { values: options, positionals } = parseArgs({
 const codeServer = process.env.CODE_SERVER ?? "code-server";
 const evidence = resolve(options.evidence);
 
-const journeys = { cli, browse, setup, connected, team, download, build, sandbox };
+const journeys = { cli, browse, setup, connected, team, login, download, build, sandbox };
 const [action = "run", ...names] = positionals;
 if (action === "doctor") {
   doctor();
@@ -114,6 +114,9 @@ async function open(name, vsix, steps, timings) {
   await seed(t.sim);
   const env = {
     ...process.env,
+    // The simulated tenants are on this computer, so a proxy must not see their requests.
+    NO_PROXY: [process.env.NO_PROXY, "127.0.0.1", "127.0.0.2"].filter(Boolean).join(),
+    no_proxy: [process.env.no_proxy, "127.0.0.1", "127.0.0.2"].filter(Boolean).join(),
     HOME: join(root, "home"),
     QLIK_SIM_DIR: t.sim,
     QLIK_SIM_LATENCY: options.latency,
@@ -553,6 +556,75 @@ async function connected(t) {
   await t.dialog("This folder belongs to another tenant", "Cancel");
   assert.ok(!existsSync(join(other, "clients.json")), "nothing was created in the other tenant");
   assert.deepEqual([(await changed()).filter((call) => !call.startsWith("app ")), await github()], before);
+}
+
+/** Qlik Forge registers itself, the person logs in and approves, and qlik-cli reads as them. */
+async function login(t) {
+  const calls = [];
+  let canRegister = false;
+  let redirects;
+  const server = createHttpServer(async (request, response) => {
+    const url = new URL(request.url, "http://127.0.0.1");
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const text = Buffer.concat(chunks).toString();
+    const body = text ? JSON.parse(text) : Object.fromEntries(url.searchParams);
+    const send = (status, value) => {
+      response.writeHead(status, { "Content-Type": "application/json" });
+      response.end(JSON.stringify(value));
+    };
+    if (url.pathname.startsWith("/.well-known")) return send(200, { client_id_metadata_document_supported: true });
+    calls.push({ path: url.pathname, body });
+    if (url.pathname === "/oauth/register") {
+      if (!canRegister) return send(403, { errors: [{ title: "Registration is off" }] });
+      redirects = body.redirect_uris;
+      return send(201, { client_id: "dcr-1", client_secret: "dcr-secret", scope: "user_default mcp:execute offline_access" });
+    }
+    if (url.pathname === "/oauth/authorize") {
+      if (!redirects.includes(body.redirect_uri)) return send(400, "wrong redirect");
+      response.writeHead(302, { Location: `${body.redirect_uri}?${new URLSearchParams({ code: "code-1", state: body.state })}` });
+      return response.end();
+    }
+    if (body.client_secret !== "dcr-secret") return send(401, { error: "invalid_client" });
+    if (body.grant_type === "refresh_token") return send(200, { access_token: "access-2", refresh_token: "refresh-2" });
+    return send(200, { access_token: "access-1", refresh_token: "refresh-1" });
+  });
+  // code-server sends links to 127.0.0.1 through its own proxy, so this is another address of this computer.
+  await new Promise((done) => server.listen(0, "127.0.0.2", done));
+  const close = t.close;
+  t.close = async () => {
+    server.closeAllConnections();
+    server.close();
+    await close();
+  };
+  const host = `127.0.0.2:${server.address().port}`;
+  await cp(join(t.sim, DEMO), join(t.sim, host), { recursive: true });
+  const contexts = await readFile(join(t.sim, "contexts.json"), "utf8");
+  await t.launch();
+
+  const start = async () => {
+    await t.command("Qlik Forge: Test Browser Login (Preview)");
+    await t.type(`http://${host}`);
+    await t.dialog(["Log in to 127.0.0.2", "log in as one"], "Log In");
+  };
+  await start();
+  await t.dialog(["did not work all the way", "Registration is off", "Dynamic client registration"], "Cancel");
+
+  canRegister = true;
+  const popup = t.page.waitForEvent("popup");
+  await start();
+  await t.dialog("open the external website", "Open");
+  const browser = await popup;
+  await browser.getByText("You can close this tab").waitFor();
+  await browser.close();
+  await t.pick("Stock");
+  await t.page.locator(".monaco-dialog-box").getByText("The browser login works").waitFor();
+  await t.shot("works");
+  await t.dialog(["Stays logged in: yes", "Downloaded an app: yes", "Private sheets left out"], "Copy Result");
+  assert.ok(!(await t.calls()).some((call) => /access-|refresh-|dcr-secret/.test(call)), "no secret in a command");
+  assert.equal(await readFile(join(t.sim, "contexts.json"), "utf8"), contexts);
+  assert.ok(!existsSync(t.path("apps/Stock")));
+  assert.deepEqual(calls.map(({ path }) => path.split("/").at(-1)), ["register", "register", "authorize", "token", "token"]);
 }
 
 /** An admin creates the login that the team shares, and a colleague connects with it. */
