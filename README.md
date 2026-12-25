@@ -212,7 +212,7 @@ Run **Qlik Forge: Generate GitHub Deploy Workflow** from the Command Palette or 
 2. Signs in as the client. Qlik Cloud creates the client's bot user at that point.
 3. Adds the bot user to the spaces that the downloaded apps need, and checks that it can open the apps.
 4. Saves the three OAuth secrets below in the GitHub repository.
-5. Writes the workflow file. Commit and push it to turn deployment on.
+5. Opens a pull request that adds only `.github/workflows/qlik-deploy.yml`. Merge it to turn deployment on. Merging it deploys nothing by itself. Your branch, your files, and your other changes stay as they are.
 
 You need:
 
@@ -220,7 +220,9 @@ You need:
 - the [GitHub CLI](https://cli.github.com), signed in with `gh auth login` to an account that can manage secrets in the repository
 - a repository on github.com as the `origin` remote, with its top folder open
 
-If something is missing, the command says what, and offers **Set Up by Hand**. That writes the workflow for **OAuth M2M Secrets** or an **API Key Secret**, and names the GitHub secrets to add.
+If GitHub refuses the pull request, the command writes the workflow file to the open folder, so that you can commit and push it. The GitHub CLI needs the `workflow` permission to open it: `gh auth refresh -h github.com -s workflow`.
+
+If something else is missing, the command says what, and offers **Set Up by Hand**. That writes the workflow for **OAuth M2M Secrets** or an **API Key Secret**, and names the GitHub secrets to add.
 
 | Space | Role for the client |
 | --- | --- |
@@ -230,7 +232,7 @@ If something is missing, the command says what, and offers **Set Up by Hand**. T
 
 Apps in a personal space cannot be deployed, because the client cannot reach them.
 
-Run the command again after you add apps from other spaces, or turn on `autoPublish` or `deployScript`. It reuses the client, creates a new secret, and deletes the old ones. **Update Workflow Only** rewrites just the workflow file. If a step fails, the message says what was created, and running the command again continues from there.
+Run the command again after you add apps from other spaces, or turn on `autoPublish` or `deployScript`. It reuses the client, creates a new secret, and deletes the old ones. **Update Workflow Only** just opens a pull request with the latest workflow. If a pull request from Qlik Forge is already open, it is updated. If a step fails, the message says what was created, and running the command again continues from there.
 
 The client secret is never shown, logged, or written to disk, and is not passed as a command argument. Everyone who can push to the repository can use the client through a workflow. To remove the access, delete the client in Qlik Cloud under **Administration > OAuth**, and its bot user under **Users**.
 
