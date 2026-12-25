@@ -23,7 +23,7 @@ const MANUAL = "Set Up by Hand";
 const SET_UP = "Set Up";
 const RENEW = "Set Up Again";
 const WORKFLOW_ONLY = "Update Workflow Only";
-const VIEW_PULL_REQUEST = "View Pull Request";
+export const VIEW_PULL_REQUEST = "View Pull Request";
 const GET_GITHUB_CLI = "Get GitHub CLI";
 
 /**
@@ -82,44 +82,23 @@ export async function setUpGitHubDeploy(
     return;
   }
 
-  const remaining = [...result.problems, ...plan.warnings];
+  const remaining = [...result.problems, ...deployWarnings(plan)];
   const summary = `${plan.repository.name} is connected to ${plan.tenantHost}.`;
   await addWorkflow(session, plan, root, forgeVersion, summary, remaining);
 }
 
-/**
- * Opens a pull request with the workflow, so nothing deploys before someone merges it.
- * If GitHub refuses, the file goes to the open folder instead.
- */
 async function addWorkflow(
   session: Session,
   plan: DeploySetupPlan,
   root: string,
   forgeVersion: string,
   summary = "",
-  remaining: string[] = [],
+  problems: string[] = [],
 ): Promise<void> {
-  let next: string;
-  let url: string | undefined;
-  try {
-    const pullRequest = await withProgress("Opening a pull request with the workflow", () =>
-      openWorkflowPullRequest(plan.repository, generateGitHubDeployWorkflow("oauth", forgeVersion)),
-    );
-    url = pullRequest.url;
-    next = await describePullRequest(pullRequest, root);
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    try {
-      await writeAndOpen(root, "oauth", forgeVersion, true);
-    } catch (writeError) {
-      session.showError(writeError);
-      return;
-    }
-    next = `Wrote ${GITHUB_DEPLOY_WORKFLOW_PATH} to this folder instead of opening a pull request. Commit and push it to turn deployment on.`;
-    remaining = [...remaining, reason];
-  }
-
-  const message = [summary, next].filter(Boolean).join(" ");
+  const workflow = await publishWorkflow(plan, root, forgeVersion);
+  const { url } = workflow;
+  const remaining = [...problems, ...workflow.problems];
+  const message = [summary, workflow.text].filter(Boolean).join(" ");
   session.log([message, ...(url ? [url] : []), ...remaining].join("\n"));
   const actions = url ? [VIEW_PULL_REQUEST] : [];
   const shown =
@@ -135,6 +114,40 @@ async function addWorkflow(
       void vscode.env.openExternal(vscode.Uri.parse(url));
     }
   });
+}
+
+export interface PublishedWorkflow {
+  text: string;
+  url?: string;
+  problems: string[];
+}
+
+/**
+ * Opens a pull request with the workflow, so nothing deploys before someone merges it.
+ * If GitHub refuses, the file goes to the open folder instead.
+ */
+export async function publishWorkflow(
+  plan: DeploySetupPlan,
+  root: string,
+  forgeVersion: string,
+): Promise<PublishedWorkflow> {
+  try {
+    const pullRequest = await withProgress("Opening a pull request with the workflow", () =>
+      openWorkflowPullRequest(plan.repository, generateGitHubDeployWorkflow("oauth", forgeVersion)),
+    );
+    return { text: await describePullRequest(pullRequest, root), url: pullRequest.url, problems: [] };
+  } catch (error) {
+    const problems = [errorText(error)];
+    try {
+      await writeAndOpen(root, "oauth", forgeVersion, true);
+    } catch (writeError) {
+      return { text: "The workflow is not in the repository yet.", problems: [...problems, errorText(writeError)] };
+    }
+    return {
+      text: `Wrote ${GITHUB_DEPLOY_WORKFLOW_PATH} to this folder instead of opening a pull request. Commit and push it to turn deployment on.`,
+      problems,
+    };
+  }
 }
 
 async function describePullRequest(
@@ -155,31 +168,17 @@ async function describePullRequest(
 }
 
 async function confirmPlan(plan: DeploySetupPlan): Promise<string | undefined> {
-  const secrets = requiredGitHubSecrets("oauth");
-  const replaced = secrets.filter((name) => plan.repository.secretNames.includes(name));
-  const connected = Boolean(plan.existingClient) && replaced.length === secrets.length;
-
+  const connected = Boolean(plan.existingClient) && isConnected(plan);
   const qlik = [
     describeClient(plan),
     ...plan.spaces.map((space) => `Give it access to ${space.name}: ${roleLabels(space)}.`),
   ];
-  const github = [
-    `Save ${secrets.join(", ")}.${replaced.length > 0 ? ` This replaces ${replaced.join(", ")}.` : ""}`,
-    `Open a pull request that adds only ${GITHUB_DEPLOY_WORKFLOW_PATH}. Nothing deploys before you merge it.`,
-    `Everyone who can push to the repository can use this access${plan.clientName === SHARED_CLIENT_NAME ? ", which includes every space that the team's client is in" : ""}.`,
-  ];
-  const { defaultBranch } = plan.repository;
-  if (defaultBranch && defaultBranch !== "main") {
-    plan.warnings.push(
-      `The workflow deploys from the branch main, but the default branch is ${defaultBranch}. Change the branch in the workflow file.`,
-    );
-  }
-
+  const warnings = deployWarnings(plan);
   const detail = [
     ...(connected ? ["This repository is already set up. Set it up again after you add apps from other spaces, or to renew the secret. To get only the latest workflow, in a pull request, choose Update Workflow Only."] : []),
     `Qlik Cloud, ${plan.tenantHost} (${plan.contextName}):\n${bullets(qlik)}`,
-    `GitHub, ${plan.repository.name}:\n${bullets(github)}`,
-    ...(plan.warnings.length > 0 ? [`Note:\n${bullets(plan.warnings)}`] : []),
+    `GitHub, ${plan.repository.name}:\n${bullets(gitHubSteps(plan, plan.clientName))}`,
+    ...(warnings.length > 0 ? [`Note:\n${bullets(warnings)}`] : []),
   ].join("\n\n");
   return vscode.window.showWarningMessage(
     `Let ${plan.repository.name} deploy to ${plan.tenantHost}?`,
@@ -188,7 +187,35 @@ async function confirmPlan(plan: DeploySetupPlan): Promise<string | undefined> {
   );
 }
 
-function describeClient({ clientName, existingClient, replacedSecrets }: DeploySetupPlan): string {
+function replacedGitHubSecrets({ repository }: DeploySetupPlan): string[] {
+  return requiredGitHubSecrets("oauth").filter((name) => repository.secretNames.includes(name));
+}
+
+/** Whether the repository has all the secrets. GitHub does not tell for which tenant. */
+export function isConnected(plan: DeploySetupPlan): boolean {
+  return replacedGitHubSecrets(plan).length === requiredGitHubSecrets("oauth").length;
+}
+
+/** What the setup changes on GitHub, for a confirmation. */
+export function gitHubSteps(plan: DeploySetupPlan, clientName: string): string[] {
+  const replaced = replacedGitHubSecrets(plan);
+  return [
+    `Save ${requiredGitHubSecrets("oauth").join(", ")}.${replaced.length > 0 ? ` This replaces ${replaced.join(", ")}.` : ""}`,
+    `Open a pull request that adds only ${GITHUB_DEPLOY_WORKFLOW_PATH}. Nothing deploys before you merge it.`,
+    `Everyone who can push to the repository can use this access${clientName === SHARED_CLIENT_NAME ? ", which includes every space that the team's client is in" : ""}.`,
+  ];
+}
+
+export function deployWarnings({ repository: { defaultBranch }, warnings }: DeploySetupPlan): string[] {
+  return defaultBranch && defaultBranch !== "main"
+    ? [
+        ...warnings,
+        `The workflow deploys from the branch main, but the default branch is ${defaultBranch}. Change the branch in the workflow file.`,
+      ]
+    : warnings;
+}
+
+export function describeClient({ clientName, existingClient, replacedSecrets }: DeploySetupPlan): string {
   if (!existingClient) {
     return `Create the trusted OAuth client "${clientName}". Create Team Login lets the team use it too.`;
   }
@@ -212,18 +239,18 @@ async function handleBlocked(
   session.showError(error);
 }
 
-function githubHelp(error: Error): { text: string; install?: boolean } | undefined {
+export function githubHelp(error: Error): { text: string; install?: boolean } | undefined {
   if (!(error instanceof GitHubAccessError)) {
     return undefined;
   }
   switch (error.problem) {
     case "no-cli":
       return {
-        text: "Qlik Forge uses it to save the secrets. Install it, run gh auth login in a terminal, restart VS Code, and run this command again.",
+        text: "Qlik Forge uses it to save the secrets. Install it, run gh auth login in a terminal, restart VS Code, and run Generate GitHub Deploy Workflow.",
         install: true,
       };
     case "signed-out":
-      return { text: "Run gh auth login in a terminal, and run this command again." };
+      return { text: "Run gh auth login in a terminal, and run Generate GitHub Deploy Workflow." };
     case "no-access":
       return {
         text: "Run gh auth switch or gh auth login in a terminal to use another account, or ask an owner of the repository for access.",
@@ -326,7 +353,7 @@ async function writeAndOpen(
   await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(result.path));
 }
 
-function withProgress<T>(
+export function withProgress<T>(
   title: string,
   task: (report: (message: string) => void) => Promise<T>,
 ): Promise<T> {
@@ -338,6 +365,10 @@ function withProgress<T>(
   );
 }
 
-function bullets(lines: string[]): string {
+export function bullets(lines: string[]): string {
   return lines.map((line) => `• ${line}`).join("\n");
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }

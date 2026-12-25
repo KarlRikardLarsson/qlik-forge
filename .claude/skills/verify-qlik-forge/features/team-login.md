@@ -30,4 +30,4 @@ Preconditions: one admin context, `demo`, on a simulated tenant that answers OAu
 ## Gotchas
 
 - The context is named after `127.0.0.1`, so it is `127-team`.
-- The GitHub side of the shared client has no journey, because it needs `gh`. `test/deploy-setup.test.ts` covers it.
+- The `setup` journey covers the GitHub side of the shared client.

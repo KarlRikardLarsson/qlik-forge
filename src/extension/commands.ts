@@ -38,6 +38,7 @@ import {
 import { pick, pickCloudApp, pickLocalApp, pickTenant, promptConnectTenant, run, runBatch } from "./prompts";
 import type { Session } from "./session";
 import { createTeamLogin } from "./teamLogin";
+import { offerTenantSetup } from "./tenantSetup";
 import type { AutomationItem } from "./views/automationsProvider";
 import type { DataProductItem } from "./views/dataProductsProvider";
 import type { AppItem, SpaceItem } from "./views/spacesAppsProvider";
@@ -221,14 +222,22 @@ export function registerCommands(context: vscode.ExtensionContext, { session, re
     connectTenant: async () => {
       await session.loadContexts().catch(() => undefined);
       const request = await promptConnectTenant(session.contexts());
-      if (request) {
-        await run(session, `Connecting ${request.name}`, async () => {
-          const { name, user } = await connectTenant(session.cli(), request);
-          const message = `Connected ${name} as ${formatConnectedUser(user)}`;
-          session.log(message);
+      if (!request) {
+        return;
+      }
+      const message = await run(session, `Connecting ${request.name}`, async () => {
+        const { name, user } = await connectTenant(session.cli(), request);
+        return `Connected ${name} as ${formatConnectedUser(user)}`;
+      });
+      await refreshAll();
+      if (message) {
+        session.log(message);
+        // Only a person's own login can be an admin's.
+        const setUp =
+          request.authMethod === "api-key" && (await offerTenantSetup(session, refreshAll, forgeVersion));
+        if (!setUp) {
           inform(message);
-        });
-        await refreshAll();
+        }
       }
     },
 

@@ -48,11 +48,13 @@ You need [qlik-cli](https://qlik.dev/toolkits/qlik-cli/) and a team login or a p
 
 A **team login** is an OAuth client that everyone who works on the apps shares, and that the [GitHub deploy](docs/deploy.md) uses too. It connects as a bot user and not as you, so your own private sheets do not end up in the download.
 
-A tenant admin creates it once:
+A tenant admin sets it up once:
 
-1. Run **Connect Tenant** with a [personal API key](https://help.qlik.com/en-US/cloud-services/Subsystems/Hub/Content/Sense_Hub/Admin/mc-generate-api-keys.htm).
-2. Run **Qlik Forge: Create Team Login** from the Command Palette or the Spaces & Apps menu, and choose the spaces the team works in.
-3. Choose **Copy Team Login**, and save the line in the team's password manager. It holds a secret, so keep it out of chats and git.
+1. Run **Connect Tenant**, choose **Personal API Key**, and enter the tenant's URL. The button above the key's box opens the tenant, where you [create the key](https://help.qlik.com/en-US/cloud-services/Subsystems/Hub/Content/Sense_Hub/Admin/mc-generate-api-keys.htm).
+2. Choose what to set up: the **team login**, **GitHub deploys** for the open folder, or both. GitHub is optional, and needs a github.com remote and the [GitHub CLI](https://cli.github.com). Then choose the spaces the team works in.
+3. Confirm the list of changes. At the end, choose **Copy Team Login**, and save the line in the team's password manager. It holds a secret, so keep it out of chats and git.
+
+This computer then uses the team login. Your API key is only needed to change the setup, so you can delete it in Qlik Cloud when you are done. To do one part later, connect as an admin and run **Create Team Login** or **Generate GitHub Deploy Workflow**.
 
 Everyone else runs **Connect Tenant**, chooses **Team Login**, and pastes the line.
 
