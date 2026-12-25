@@ -36,13 +36,31 @@ Reload the window if the **Qlik Forge** view does not appear.
 
 ## Get started
 
-You need [qlik-cli](https://qlik.dev/toolkits/qlik-cli/) and a personal API key for your Qlik Cloud tenant.
+You need [qlik-cli](https://qlik.dev/toolkits/qlik-cli/) and a team login or a personal API key for your Qlik Cloud tenant.
 
 1. Open a folder, preferably a git repository, and click the **Qlik Forge** icon in the activity bar.
-2. Click **Connect Tenant**. Enter the tenant's URL and paste the API key. An OAuth M2M client works too.
+2. Click **Connect Tenant**. Paste a team login, or enter the tenant's URL and an API key. See [Connect a tenant](#connect-a-tenant).
 3. Expand a space and click **Download App** on an app.
 4. Edit the files, then click **Safe Build** on the app. You see your changes and confirm them before anything is sent.
 5. If you changed the load script, right-click the app and choose **Push Load Script**, then **Reload App**.
+
+### Connect a tenant
+
+A **team login** is an OAuth client that everyone who works on the apps shares, and that the [GitHub deploy](docs/deploy.md) uses too. It connects as a bot user and not as you, so your own private sheets do not end up in the download.
+
+A tenant admin creates it once:
+
+1. Run **Connect Tenant** with a [personal API key](https://help.qlik.com/en-US/cloud-services/Subsystems/Hub/Content/Sense_Hub/Admin/mc-generate-api-keys.htm).
+2. Run **Qlik Forge: Create Team Login** from the Command Palette or the Spaces & Apps menu, and choose the spaces the team works in.
+3. Choose **Copy Team Login**, and save the line in the team's password manager. It holds a secret, so keep it out of chats and git.
+
+Everyone else runs **Connect Tenant**, chooses **Team Login**, and pastes the line.
+
+- The team login only sees the spaces it was added to. To add more, an admin runs **Create Team Login** again.
+- It takes one Professional license, however many people use it.
+- Qlik Cloud shows changes as made by the bot user, not by the person.
+- **Test in Personal Sandbox** builds and reloads, but nobody can open the sandbox of a bot user. Use your own API key to look at it.
+- When someone leaves the team, create a new secret, share it, and delete the old one in Qlik Cloud under **Administration > OAuth**. Qlik Cloud allows five secrets for each client.
 
 ## What you can do
 
@@ -60,6 +78,7 @@ Right-click an app in the list, or run a command from the Command Palette and pi
 | **Open Inspector** | A searchable overview of the script, sheets, fields, and master items |
 | **Publish Sheet** | Publishes one sheet, or every unpublished sheet |
 | **Switch Tenant** | Switches, connects, or removes a tenant. You can also click the tenant in the status bar. |
+| **Create Team Login** | See [Connect a tenant](#connect-a-tenant) |
 | **Set Up AI Agents** | See [AI agents](#ai-agents) |
 | **Generate GitHub Deploy Workflow** | See [Deploy with GitHub Actions](docs/deploy.md) |
 
@@ -169,7 +188,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 - `qlik app unbuild` is experimental in qlik-cli, and leaves out bookmarks, media, and some personal content.
 - Safe Build updates objects, measures, and dimensions. Use Push Load Script for the script.
-- Connect Tenant needs an API key or an OAuth client. There is no sign-in through the browser.
+- Connect Tenant needs a team login, an API key, or an OAuth client. There is no sign-in through the browser.
 
 ## License
 

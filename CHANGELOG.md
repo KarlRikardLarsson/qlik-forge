@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Create Team Login** lets a tenant admin create one OAuth client that the whole team uses, add it to spaces, and copy it as one line. Colleagues paste the line in **Connect Tenant**. Your own private sheets stay out of downloads, and the team takes one license.
+- The GitHub setup uses the same client. Running it again deletes only GitHub's old secret, never the team's. A repository that already has its own client keeps it until you create a team login and set up GitHub again.
+- **Test in Personal Sandbox** warns when you are connected with an OAuth client, because nobody can open the sandbox of a bot user.
 - Faster: Qlik Forge no longer runs `qlik version` before every command, and lists spaces, downloads apps, and prepares builds with several calls at the same time.
 - Commands run from the Command Palette show a list of apps to pick from. Before, they asked you to type an app id.
 - **Switch Tenant** can also remove a tenant. The Contexts section and the Open Settings command are gone.
