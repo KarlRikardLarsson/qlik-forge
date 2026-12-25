@@ -7,6 +7,7 @@ import { deployClientSignIn } from "../src/core/gitops/deployClient";
 import { NotTenantAdminError, planDeploySetup, runDeploySetup } from "../src/core/gitops/deploySetup";
 import { GitHubAccessError, parseGitHubRemote, type GitHubCli } from "../src/core/gitops/github";
 import { GITHUB_DEPLOY_WORKFLOW_PATH } from "../src/core/gitops/workflow";
+import { openWorkflowPullRequest } from "../src/core/gitops/workflowPullRequest";
 import { writeForgeManifest } from "../src/core/layout/manifest";
 import type { CliResult, DownloadedApp } from "../src/core/types";
 import { setUpGitHubDeploy } from "../src/extension/deploySetup";
@@ -309,17 +310,117 @@ describe("signing in as the client", () => {
   });
 });
 
+describe("the pull request with the workflow", () => {
+  const repository = { name: "acme/reports", defaultBranch: "main", secretNames: [] };
+
+  /** Answers as GitHub does. `files` holds the workflow by commit. */
+  function gitHubApi(options: { files?: Record<string, string>; pulls?: unknown[]; refuse?: string } = {}) {
+    const writes: Array<{ call: string; body: Record<string, unknown> }> = [];
+    const gh: GitHubCli = async (args, input) => {
+      const path = args[1]!.replace("repos/acme/reports/", "");
+      const method = args[3] ?? "GET";
+      const answer = (value: unknown) => ({ stdout: JSON.stringify(value), stderr: "", exitCode: 0 });
+      if (method !== "GET") {
+        writes.push({ call: `${method} ${path}`, body: input ? JSON.parse(input) : {} });
+      }
+      if (`${method} ${path}` === options.refuse) {
+        return { stdout: "", stderr: "gh: Not Found (HTTP 404)", exitCode: 1 };
+      }
+      if (path.startsWith("contents/")) {
+        const file = options.files?.[path.split("ref=")[1]!];
+        return file === undefined
+          ? { stdout: "", stderr: "gh: Not Found (HTTP 404)", exitCode: 1 }
+          : answer({ content: Buffer.from(file).toString("base64") });
+      }
+      if (path === "git/ref/heads/main") return answer({ object: { sha: "base-sha" } });
+      if (path.startsWith("git/commits/")) return answer({ tree: { sha: "base-tree" } });
+      if (path === "git/trees") return answer({ sha: "new-tree" });
+      if (path === "git/commits") return answer({ sha: "abcdef0123" });
+      if (path.startsWith("pulls?")) return answer(options.pulls ?? []);
+      if (path === "pulls") return answer({ html_url: "https://github.com/acme/reports/pull/1" });
+      return answer({});
+    };
+    return { gh, writes };
+  }
+
+  const openPull = {
+    html_url: "https://github.com/acme/reports/pull/7",
+    head: {
+      ref: "qlik-forge/deploy-workflow-1111111",
+      sha: "pull-sha",
+      repo: { full_name: "acme/reports" },
+    },
+  };
+
+  it("contains only the workflow, on a new branch from the default branch", async () => {
+    const { gh, writes } = gitHubApi();
+    expect(await openWorkflowPullRequest(repository, "yaml", gh)).toEqual({
+      status: "opened",
+      url: "https://github.com/acme/reports/pull/1",
+    });
+    expect(writes.map(({ call }) => call)).toEqual([
+      "POST git/trees",
+      "POST git/commits",
+      "POST git/refs",
+      "POST pulls",
+    ]);
+    expect(writes[0]!.body).toEqual({
+      base_tree: "base-tree",
+      tree: [{ path: GITHUB_DEPLOY_WORKFLOW_PATH, mode: "100644", type: "blob", content: "yaml" }],
+    });
+    expect(writes[1]!.body).toMatchObject({ parents: ["base-sha"] });
+    expect(writes[3]!.body).toMatchObject({ head: "qlik-forge/deploy-workflow-abcdef0", base: "main" });
+    expect(writes[3]!.body.body).toContain("Merging this deploys nothing by itself");
+  });
+
+  it("does nothing when the default branch has the workflow", async () => {
+    const { gh, writes } = gitHubApi({ files: { "base-sha": "yaml" } });
+    expect(await openWorkflowPullRequest(repository, "yaml", gh)).toEqual({ status: "current" });
+    expect(writes).toEqual([]);
+  });
+
+  it("updates its open pull request, and leaves pull requests from forks alone", async () => {
+    const updated = gitHubApi({ pulls: [openPull], files: { "pull-sha": "old" } });
+    expect(await openWorkflowPullRequest(repository, "yaml", updated.gh)).toEqual({
+      status: "updated",
+      url: openPull.html_url,
+    });
+    expect(updated.writes.at(-1)!.call).toBe(
+      "PATCH git/refs/heads/qlik-forge/deploy-workflow-1111111",
+    );
+    expect(updated.writes[1]!.body).toMatchObject({ parents: ["pull-sha"] });
+
+    const fork = { ...openPull, head: { ...openPull.head, repo: { full_name: "other/reports" } } };
+    const { gh } = gitHubApi({ pulls: [fork] });
+    expect((await openWorkflowPullRequest(repository, "yaml", gh)).status).toBe("opened");
+  });
+
+  it("leaves no branch behind when GitHub refuses, and names the missing permission", async () => {
+    const tree = gitHubApi({ refuse: "POST git/trees" });
+    await expect(openWorkflowPullRequest(repository, "yaml", tree.gh)).rejects.toThrow(
+      "gh auth refresh -h github.com -s workflow",
+    );
+    expect(tree.writes).toHaveLength(1);
+
+    const pull = gitHubApi({ refuse: "POST pulls" });
+    await expect(openWorkflowPullRequest(repository, "yaml", pull.gh)).rejects.toThrow();
+    expect(pull.writes.at(-1)!.call).toBe(
+      "DELETE git/refs/heads/qlik-forge/deploy-workflow-abcdef0",
+    );
+  });
+});
+
 describe("the command", () => {
   const session = (cli: FakeCli) =>
     ({ cli: () => cli, isCliAvailable: async () => true, log: vi.fn(), showError: vi.fn() }) as unknown as Session;
 
   /** Puts a fake gh first on PATH, because the command starts the real one. */
-  async function installGh(): Promise<void> {
+  async function installGh(secrets: string[] = [], pulls = "exit 1"): Promise<void> {
     const bin = join(root, ".bin");
     await mkdir(bin);
     await writeFile(
       join(bin, "gh"),
-      `#!/bin/sh\ncase "$*" in\n*actions/secrets*) echo '{"secrets":[]}' ;;\n*) echo '{"full_name":"acme/reports","default_branch":"main"}' ;;\nesac\n`,
+      `#!/bin/sh\ncase "$*" in\n*actions/secrets*) echo '${JSON.stringify({ secrets: secrets.map((name) => ({ name })) })}' ;;\n*contents/*) echo 'HTTP 404' >&2; exit 1 ;;\n*git/ref/*) echo '{"object":{"sha":"base"}}' ;;\n*git/*) echo '{"sha":"abcdef0123","tree":{"sha":"tree"}}' ;;\n*pulls\\?*) echo '[]' ;;\n*pulls*) ${pulls} ;;\n*) echo '{"full_name":"acme/reports","default_branch":"main"}' ;;\nesac\n`,
       { mode: 0o755 },
     );
     vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
@@ -340,6 +441,40 @@ describe("the command", () => {
     expect(detail).toContain("Give it access to Sales dev: Can edit.");
     expect(changes(cli)).toEqual([]);
     await expect(access(join(root, GITHUB_DEPLOY_WORKFLOW_PATH))).rejects.toThrow();
+  });
+
+  const connected = {
+    clients: [{ clientId: "client-1", clientName: CLIENT, clientSecrets: [{ hint: "old" }] }],
+  };
+  const secretNames = ["QLIK_TENANT_URL", "QLIK_OAUTH_CLIENT_ID", "QLIK_OAUTH_CLIENT_SECRET"];
+
+  it.skipIf(process.platform === "win32")("opens the pull request without another question or a local file", async () => {
+    await installGh(secretNames, `echo '{"html_url":"https://github.com/acme/reports/pull/1"}'`);
+    await addApps({});
+    window.showWarningMessage.mockResolvedValueOnce("Update Workflow Only");
+    window.showInformationMessage.mockResolvedValueOnce(undefined);
+    const cli = tenantCli(connected);
+    await setUpGitHubDeploy(session(cli), root, "1.2.3", async () => true);
+    const detail = (window.showWarningMessage.mock.calls[0] as [string, { detail: string }])[1].detail;
+    expect(detail).toContain(`Open a pull request that adds only ${GITHUB_DEPLOY_WORKFLOW_PATH}`);
+    expect(window.showWarningMessage).toHaveBeenCalledTimes(1);
+    expect(window.showInformationMessage).toHaveBeenCalledWith(
+      expect.stringContaining("Opened a pull request"),
+      "View Pull Request",
+    );
+    expect(changes(cli)).toEqual([]);
+    await expect(access(join(root, GITHUB_DEPLOY_WORKFLOW_PATH))).rejects.toThrow();
+  });
+
+  it.skipIf(process.platform === "win32")("writes the file when GitHub refuses the pull request", async () => {
+    await installGh(secretNames);
+    await addApps({});
+    window.showWarningMessage
+      .mockResolvedValueOnce("Update Workflow Only")
+      .mockResolvedValueOnce(undefined);
+    await setUpGitHubDeploy(session(tenantCli(connected)), root, "1.2.3", async () => true);
+    await access(join(root, GITHUB_DEPLOY_WORKFLOW_PATH));
+    expect(window.showWarningMessage.mock.calls[1]![0]).toContain("Commit and push it");
   });
 
   it("does nothing in the wrong tenant", async () => {
