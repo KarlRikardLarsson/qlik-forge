@@ -100,14 +100,16 @@ Run one command. It downloads the latest [release](https://github.com/KarlRikard
 Windows (PowerShell):
 
 ```powershell
-iwr -UseBasicParsing https://github.com/KarlRikardLarsson/qlik-forge/releases/latest/download/qlik-forge.vsix -OutFile "$env:TEMP\qlik-forge.vsix"; code --install-extension "$env:TEMP\qlik-forge.vsix" --force
+iwr -UseBasicParsing https://github.com/KarlRikardLarsson/qlik-forge/releases/latest/download/qlik-forge.vsix -OutFile "$env:TEMP\qlik-forge.vsix"; if ($?) { code --install-extension "$env:TEMP\qlik-forge.vsix" --force; code --list-extensions --show-versions | Select-String qlik-forge }
 ```
 
 macOS or Linux:
 
 ```bash
-curl -fsSL -o /tmp/qlik-forge.vsix https://github.com/KarlRikardLarsson/qlik-forge/releases/latest/download/qlik-forge.vsix && code --install-extension /tmp/qlik-forge.vsix --force
+curl -fsSL -o /tmp/qlik-forge.vsix https://github.com/KarlRikardLarsson/qlik-forge/releases/latest/download/qlik-forge.vsix && code --install-extension /tmp/qlik-forge.vsix --force && code --list-extensions --show-versions | grep qlik-forge
 ```
+
+The last line shows the installed version, for example `qlik-forge.qlik-forge@0.11.0`. It should match the newest version on the [releases page](https://github.com/KarlRikardLarsson/qlik-forge/releases). VS Code also reports success when it installs the version you already had, so check that line and not the success message.
 
 Run the same command again to update. For Cursor, replace `code` with `cursor`.
 
@@ -316,6 +318,8 @@ Merging a new version to `main` publishes it:
 1. Run `npm version <version> --no-git-tag-version` and move the **Unreleased** entries in `CHANGELOG.md` under that version.
 2. Open a pull request and merge it.
 3. The **Release** workflow typechecks, lints, tests, packages the `.vsix`, and creates the GitHub Release `v<version>`. The file is attached twice: as `qlik-forge-<version>.vsix`, and as `qlik-forge.vsix` for the install command.
+
+Building the release takes about a minute after the merge. Until it is on the releases page, the install command still gives the previous version.
 
 To publish again after a failed run, open **Actions** → **Release** → **Run workflow** and leave **tag** empty. Pushing a `v*` tag that matches `package.json` also works.
 
