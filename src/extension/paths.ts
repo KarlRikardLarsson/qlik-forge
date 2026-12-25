@@ -2,12 +2,8 @@ import { readdir, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import * as vscode from "vscode";
 import { isUnbuiltAppDirectory } from "../core/inspect/reader";
-import { discoverDownloadedApps } from "../core/layout/manifest";
-import {
-  appScriptPath,
-  appSrcPath,
-  relativeWorkspacePath,
-} from "../core/layout/paths";
+import { discoverDownloadedApps, resolveAppPaths } from "../core/layout/manifest";
+import { relativeWorkspacePath } from "../core/layout/paths";
 
 export function workspaceRoot(): string | undefined {
   return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
@@ -23,45 +19,18 @@ export function layoutRoot(configuredDirectory: string): string {
     : resolve(root, configuredDirectory);
 }
 
-export function resolveUnbuildDirectory(
-  appName: string,
-  configuredDirectory: string,
-): string {
-  return appSrcPath(layoutRoot(configuredDirectory), appName);
-}
-
-export function resolveScriptPath(appName: string, configuredDirectory: string): string {
-  return appScriptPath(layoutRoot(configuredDirectory), appName);
-}
-
+/**
+ * The local source of one specific app. Never falls back to another app's
+ * folder, because Safe Build pushes whatever this returns.
+ */
 export async function findUnbuiltDirectoryForApp(
   appId: string,
   appName: string,
   configuredDirectory: string,
 ): Promise<string | undefined> {
   const root = layoutRoot(configuredDirectory);
-  const discovered = await discoverDownloadedApps(root);
-  const match = discovered.find((app) => app.appId === appId || app.appName === appName);
-  if (match) {
-    const absolute = join(root, match.srcPath);
-    if (await looksLikeUnbuiltApp(absolute)) {
-      return absolute;
-    }
-  }
-
-  const preferred = resolveUnbuildDirectory(appName, configuredDirectory);
-  if (await looksLikeUnbuiltApp(preferred)) {
-    return preferred;
-  }
-
-  const roots = vscode.workspace.workspaceFolders?.map((folder) => folder.uri.fsPath) ?? [];
-  for (const folder of roots) {
-    const found = await searchUnbuiltApp(folder, 0);
-    if (found) {
-      return found;
-    }
-  }
-  return undefined;
+  const { srcDir } = resolveAppPaths(root, { appId, appName }, await discoverDownloadedApps(root));
+  return (await looksLikeUnbuiltApp(srcDir)) ? srcDir : undefined;
 }
 
 export async function findAnyUnbuiltDirectory(): Promise<string | undefined> {

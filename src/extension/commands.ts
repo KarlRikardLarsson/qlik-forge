@@ -18,6 +18,7 @@ import {
   normalizeTenantUrl,
 } from "../core/context/tenant";
 import { DirtyGitError } from "../core/errors";
+import { resolveDownloadPaths } from "../core/layout/manifest";
 import {
   requiredGitHubSecrets,
   type GitHubDeployAuthMode,
@@ -37,8 +38,6 @@ import {
   findAnyUnbuiltDirectory,
   findUnbuiltDirectoryForApp,
   layoutRoot,
-  resolveScriptPath,
-  resolveUnbuildDirectory,
   workspaceRoot,
 } from "./paths";
 import type { Session } from "./session";
@@ -187,13 +186,14 @@ export function registerCommands(
       const config = readConfig();
       await runWithProgress(`Download app: ${app.name}`, session, async () => {
         try {
+          const paths = await resolveDownloadPaths(root, { appId: app.id, appName: app.name });
           const result = await cleanUnbuild(session.cli(), {
             appId: app.id,
             appName: app.name,
             spaceId: app.spaceId,
             workspaceRoot: root,
-            directory: resolveUnbuildDirectory(app.name, config.unbuildDirectory),
-            scriptPath: resolveScriptPath(app.name, config.unbuildDirectory),
+            directory: paths.srcDir,
+            scriptPath: paths.scriptPath,
             requireCleanGit: config.requireCleanGit,
             cleanup: config.cleanup,
           });
@@ -294,9 +294,13 @@ export function registerCommands(
         return;
       }
       const config = readConfig();
-      const directory =
-        (await findUnbuiltDirectoryForApp(app.id, app.name, config.unbuildDirectory)) ??
-        resolveUnbuildDirectory(app.name, config.unbuildDirectory);
+      const directory = await findUnbuiltDirectoryForApp(app.id, app.name, config.unbuildDirectory);
+      if (!directory) {
+        session.showError(
+          new Error(`No local source found for ${app.name}. Run Clean Unbuild on it before Safe Build.`),
+        );
+        return;
+      }
       await runWithProgress(`Safe build: ${app.name}`, session, async () => {
         const result = await safeBuild(session.cli(), {
           appId: app.id,
@@ -408,7 +412,11 @@ export function registerCommands(
             );
             if (choice === "Clean Unbuild") {
               await vscode.commands.executeCommand("qlikForge.cleanUnbuild", item);
-              directory = resolveUnbuildDirectory(item.app.name, config.unbuildDirectory);
+              directory = await findUnbuiltDirectoryForApp(
+                item.app.id,
+                item.app.name,
+                config.unbuildDirectory,
+              );
             }
           }
         } else {

@@ -166,6 +166,8 @@ export interface GitStatusResult {
   isRepo: boolean;
   clean: boolean;
   entries: string[];
+  /** Set when git could not answer, so the tree must not be treated as clean. */
+  error?: string;
 }
 
 export const DEFAULT_TIMESTAMP_FIELDS = [

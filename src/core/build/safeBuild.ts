@@ -1,5 +1,6 @@
-import { access, readdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { access, copyFile, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, isAbsolute, join } from "node:path";
 import {
   appBuildArgs,
   appListByNameArgs,
@@ -10,12 +11,14 @@ import {
   type AppBuildFiles,
 } from "../cli/commands";
 import { combinedOutput } from "../cli/runner";
-import { CliCommandError, ForbiddenFileError, QlikForgeError } from "../errors";
+import { CliCommandError, ForbiddenFileError, InvalidJsonError, QlikForgeError } from "../errors";
 import { FORBIDDEN_SRC_FILES } from "../layout/paths";
 import { parseApps } from "../parsers/apps";
 import { parseAppObjects, unpublishedSheets } from "../parsers/objects";
 import type { CliExecutor } from "../types";
 import { assertAppAccess } from "./preflight";
+
+const ALL_OBJECTS = "objects/*.json";
 
 export interface SafeBuildRequest {
   appId: string;
@@ -58,16 +61,24 @@ export async function safeBuild(
 
   void request.noReload;
   const files = request.files ?? (await resolveBuildFiles(request.directory));
-  const buildArgs = appBuildArgs(request.appId, files);
-  assertSafeBuildArgs(buildArgs);
-  assertNoDataFlagAbsent(buildArgs);
+  await assertValidBuildJson(request.directory, files);
+  const staged = await stageSelectedObjects(request.directory, files);
+  try {
+    const buildArgs = appBuildArgs(request.appId, staged.files);
+    assertSafeBuildArgs(buildArgs);
+    assertNoDataFlagAbsent(buildArgs);
 
-  const buildResult = await cli.run(buildArgs, {
-    cwd: request.directory,
-    timeoutMs: 180_000,
-  });
-  if (buildResult.exitCode !== 0) {
-    throw new CliCommandError("qlik app build", combinedOutput(buildResult) || `exit ${buildResult.exitCode}`);
+    const buildResult = await cli.run(buildArgs, {
+      cwd: request.directory,
+      timeoutMs: 180_000,
+    });
+    if (buildResult.exitCode !== 0) {
+      throw new CliCommandError("qlik app build", combinedOutput(buildResult) || `exit ${buildResult.exitCode}`);
+    }
+  } finally {
+    if (staged.directory) {
+      await rm(staged.directory, { recursive: true, force: true });
+    }
   }
 
   await assertNoStrayApps(cli, request.appId);
@@ -123,9 +134,66 @@ export function buildFilesFromPaths(directory: string, filePaths: string[]): App
   if (objectPaths.length === 1) {
     files.objects = objectPaths[0];
   } else if (objectPaths.length > 1) {
-    files.objects = "objects/*.json";
+    files.objectFiles = objectPaths;
   }
   return files;
+}
+
+/**
+ * qlik-cli takes one path or glob for --objects, so several selected files are
+ * copied to a temporary folder that holds nothing else.
+ */
+async function stageSelectedObjects(
+  directory: string,
+  files: AppBuildFiles,
+): Promise<{ files: AppBuildFiles; directory?: string }> {
+  if (!files.objectFiles?.length) {
+    return { files };
+  }
+  const stageDir = await mkdtemp(join(tmpdir(), "qlik-forge-objects-"));
+  try {
+    for (const [index, filePath] of files.objectFiles.entries()) {
+      await copyFile(
+        resolveBuildPath(directory, filePath),
+        join(stageDir, `${index}-${basename(filePath)}`),
+      );
+    }
+  } catch (error) {
+    await rm(stageDir, { recursive: true, force: true });
+    throw error;
+  }
+  return { files: { ...files, objects: join(stageDir, "*.json") }, directory: stageDir };
+}
+
+async function assertValidBuildJson(directory: string, files: AppBuildFiles): Promise<void> {
+  const paths = [files.measures, files.dimensions, files.bookmarks, ...(files.objectFiles ?? [])];
+  if (files.objects === ALL_OBJECTS) {
+    const names = await readdir(join(directory, "objects"));
+    paths.push(
+      ...names.filter((name) => name.toLowerCase().endsWith(".json")).map((name) => `objects/${name}`),
+    );
+  } else {
+    paths.push(files.objects);
+  }
+  const invalid: string[] = [];
+  for (const filePath of paths) {
+    if (!filePath) {
+      continue;
+    }
+    const text = await readFile(resolveBuildPath(directory, filePath), "utf8");
+    try {
+      JSON.parse(text);
+    } catch {
+      invalid.push(filePath);
+    }
+  }
+  if (invalid.length > 0) {
+    throw new InvalidJsonError(invalid);
+  }
+}
+
+function resolveBuildPath(directory: string, filePath: string): string {
+  return isAbsolute(filePath) ? filePath : join(directory, filePath);
 }
 
 export async function findForbiddenBuildFiles(directory: string): Promise<string[]> {
@@ -180,7 +248,7 @@ function toBuildRelativePath(directory: string, filePath: string): string {
 async function resolveBuildFiles(directory: string): Promise<AppBuildFiles> {
   const files: AppBuildFiles = {};
   if (await directoryExists(join(directory, "objects"))) {
-    files.objects = "objects/*.json";
+    files.objects = ALL_OBJECTS;
   }
   if (await hasJsonContent(join(directory, "dimensions.json"))) {
     files.dimensions = "dimensions.json";
@@ -195,18 +263,23 @@ async function resolveBuildFiles(directory: string): Promise<AppBuildFiles> {
 }
 
 async function hasJsonContent(filePath: string): Promise<boolean> {
+  let text: string;
   try {
-    const text = (await readFile(filePath, "utf8")).trim();
-    if (!text) {
+    text = (await readFile(filePath, "utf8")).trim();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
       return false;
     }
-    const parsed = JSON.parse(text) as unknown;
-    if (Array.isArray(parsed)) {
-      return parsed.length > 0;
-    }
-    return Boolean(parsed);
-  } catch {
+    throw error;
+  }
+  if (!text) {
     return false;
+  }
+  try {
+    const parsed = JSON.parse(text) as unknown;
+    return Array.isArray(parsed) ? parsed.length > 0 : Boolean(parsed);
+  } catch {
+    throw new InvalidJsonError([basename(filePath)]);
   }
 }
 

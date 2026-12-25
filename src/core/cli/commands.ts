@@ -4,6 +4,12 @@
  * Build, push, and verify must never receive `--no-data`.
  */
 
+/**
+ * qlik-cli treats --limit as the total to return and pages in the background.
+ * Without a high value, lists are silently cut off at one API page.
+ */
+export const LIST_LIMIT = "10000";
+
 export function contextListArgs(): string[] {
   return ["context", "ls", "--json"];
 }
@@ -60,7 +66,7 @@ export function contextCreateOauthArgs(
 }
 
 export function spaceListArgs(): string[] {
-  return ["space", "ls", "--json", "--limit", "100"];
+  return ["space", "ls", "--json", "--limit", LIST_LIMIT];
 }
 
 export function spaceGetArgs(spaceId: string): string[] {
@@ -68,7 +74,7 @@ export function spaceGetArgs(spaceId: string): string[] {
 }
 
 export function appListArgs(spaceId?: string): string[] {
-  const args = ["app", "ls", "--json", "--limit", "100"];
+  const args = ["app", "ls", "--json", "--limit", LIST_LIMIT];
   if (spaceId) {
     args.push("--spaceId", spaceId);
   }
@@ -76,7 +82,7 @@ export function appListArgs(spaceId?: string): string[] {
 }
 
 export function appListByNameArgs(name: string): string[] {
-  return ["app", "ls", "--name", name, "--json", "--limit", "100"];
+  return ["app", "ls", "--name", name, "--json", "--limit", LIST_LIMIT];
 }
 
 export function appGetArgs(appId: string): string[] {
@@ -119,6 +125,8 @@ export function appUnbuildArgs(appId: string, directory: string): string[] {
 
 export interface AppBuildFiles {
   objects?: string;
+  /** Selected object files. Safe Build stages them so no other object is pushed. */
+  objectFiles?: string[];
   dimensions?: string;
   measures?: string;
   bookmarks?: string;
@@ -156,7 +164,7 @@ export function userMeArgs(): string[] {
 }
 
 export function automationListArgs(cursor?: string): string[] {
-  const args = ["automation", "ls", "--json", "--limit", "100"];
+  const args = ["automation", "ls", "--json", "--limit", LIST_LIMIT];
   if (cursor) {
     args.push("--cursor", cursor);
   }
@@ -172,7 +180,7 @@ export function automationGetArgs(automationId: string): string[] {
 }
 
 export function workflowsAutomationListArgs(cursor?: string): string[] {
-  const args = ["workflows", "automation", "ls", "--json", "--limit", "100"];
+  const args = ["workflows", "automation", "ls", "--json", "--limit", LIST_LIMIT];
   if (cursor) {
     args.push("--cursor", cursor);
   }
@@ -210,7 +218,7 @@ export function dataProductListProbeArgs(): string[] {
 }
 
 export function dataProductItemListArgs(): string[] {
-  return ["item", "ls", "--resourceType", "dataproduct", "--json", "--limit", "100"];
+  return ["item", "ls", "--resourceType", "dataproduct", "--json", "--limit", LIST_LIMIT];
 }
 
 export function dataProductGetArgs(dataProductId: string): string[] {
