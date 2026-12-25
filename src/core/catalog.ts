@@ -75,7 +75,18 @@ export async function listApps(cli: CliExecutor, spaceId?: string): Promise<Qlik
   return parseApps(result.stdout || result.stderr);
 }
 
-/** Spaces and their apps by name, with the personal space first. */
+const SPACE_TYPE_ORDER = ["personal", "shared", "data", "managed"];
+
+/** Personal, shared, data, then managed spaces, by name within each type. Other types come last. */
+function sortSpaces(spaces: QlikSpace[]): QlikSpace[] {
+  const rank = (space: QlikSpace): number => {
+    const index = SPACE_TYPE_ORDER.indexOf(space.type.toLowerCase());
+    return index < 0 ? SPACE_TYPE_ORDER.length : index;
+  };
+  return sortByName(spaces).sort((left, right) => rank(left) - rank(right));
+}
+
+/** Spaces grouped by type, each with its apps by name. */
 export async function listSpacesWithApps(
   cli: CliExecutor,
 ): Promise<Array<QlikSpace & { apps: QlikApp[] }>> {
@@ -92,7 +103,7 @@ export async function listSpacesWithApps(
     });
   }
 
-  for (const space of sortByName(spaces)) {
+  for (const space of sortSpaces(spaces)) {
     const apps = await listApps(cli, space.id);
     grouped.push({ ...space, apps: sortByName(apps) });
   }

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.10.0
 
 - Keep variables in git. Downloads save them to `apps/<App name>/variables.json`, and Compare with Cloud, Safe Build, the personal sandbox, and the generated deploy workflow include them. Variables set by the load script, and variables with names that look like secrets, are left out. Run Generate GitHub Deploy Workflow again to deploy variables.
 - When a reload fails, show the script log. **Reload App** and the personal sandbox write the full log to the Qlik Forge output and offer **Show Log**. `qlik-forge reload --wait` and `sandbox` print the last 20 lines, and return the full log in `error.log` with `--json`.
@@ -13,7 +13,8 @@
 - `qlik-forge build` exits with code `10` when it would overwrite cloud changes that were not downloaded. Pass `--force` to build anyway.
 - Add a **Local Files** view with the downloaded apps, load scripts, automations, and data products. It works without a tenant connection.
 - The Inspector shows the load script (tabs, connections, sources, stored files), the fields and expressions of each object, objects inside containers, and master visualizations. Clicking a name opens it in the file. `qlik-forge inspect --json` returns the same details.
-- Sort spaces, apps, automations, and data products by name, with å, ä, and ö after z. The personal space stays first.
+- Sort spaces, apps, automations, and data products by name, with å, ä, and ö after z. Spaces are grouped by type: personal, shared, data, then managed.
+- Each space type has its own colored icon: personal, shared, data, and managed.
 - Downloads create `other-private/` and `cli-private/` only when there are private sheets to put in them, and remove empty ones left by earlier downloads.
 
 ## 0.9.0
