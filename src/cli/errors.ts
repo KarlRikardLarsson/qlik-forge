@@ -1,17 +1,12 @@
-import {
-  AccessDeniedError,
-  CliNotFoundError,
-  DataProductsUnlicensedError,
-  DirtyGitError,
-  ForbiddenFileError,
-  QlikForgeError,
-  ReloadFailedError,
-  SandboxSpaceError,
-} from "../core/errors";
-import { CloudChangedError } from "../core/compare/cloud";
-import { TenantMismatchError } from "../core/context/mismatch";
-import { StrayAppError } from "../core/build/safeBuild";
+import { QlikForgeError, ReloadFailedError } from "../core/errors";
 import { EXIT, type ExitCode } from "./exitCodes";
+
+export class UsageError extends QlikForgeError {
+  constructor(message: string) {
+    super("USAGE", message);
+    this.name = "UsageError";
+  }
+}
 
 export interface MappedCliError {
   code: string;
@@ -20,43 +15,28 @@ export interface MappedCliError {
   log?: string[];
 }
 
+/** Agents and CI rely on these. Other errors exit with 1. */
+const EXIT_CODES: Record<string, ExitCode> = {
+  USAGE: EXIT.USAGE,
+  DIRTY_GIT: EXIT.DIRTY_GIT,
+  ACCESS_DENIED: EXIT.ACCESS_DENIED,
+  STRAY_APP: EXIT.STRAY_APP,
+  FORBIDDEN_FILE: EXIT.FORBIDDEN_FILE,
+  DATA_PRODUCTS_UNLICENSED: EXIT.UNLICENSED,
+  CLI_NOT_FOUND: EXIT.CLI_NOT_FOUND,
+  SANDBOX_NOT_PERSONAL: EXIT.SANDBOX_SPACE,
+  CLOUD_CHANGED: EXIT.CLOUD_CHANGED,
+  TENANT_MISMATCH: EXIT.TENANT_MISMATCH,
+};
+
 export function mapCliError(error: unknown): MappedCliError {
-  if (error instanceof DirtyGitError) {
-    return { code: error.code, message: error.message, exitCode: EXIT.DIRTY_GIT };
-  }
-  if (error instanceof AccessDeniedError) {
-    return { code: error.code, message: error.message, exitCode: EXIT.ACCESS_DENIED };
-  }
-  if (error instanceof StrayAppError) {
-    return { code: error.code, message: error.message, exitCode: EXIT.STRAY_APP };
-  }
-  if (error instanceof ForbiddenFileError) {
-    return { code: error.code, message: error.message, exitCode: EXIT.FORBIDDEN_FILE };
-  }
-  if (error instanceof DataProductsUnlicensedError) {
-    return { code: error.code, message: error.message, exitCode: EXIT.UNLICENSED };
-  }
-  if (error instanceof SandboxSpaceError) {
-    return { code: error.code, message: error.message, exitCode: EXIT.SANDBOX_SPACE };
-  }
-  if (error instanceof CloudChangedError) {
-    return { code: error.code, message: error.message, exitCode: EXIT.CLOUD_CHANGED };
-  }
-  if (error instanceof TenantMismatchError) {
-    return { code: error.code, message: error.message, exitCode: EXIT.TENANT_MISMATCH };
-  }
-  if (error instanceof CliNotFoundError) {
-    return { code: error.code, message: error.message, exitCode: EXIT.CLI_NOT_FOUND };
-  }
-  if (error instanceof ReloadFailedError) {
-    return { code: error.code, message: error.message, exitCode: EXIT.ERROR, log: error.logLines };
-  }
-  if (error instanceof QlikForgeError) {
-    return { code: error.code, message: error.message, exitCode: EXIT.ERROR };
+  if (!(error instanceof QlikForgeError)) {
+    return { code: "ERROR", message: error instanceof Error ? error.message : String(error), exitCode: EXIT.ERROR };
   }
   return {
-    code: "ERROR",
-    message: error instanceof Error ? error.message : String(error),
-    exitCode: EXIT.ERROR,
+    code: error.code,
+    message: error.message,
+    exitCode: EXIT_CODES[error.code] ?? EXIT.ERROR,
+    log: error instanceof ReloadFailedError ? error.logLines : undefined,
   };
 }

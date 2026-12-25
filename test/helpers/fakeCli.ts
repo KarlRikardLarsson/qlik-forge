@@ -31,3 +31,9 @@ export class FakeCli implements CliExecutor {
     return this.calls.map((call) => call.args.join(" "));
   }
 }
+
+/** What `qlik context ls` prints. */
+export function contextTable(contexts: Array<{ name: string; current: boolean; server?: string }>): string {
+  const rows = contexts.map(({ name, server = "", current }) => [name, server, current ? "*" : "", ""].join("     "));
+  return ["name     server     current     comment", ...rows].join("\n");
+}

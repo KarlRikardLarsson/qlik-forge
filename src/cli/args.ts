@@ -20,6 +20,27 @@ export interface ParsedCliArgs {
 
 const COMMANDS_WITH_SUBCOMMAND = new Set(["contexts", "automations", "data-products", "agents"]);
 
+/** What each flag without a value sets. */
+const SWITCHES: Record<string, Partial<ParsedCliArgs>> = {
+  "--json": { json: true },
+  "--help": { help: true },
+  "-h": { help: true },
+  "--version": { version: true },
+  "-v": { version: true },
+  "--wait": { wait: true },
+  "--no-reload": { noReload: true },
+  "--force": { force: true },
+  "--approved": { approved: true },
+  "--github": { github: true },
+  "--require-clean-git": { requireCleanGit: true },
+  "--no-require-clean-git": { requireCleanGit: false },
+};
+const VALUES: Record<string, "cwd" | "qlikPath" | "since"> = {
+  "--cwd": "cwd",
+  "--qlik": "qlikPath",
+  "--since": "since",
+};
+
 export function parseCliArgs(argv: string[]): ParsedCliArgs {
   const parsed: ParsedCliArgs = {
     json: false,
@@ -34,92 +55,36 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
     files: [],
     positionals: [],
   };
+  const words: string[] = [];
+  const tokens = argv.filter(Boolean);
+  const nextIsValue = (): boolean => tokens.length > 0 && !tokens[0].startsWith("-");
 
-  const tokens = [...argv];
   while (tokens.length > 0) {
-    const token = tokens.shift();
-    if (!token) {
-      break;
-    }
-    if (token === "--json") {
-      parsed.json = true;
-      continue;
-    }
-    if (token === "--help" || token === "-h") {
-      parsed.help = true;
-      continue;
-    }
-    if (token === "--version" || token === "-v") {
-      parsed.version = true;
-      continue;
-    }
-    if (token === "--wait") {
-      parsed.wait = true;
-      continue;
-    }
-    if (token === "--no-reload") {
-      parsed.noReload = true;
-      continue;
-    }
-    if (token === "--force") {
-      parsed.force = true;
-      continue;
-    }
-    if (token === "--approved") {
-      parsed.approved = true;
-      continue;
-    }
-    if (token === "--github") {
-      parsed.github = true;
-      continue;
-    }
-    if (token === "--require-clean-git") {
-      parsed.requireCleanGit = true;
-      continue;
-    }
-    if (token === "--no-require-clean-git") {
-      parsed.requireCleanGit = false;
-      continue;
-    }
-    if (token === "--cwd" || token === "--qlik" || token === "--since") {
-      const value = tokens.shift();
-      if (!value || value.startsWith("-")) {
-        parsed.error = `${token} requires a value`;
-        return parsed;
+    const token = tokens.shift()!;
+    if (Object.hasOwn(SWITCHES, token)) {
+      Object.assign(parsed, SWITCHES[token]);
+    } else if (Object.hasOwn(VALUES, token)) {
+      if (!nextIsValue()) {
+        return { ...parsed, error: `${token} requires a value` };
       }
-      if (token === "--cwd") {
-        parsed.cwd = value;
-      } else if (token === "--since") {
-        parsed.since = value;
-      } else {
-        parsed.qlikPath = value;
+      parsed[VALUES[token]] = tokens.shift();
+    } else if (token === "--files") {
+      if (!nextIsValue()) {
+        return { ...parsed, error: "--files requires at least one path" };
       }
-      continue;
-    }
-    if (token === "--files") {
-      while (tokens.length > 0 && tokens[0] && !tokens[0].startsWith("-")) {
-        parsed.files.push(tokens.shift() as string);
+      while (nextIsValue()) {
+        parsed.files.push(tokens.shift()!);
       }
-      if (parsed.files.length === 0) {
-        parsed.error = "--files requires at least one path";
-        return parsed;
-      }
-      continue;
+    } else if (token.startsWith("-")) {
+      return { ...parsed, error: `Unknown flag: ${token}` };
+    } else {
+      words.push(token);
     }
-    if (token.startsWith("-")) {
-      parsed.error = `Unknown flag: ${token}`;
-      return parsed;
-    }
-    parsed.positionals.push(token);
   }
 
-  const [command, second, ...rest] = parsed.positionals;
-  parsed.command = command;
-  if (command && COMMANDS_WITH_SUBCOMMAND.has(command)) {
-    parsed.subcommand = second;
-    parsed.positionals = rest;
-  } else {
-    parsed.positionals = [second, ...rest].filter((value): value is string => Boolean(value));
+  [parsed.command, ...parsed.positionals] = words;
+  if (parsed.command && COMMANDS_WITH_SUBCOMMAND.has(parsed.command)) {
+    parsed.subcommand = parsed.positionals.shift();
   }
   return parsed;
 }

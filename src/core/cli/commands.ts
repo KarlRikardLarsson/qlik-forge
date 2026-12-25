@@ -11,10 +11,6 @@
 export const LIST_LIMIT = "10000";
 
 export function contextListArgs(): string[] {
-  return ["context", "ls", "--json"];
-}
-
-export function contextListPlainArgs(): string[] {
   return ["context", "ls"];
 }
 
@@ -247,10 +243,6 @@ export function automationListArgs(cursor?: string): string[] {
   return args;
 }
 
-export function automationListPlainArgs(): string[] {
-  return ["automation", "ls"];
-}
-
 export function automationGetArgs(automationId: string): string[] {
   return ["automation", "get", automationId, "--json"];
 }
@@ -284,10 +276,6 @@ export function licenseAssignmentListArgs(): string[] {
 /** Whether Qlik Cloud gives new users a license automatically. */
 export function licenseSettingsArgs(): string[] {
   return ["license", "settings", "ls", "--json"];
-}
-
-export function dataProductListProbeArgs(): string[] {
-  return ["data-governance", "data-product", "ls", "--json"];
 }
 
 export function dataProductItemListArgs(): string[] {

@@ -31,6 +31,7 @@ export class AppChecks implements vscode.Disposable {
   private readonly filesByApp = new Map<string, vscode.Uri[]>();
   private readonly changed = new Set<string>();
   private watcher: vscode.FileSystemWatcher | undefined;
+  private saved: vscode.Disposable | undefined;
   private pending: NodeJS.Timeout | undefined;
   private running: Promise<void> = Promise.resolve();
 
@@ -43,6 +44,7 @@ export class AppChecks implements vscode.Disposable {
 
   /** Checks every app, with the current settings. */
   restart(): void {
+    this.saved?.dispose();
     this.watcher?.dispose();
     this.watcher = undefined;
     clearTimeout(this.pending);
@@ -74,6 +76,8 @@ export class AppChecks implements vscode.Disposable {
     this.watcher.onDidCreate(changed);
     this.watcher.onDidChange(changed);
     this.watcher.onDidDelete(changed);
+    // On Linux, the watcher can miss files in a folder that was just created, such as a new download.
+    this.saved = vscode.workspace.onDidSaveTextDocument(({ uri }) => changed(uri));
     this.enqueue(async () => {
       this.clear();
       await this.check(root);
@@ -82,6 +86,7 @@ export class AppChecks implements vscode.Disposable {
 
   dispose(): void {
     clearTimeout(this.pending);
+    this.saved?.dispose();
     this.watcher?.dispose();
     this.diagnostics.dispose();
     this.changeEmitter.dispose();

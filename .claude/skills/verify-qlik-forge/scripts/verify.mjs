@@ -367,6 +367,13 @@ async function browse(t) {
   await t.page.getByText("Tenant: other").waitFor();
   assert.ok((await t.calls()).includes("context use other"));
   await t.shot("other-tenant");
+
+  await t.command("Qlik Forge: Switch Tenant");
+  await t.page.locator(".quick-input-list [role=option]").filter({ hasText: "demo" }).hover();
+  await t.page.getByRole("button", { name: "Remove Tenant" }).first().click();
+  await t.dialog("Remove demo?", "Remove");
+  await t.notice("Removed demo");
+  assert.ok((await t.calls()).includes("context rm demo"));
 }
 
 /** Download one app, see it marked as local, inspect it, and stop when files have local edits. */
@@ -436,6 +443,12 @@ async function build(t) {
   await t.dialog("Push the load script to Sales in demo?", "Push");
   await t.notice("Pushed the load script");
   assert.match((await t.cloud("app-sales")).script, /LOAD Amount/);
+
+  await t.command("Qlik Forge: Compare with Cloud");
+  await t.pick("Sales");
+  await t.page.getByText("local and cloud differences").waitFor();
+  await t.shot("compare");
+  await t.page.keyboard.press("Escape");
 
   // The folder belongs to demo, so another tenant gets a question first.
   await t.cli("contexts", "use", "other");

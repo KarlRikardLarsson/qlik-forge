@@ -13,7 +13,7 @@ import {
 } from "./paths";
 import { downloadedAppsFromResourceMap, readResourceMap } from "./resourceMap";
 
-export const DEFAULT_MANIFEST_DEFAULTS: ForgeManifestDefaults = {
+const DEFAULT_MANIFEST_DEFAULTS: ForgeManifestDefaults = {
   autoPublish: false,
 };
 
@@ -23,7 +23,7 @@ export interface ForgeManifest {
   apps: DownloadedApp[];
 }
 
-export function emptyForgeManifest(): ForgeManifest {
+function emptyForgeManifest(): ForgeManifest {
   return { version: 1, defaults: { ...DEFAULT_MANIFEST_DEFAULTS }, apps: [] };
 }
 
@@ -48,14 +48,26 @@ export async function readForgeManifest(workspaceRoot: string): Promise<ForgeMan
   }
 }
 
-export async function upsertDownloadedApp(
+let lastUpdate: Promise<unknown> = Promise.resolve();
+
+/** One update at a time: each one reads the file, and would otherwise drop the others' changes. */
+export function upsertDownloadedApp(
   workspaceRoot: string,
   app: DownloadedApp,
 ): Promise<ForgeManifest> {
+  const update = lastUpdate.then(() => updateManifest(workspaceRoot, app));
+  lastUpdate = update.catch(() => undefined);
+  return update;
+}
+
+async function updateManifest(workspaceRoot: string, app: DownloadedApp): Promise<ForgeManifest> {
   const manifest = await readForgeManifest(workspaceRoot);
   const existing = manifest.apps.find((entry) => entry.appId === app.appId);
-  const nextApps = manifest.apps.filter((entry) => entry.appId !== app.appId);
-  nextApps.push(preservePublishSettings(existing, app));
+  const updated = preservePublishSettings(existing, app);
+  // An app keeps its place, so that a new download of apps with the same name does not reorder them.
+  const nextApps = existing
+    ? manifest.apps.map((entry) => (entry === existing ? updated : entry))
+    : [...manifest.apps, updated];
   nextApps.sort((left, right) => left.appName.localeCompare(right.appName));
   const next: ForgeManifest = {
     version: 1,
@@ -72,7 +84,7 @@ export async function writeForgeManifest(
 ): Promise<void> {
   const filePath = join(workspaceRoot, MANIFEST_RELATIVE_PATH);
   await mkdir(dirname(filePath), { recursive: true });
-  await writeFile(filePath, `${JSON.stringify(serializeManifest(manifest), null, 2)}\n`, "utf8");
+  await writeFile(filePath, `${JSON.stringify(manifest, MANIFEST_KEYS, 2)}\n`, "utf8");
 }
 
 export async function discoverDownloadedApps(workspaceRoot: string): Promise<DownloadedApp[]> {
@@ -197,117 +209,60 @@ function preservePublishSettings(
   };
 }
 
-function mergeDownloadedApp(
-  existing: DownloadedApp | undefined,
-  incoming: DownloadedApp,
-): DownloadedApp {
-  if (!existing) {
-    return incoming;
-  }
+/** The manifest wins over resource-map.json, apart from the sandbox. */
+function mergeDownloadedApp(existing: DownloadedApp | undefined, incoming: DownloadedApp): DownloadedApp {
   return {
-    appId: existing.appId || incoming.appId,
-    appName: existing.appName || incoming.appName,
-    spaceId: existing.spaceId || incoming.spaceId,
-    tenant: existing.tenant ?? incoming.tenant,
-    srcPath: existing.srcPath || incoming.srcPath,
-    scriptPath: existing.scriptPath || incoming.scriptPath,
-    autoPublish: existing.autoPublish ?? incoming.autoPublish,
-    deployScript: existing.deployScript ?? incoming.deployScript,
-    publishedAppId: existing.publishedAppId || incoming.publishedAppId,
-    targetSpaceId: existing.targetSpaceId || incoming.targetSpaceId,
-    sandboxAppId: incoming.sandboxAppId || existing.sandboxAppId,
-    sandboxAppName: incoming.sandboxAppName || existing.sandboxAppName,
+    ...incoming,
+    ...Object.fromEntries(Object.entries(existing ?? {}).filter(([, value]) => value !== undefined && value !== "")),
+    sandboxAppId: incoming.sandboxAppId || existing?.sandboxAppId,
+    sandboxAppName: incoming.sandboxAppName || existing?.sandboxAppName,
   };
 }
 
 function downloadedAppFromUnknown(entry: unknown): DownloadedApp | undefined {
   const record = asRecord(entry);
-  const appId = readString(record, ["appId"]);
-  const appName = readString(record, ["appName"]);
-  const srcPath = readString(record, ["srcPath"]);
-  const scriptPath = readString(record, ["scriptPath"]);
+  const text = (key: keyof DownloadedApp): string | undefined => readString(record, [key]);
+  const appId = text("appId");
+  const appName = text("appName");
+  const srcPath = text("srcPath");
+  const scriptPath = text("scriptPath");
   if (!appId || !appName || !srcPath || !scriptPath) {
     return undefined;
   }
-  const app: DownloadedApp = {
+  return {
     appId,
     appName,
-    spaceId: readString(record, ["spaceId"]),
-    tenant: readString(record, ["tenant"]),
     srcPath,
     scriptPath,
-  };
-  const autoPublish = readBoolean(record, ["autoPublish"]);
-  if (autoPublish !== undefined) {
-    app.autoPublish = autoPublish;
-  }
-  const deployScript = readBoolean(record, ["deployScript"]);
-  if (deployScript !== undefined) {
-    app.deployScript = deployScript;
-  }
-  const publishedAppId = readString(record, ["publishedAppId"]);
-  if (publishedAppId) {
-    app.publishedAppId = publishedAppId;
-  }
-  const targetSpaceId = readString(record, ["targetSpaceId"]);
-  if (targetSpaceId) {
-    app.targetSpaceId = targetSpaceId;
-  }
-  const sandboxAppId = readString(record, ["sandboxAppId"]);
-  if (sandboxAppId) {
-    app.sandboxAppId = sandboxAppId;
-  }
-  const sandboxAppName = readString(record, ["sandboxAppName"]);
-  if (sandboxAppName) {
-    app.sandboxAppName = sandboxAppName;
-  }
-  return app;
-}
-
-function serializeManifest(manifest: ForgeManifest): Record<string, unknown> {
-  return {
-    version: 1,
-    defaults: {
-      autoPublish: manifest.defaults?.autoPublish ?? false,
-      deployScript: manifest.defaults?.deployScript,
-    },
-    apps: manifest.apps.map((app) => serializeApp(app)),
+    spaceId: text("spaceId"),
+    tenant: text("tenant"),
+    autoPublish: readBoolean(record, ["autoPublish"]),
+    deployScript: readBoolean(record, ["deployScript"]),
+    publishedAppId: text("publishedAppId"),
+    targetSpaceId: text("targetSpaceId"),
+    sandboxAppId: text("sandboxAppId"),
+    sandboxAppName: text("sandboxAppName"),
   };
 }
 
-function serializeApp(app: DownloadedApp): Record<string, unknown> {
-  const serialized: Record<string, unknown> = {
-    appId: app.appId,
-    appName: app.appName,
-    srcPath: app.srcPath,
-    scriptPath: app.scriptPath,
-  };
-  if (app.spaceId) {
-    serialized.spaceId = app.spaceId;
-  }
-  if (app.tenant) {
-    serialized.tenant = app.tenant;
-  }
-  if (app.autoPublish !== undefined) {
-    serialized.autoPublish = app.autoPublish;
-  }
-  if (app.deployScript !== undefined) {
-    serialized.deployScript = app.deployScript;
-  }
-  if (app.publishedAppId) {
-    serialized.publishedAppId = app.publishedAppId;
-  }
-  if (app.targetSpaceId) {
-    serialized.targetSpaceId = app.targetSpaceId;
-  }
-  if (app.sandboxAppId) {
-    serialized.sandboxAppId = app.sandboxAppId;
-  }
-  if (app.sandboxAppName) {
-    serialized.sandboxAppName = app.sandboxAppName;
-  }
-  return serialized;
-}
+/** Everything that is written, in this order at each level, so that the file only changes when a value does. */
+const MANIFEST_KEYS = [
+  "version",
+  "defaults",
+  "apps",
+  "appId",
+  "appName",
+  "srcPath",
+  "scriptPath",
+  "spaceId",
+  "tenant",
+  "autoPublish",
+  "deployScript",
+  "publishedAppId",
+  "targetSpaceId",
+  "sandboxAppId",
+  "sandboxAppName",
+];
 
 export async function updateSandboxApp(
   workspaceRoot: string,

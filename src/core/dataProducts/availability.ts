@@ -18,10 +18,6 @@ const UNAVAILABLE_PATTERNS = [
   /is not a qlik command/i,
 ];
 
-export function isMissingCliCommand(text: string): boolean {
-  return /unknown command|unknown subcommand|is not a qlik command/i.test(text);
-}
-
 export function isDataProductsUnavailableText(text: string): boolean {
   return UNAVAILABLE_PATTERNS.some((pattern) => pattern.test(text));
 }

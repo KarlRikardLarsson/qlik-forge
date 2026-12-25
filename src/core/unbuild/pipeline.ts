@@ -1,7 +1,7 @@
-import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { appScriptGetArgs, appUnbuildArgs, userMeArgs } from "../cli/commands";
-import { combinedOutput } from "../cli/runner";
+import { combinedOutput, runChecked } from "../cli/runner";
 import { activeTenantHost } from "../context/mismatch";
 import { AccessDeniedError, CliCommandError } from "../errors";
 import {
@@ -18,8 +18,8 @@ import { readSourceItems } from "../compare/items";
 import { readResourceMap } from "../layout/resourceMap";
 import { isAccessDeniedResult } from "../parsers/access";
 import { parseUserMe } from "../parsers/user";
-import type { CliExecutor, QlikUser, UnbuildCleanupOptions } from "../types";
-import { cleanupUnbuiltApp, DEFAULT_CLEANUP_OPTIONS, type CleanupReport } from "./cleanup";
+import type { CliExecutor, QlikUser } from "../types";
+import { cleanupUnbuiltApp, type CleanupReport } from "./cleanup";
 import { assertCleanGitPaths, type GitRunner } from "./gitCheck";
 import { sortPrivateSheets, type PrivateSheetMove } from "./privateSheets";
 import { removeStaleObjects, snapshotObjects } from "./staleObjects";
@@ -32,7 +32,6 @@ export interface CleanUnbuildRequest {
   directory: string;
   scriptPath?: string;
   requireCleanGit: boolean;
-  cleanup?: UnbuildCleanupOptions;
   user?: QlikUser;
 }
 
@@ -67,9 +66,10 @@ export async function cleanUnbuild(
   const objectsDir = join(layout.srcDir, "objects");
   const snapshot = await snapshotObjects(objectsDir);
 
-  const result = await cli.run(appUnbuildArgs(request.appId, layout.srcDir), {
-    timeoutMs: 180_000,
-  });
+  const [result, user] = await Promise.all([
+    cli.run(appUnbuildArgs(request.appId, layout.srcDir), { timeoutMs: 180_000 }),
+    request.user ?? fetchCurrentUser(cli),
+  ]);
 
   if (isAccessDeniedResult(result.stdout, result.stderr, result.exitCode)) {
     throw new AccessDeniedError(request.appId, combinedOutput(result));
@@ -82,7 +82,6 @@ export async function cleanUnbuild(
   const scriptPath = await writeLoadScript(cli, request.appId, layout);
   await removeForbiddenSrcFiles(layout.srcDir);
 
-  const user = request.user ?? (await fetchCurrentUser(cli));
   const privateSheetMoves =
     layout.otherPrivateDir && layout.cliPrivateDir
       ? await sortPrivateSheets({
@@ -93,10 +92,9 @@ export async function cleanUnbuild(
         })
       : [];
 
-  const cleanupOptions = request.cleanup ?? DEFAULT_CLEANUP_OPTIONS;
-  const cleanup = await cleanupUnbuiltApp(layout.srcDir, cleanupOptions);
+  const cleanup = await cleanupUnbuiltApp(layout.srcDir);
   for (const directory of new Set(privateSheetMoves.map((move) => move.destination))) {
-    await cleanupUnbuiltApp(join(dirname(layout.srcDir), directory), cleanupOptions);
+    await cleanupUnbuiltApp(join(dirname(layout.srcDir), directory));
   }
   await removeForbiddenSrcFiles(layout.srcDir);
 
@@ -180,13 +178,7 @@ async function writeLoadScript(
   }
 
   if (scriptText === undefined) {
-    const scriptResult = await cli.run(appScriptGetArgs(appId), { timeoutMs: 60_000 });
-    if (scriptResult.exitCode !== 0) {
-      throw new CliCommandError(
-        "qlik app script get",
-        combinedOutput(scriptResult) || `exit ${scriptResult.exitCode}`,
-      );
-    }
+    const scriptResult = await runChecked(cli, "qlik app script get", appScriptGetArgs(appId), 60_000);
     scriptText = scriptResult.stdout;
   }
 
@@ -198,14 +190,5 @@ async function writeLoadScript(
 async function removeForbiddenSrcFiles(srcDir: string): Promise<void> {
   for (const name of FORBIDDEN_SRC_FILES) {
     await rm(join(srcDir, name), { force: true });
-  }
-}
-
-export async function pathExists(path: string): Promise<boolean> {
-  try {
-    await stat(path);
-    return true;
-  } catch {
-    return false;
   }
 }

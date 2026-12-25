@@ -1,7 +1,7 @@
 export type GitHubDeployAuthMode = "oauth" | "api-key";
 
 export const GITHUB_DEPLOY_WORKFLOW_PATH = ".github/workflows/qlik-deploy.yml";
-export const QLIK_CLI_RELEASE = "v4.1.0";
+const QLIK_CLI_RELEASE = "v4.1.0";
 
 export function requiredGitHubSecrets(authMode: GitHubDeployAuthMode): string[] {
   if (authMode === "oauth") {

@@ -1,5 +1,6 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { downloadBatch, type DownloadProgress } from "../batch/downloads";
 import { dataProductFolderPath } from "../layout/paths";
 import type { BatchSummary, CliExecutor, QlikDataProduct } from "../types";
 import { exportDataProductDocumentation, getDataProduct, listDataProducts } from "./catalog";
@@ -11,81 +12,66 @@ export interface DataProductDownloadResult {
   wroteDocumentation: boolean;
 }
 
+interface FetchedDataProduct {
+  product: QlikDataProduct;
+  documentation?: string;
+}
+
 export async function downloadDataProduct(
   cli: CliExecutor,
   workspaceRoot: string,
   product: Pick<QlikDataProduct, "id" | "name">,
 ): Promise<DataProductDownloadResult> {
-  const fetched = (await getDataProduct(cli, product.id)) ?? {
-    id: product.id,
-    name: product.name || product.id,
-    datasetIds: [],
-    apiConsumableDatasetIds: [],
-    glossaryIds: [],
-  };
-  const name = fetched.name || product.name || product.id;
-  const directory = dataProductFolderPath(workspaceRoot, name);
-  await mkdir(directory, { recursive: true });
-
-  const productJson = {
-    id: fetched.id,
-    name,
-    description: fetched.description ?? "",
-    spaceId: fetched.spaceId ?? "",
-    datasetIds: fetched.datasetIds,
-    apiConsumableDatasetIds: fetched.apiConsumableDatasetIds,
-    glossaryIds: fetched.glossaryIds,
-    activated: fetched.activated ?? false,
-  };
-  await writeFile(join(directory, "product.json"), `${JSON.stringify(productJson, null, 2)}\n`, "utf8");
-
-  let wroteReadme = false;
-  if (fetched.readMe?.trim()) {
-    const readme = fetched.readMe.endsWith("\n") ? fetched.readMe : `${fetched.readMe}\n`;
-    await writeFile(join(directory, "README.md"), readme, "utf8");
-    wroteReadme = true;
-  }
-
-  let wroteDocumentation = false;
-  if (fetched.activated !== false) {
-    const documentation = await exportDataProductDocumentation(cli, fetched.id);
-    if (documentation) {
-      await writeFile(join(directory, "documentation.md"), documentation, "utf8");
-      wroteDocumentation = true;
-    }
-  }
-
-  return {
-    product: { ...fetched, name },
-    directory,
-    wroteReadme,
-    wroteDocumentation,
-  };
+  return writeDataProduct(workspaceRoot, await fetchDataProduct(cli, product));
 }
 
 export async function downloadAllDataProducts(
   cli: CliExecutor,
   workspaceRoot: string,
-  onProgress?: (product: QlikDataProduct, index: number, total: number) => void,
+  onProgress?: DownloadProgress<QlikDataProduct>,
 ): Promise<BatchSummary> {
-  const listed = await listDataProducts(cli);
-  const summary: BatchSummary = { succeeded: [], skipped: [], failed: [] };
-  if (!listed.available) {
-    return summary;
+  const { products } = await listDataProducts(cli);
+  return downloadBatch(
+    products,
+    (product) => fetchDataProduct(cli, product),
+    (_, fetched) => writeDataProduct(workspaceRoot, fetched),
+    onProgress,
+  );
+}
+
+async function fetchDataProduct(
+  cli: CliExecutor,
+  { id, name }: Pick<QlikDataProduct, "id" | "name">,
+): Promise<FetchedDataProduct> {
+  const fetched = await getDataProduct(cli, id);
+  const product: QlikDataProduct = {
+    ...(fetched ?? { id, datasetIds: [], apiConsumableDatasetIds: [], glossaryIds: [] }),
+    name: fetched?.name || name || id,
+  };
+  return {
+    product,
+    documentation:
+      product.activated === false ? undefined : await exportDataProductDocumentation(cli, product.id),
+  };
+}
+
+async function writeDataProduct(
+  workspaceRoot: string,
+  { product, documentation }: FetchedDataProduct,
+): Promise<DataProductDownloadResult> {
+  const directory = dataProductFolderPath(workspaceRoot, product.name);
+  await mkdir(directory, { recursive: true });
+  const { id, name, description = "", spaceId = "", activated = false } = product;
+  const { datasetIds, apiConsumableDatasetIds, glossaryIds } = product;
+  const json = { id, name, description, spaceId, datasetIds, apiConsumableDatasetIds, glossaryIds, activated };
+  await writeFile(join(directory, "product.json"), `${JSON.stringify(json, null, 2)}\n`, "utf8");
+
+  const readMe = product.readMe?.trim() ? product.readMe : undefined;
+  if (readMe) {
+    await writeFile(join(directory, "README.md"), readMe.endsWith("\n") ? readMe : `${readMe}\n`, "utf8");
   }
-  for (const [index, product] of listed.products.entries()) {
-    onProgress?.(product, index, listed.products.length);
-    try {
-      await downloadDataProduct(cli, workspaceRoot, product);
-      summary.succeeded.push({ name: product.name, id: product.id, status: "succeeded" });
-    } catch (error) {
-      summary.failed.push({
-        name: product.name,
-        id: product.id,
-        status: "failed",
-        reason: error instanceof Error ? error.message : String(error),
-      });
-    }
+  if (documentation) {
+    await writeFile(join(directory, "documentation.md"), documentation, "utf8");
   }
-  return summary;
+  return { product, directory, wroteReadme: Boolean(readMe), wroteDocumentation: Boolean(documentation) };
 }

@@ -1,107 +1,57 @@
-import { readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { FORBIDDEN_SRC_FILES } from "../layout/paths";
-import type { UnbuildCleanupOptions } from "../types";
-import { DEFAULT_TIMESTAMP_FIELDS } from "../types";
-import { redactSecretsInJsonText, redactSecretsInYamlText } from "./secrets";
-import {
-  isStructuredDataFile,
-  stripTimestampFieldsFromJsonText,
-  stripTimestampFieldsFromYamlText,
-} from "./timestamps";
+import { mapParallel, PARALLEL_FILES } from "../parallel";
+import { cleanJson, cleanYaml } from "./clean";
 
 export interface CleanupReport {
   filesRewritten: string[];
   filesRemoved: string[];
 }
 
-export const DEFAULT_CLEANUP_OPTIONS: UnbuildCleanupOptions = {
-  stripTimestamps: true,
-  timestampFields: [...DEFAULT_TIMESTAMP_FIELDS],
-  redactSecrets: true,
-};
-
-export async function cleanupUnbuiltApp(
-  directory: string,
-  options: UnbuildCleanupOptions = DEFAULT_CLEANUP_OPTIONS,
-): Promise<CleanupReport> {
-  const report: CleanupReport = { filesRewritten: [], filesRemoved: [] };
-
-  const filesBefore = await listFilesRecursive(directory);
-  for (const filePath of filesBefore) {
-    if ((FORBIDDEN_SRC_FILES as readonly string[]).includes(basename(filePath).toLowerCase())) {
-      await removeIfExists(filePath, report);
-    }
-  }
-
-  const { filesRewritten } = await rewriteCleanFiles(directory, options);
-  report.filesRewritten.push(...filesRewritten);
-  return report;
+/** Removes files that must not be in git, and cleans the rest. */
+export async function cleanupUnbuiltApp(directory: string): Promise<CleanupReport> {
+  const filesRemoved = (await listFiles(directory)).filter((file) =>
+    (FORBIDDEN_SRC_FILES as readonly string[]).includes(basename(file).toLowerCase()),
+  );
+  await Promise.all(filesRemoved.map((file) => rm(file, { force: true })));
+  const { filesRewritten } = await rewriteCleanFiles(directory);
+  return { filesRewritten, filesRemoved };
 }
 
 /** Strips volatile fields and secrets, and writes JSON with the indentation of a download. */
 export async function rewriteCleanFiles(
   directory: string,
-  options: UnbuildCleanupOptions = DEFAULT_CLEANUP_OPTIONS,
 ): Promise<{ filesRewritten: string[]; invalidFiles: string[] }> {
   const filesRewritten: string[] = [];
   const invalidFiles: string[] = [];
-  const files = await listFilesRecursive(directory);
-  for (const filePath of files) {
-    if (!isStructuredDataFile(filePath)) {
-      continue;
-    }
-    const original = await readFile(filePath, "utf8");
-    let next = original;
-    const isJson = filePath.toLowerCase().endsWith(".json");
-
+  const files = (await listFiles(directory)).filter((file) => /\.(json|ya?ml)$/i.test(file));
+  await mapParallel(files, PARALLEL_FILES, async (file) => {
+    const original = await readFile(file, "utf8");
+    let next: string;
     try {
-      if (options.stripTimestamps) {
-        next = isJson
-          ? stripTimestampFieldsFromJsonText(next, options.timestampFields)
-          : stripTimestampFieldsFromYamlText(next, options.timestampFields);
-      } else if (isJson) {
-        next = `${JSON.stringify(JSON.parse(next) as unknown, null, 2)}\n`;
-      }
-
-      if (options.redactSecrets) {
-        next = isJson ? redactSecretsInJsonText(next) : redactSecretsInYamlText(next);
-      }
+      next = /\.json$/i.test(file)
+        ? `${JSON.stringify(cleanJson(JSON.parse(original)), null, 2)}\n`
+        : cleanYaml(original);
     } catch {
-      invalidFiles.push(filePath);
-      continue;
+      invalidFiles.push(file);
+      return;
     }
-
-    const normalizedOriginal = original.replace(/\r\n/g, "\n");
-    if (next !== normalizedOriginal) {
-      await writeFile(filePath, next, "utf8");
-      filesRewritten.push(filePath);
+    if (next !== original.replace(/\r\n/g, "\n")) {
+      await writeFile(file, next, "utf8");
+      filesRewritten.push(file);
     }
-  }
-
-  return { filesRewritten, invalidFiles };
+  });
+  return { filesRewritten: filesRewritten.sort(), invalidFiles: invalidFiles.sort() };
 }
 
-async function removeIfExists(filePath: string, report: CleanupReport): Promise<void> {
-  try {
-    await stat(filePath);
-    await rm(filePath);
-    report.filesRemoved.push(filePath);
-  } catch {
-    // File is already absent.
-  }
-}
-
-async function listFilesRecursive(directory: string): Promise<string[]> {
+async function listFiles(directory: string): Promise<string[]> {
   const entries = await readdir(directory, { withFileTypes: true });
-  const files: string[] = [];
-  for (const entry of entries) {
-    const fullPath = join(directory, entry.name);
-    if (entry.isDirectory()) {
-      files.push(...(await listFilesRecursive(fullPath)));
-    } else if (entry.isFile()) {
-      files.push(fullPath);
-    }
-  }
-  return files.sort();
+  const nested = await Promise.all(
+    entries.map((entry) => {
+      const path = join(directory, entry.name);
+      return entry.isDirectory() ? listFiles(path) : entry.isFile() ? [path] : [];
+    }),
+  );
+  return nested.flat();
 }

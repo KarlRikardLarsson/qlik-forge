@@ -1,0 +1,82 @@
+# Deploy with GitHub Actions
+
+Run **Qlik Forge: Generate GitHub Deploy Workflow** from the Command Palette or the Spaces & Apps view menu. It shows the tenant, the repository, and everything it will change, and waits for your confirmation. It then:
+
+1. Creates a trusted machine-to-machine OAuth client named `Qlik Forge deploy: <owner>/<repo>` in the active tenant.
+2. Signs in as the client. Qlik Cloud creates the client's bot user at that point.
+3. Adds the bot user to the spaces that the downloaded apps need, and checks that it can open the apps and has, or can automatically get, a Professional license.
+4. Saves the three OAuth secrets below in the GitHub repository.
+5. Opens a pull request that adds only `.github/workflows/qlik-deploy.yml`. Merge it to turn deployment on. Merging it deploys nothing by itself. Your branch, your files, and your other changes stay as they are.
+
+You need:
+
+- the Tenant Admin role in the tenant
+- the [GitHub CLI](https://cli.github.com), signed in with `gh auth login` to an account that can manage secrets in the repository
+- a repository on github.com as the `origin` remote, with its top folder open
+
+If GitHub refuses the pull request, the command writes the workflow file to the open folder, so that you can commit and push it. The GitHub CLI needs the `workflow` permission to open it: `gh auth refresh -h github.com -s workflow`.
+
+If something else is missing, the command says what, and offers **Set Up by Hand**. That writes the workflow for **OAuth M2M Secrets** or an **API Key Secret**, and names the GitHub secrets to add.
+
+| Space | Role for the client |
+| --- | --- |
+| Shared space of each downloaded app | Can edit |
+| The same space, when `deployScript` is `true` | Can edit data in applications |
+| Managed space, when `autoPublish` is `true` | Can publish |
+
+The client's user also takes one Professional license. Qlik Cloud assigns it automatically when one is free and dynamic assignment is on. Otherwise, the command says what to do. It only reads the licenses, and never assigns or removes one. If a deploy fails with `403 Forbidden`, check the space role and the license.
+
+Apps in a personal space cannot be deployed, because the client cannot reach them.
+
+## Change it later
+
+Run the command again after you add apps from other spaces, or turn on `autoPublish` or `deployScript`. It reuses the client, creates a new secret, and deletes the old ones. **Update Workflow Only** just opens a pull request with the latest workflow. If a pull request from Qlik Forge is already open, it is updated. If a step fails, the message says what was created, and running the command again continues from there.
+
+The client secret is never shown, logged, or written to disk, and is not passed as a command argument. Everyone who can push to the repository can use the client through a workflow. To remove the access, delete the client in Qlik Cloud under **Administration > OAuth**, and its bot user under **Users**.
+
+## Secrets
+
+| Auth style | GitHub secrets |
+| --- | --- |
+| OAuth M2M (recommended) | `QLIK_TENANT_URL`, `QLIK_OAUTH_CLIENT_ID`, `QLIK_OAUTH_CLIENT_SECRET` |
+| API key | `QLIK_TENANT_URL`, `QLIK_API_KEY` |
+
+## What the workflow does
+
+- On `pull_request` to `main`, fails if `script.qvs`, `script.txt`, `variables.json`, or `variable.json` exists under `apps/*/src/`, and checks that every JSON file under `apps/*/src/` parses. It then downloads the Qlik Forge release that generated the workflow and runs [app checks](../README.md#app-checks). Only problems that `main` does not already have are reported, as annotations on the changed files. New errors fail the check.
+- On `push` to `main` (and `workflow_dispatch`), finds apps whose `measures.json`, `dimensions.json`, or `objects/*.json` changed, resolves `appId` from `.qlik-forge/manifest.json` or `resource-map.json`, installs qlik-cli, authenticates with the selected secrets, and Safe Builds only those changed files.
+
+Deploy uses the same Safe Build rules as the extension: refuse leftover script or variable files under `apps/*/src/`, pre-flight `qlik app object properties` with data, abort on Access Denied, `qlik app build --no-reload` with only the changed `--measures` / `--dimensions` / `--objects` files, and a post-build `qlik app ls --name "<id>"` stray-app check that fails the job if the listing command exits non-zero. The workflow resolves `appId` only and never builds `sandboxAppId`. Secret values are read from GitHub Secrets and are never printed.
+
+## Publish and deploy scripts
+
+Publishing to a managed space is opt-in and runs only after a successful Safe Build on `push` to `main` or `workflow_dispatch`. Pull requests never publish.
+
+`.qlik-forge/manifest.json` controls that behavior:
+
+```json
+{
+  "version": 1,
+  "defaults": { "autoPublish": false, "deployScript": false },
+  "apps": [
+    {
+      "appId": "dev-app-id",
+      "appName": "Sales",
+      "srcPath": "apps/Sales/src",
+      "scriptPath": "qlik cloud/Sales.app.qvs",
+      "autoPublish": true,
+      "deployScript": true,
+      "publishedAppId": "published-app-id",
+      "targetSpaceId": "managed-space-id"
+    }
+  ]
+}
+```
+
+- `defaults.autoPublish` defaults to `false`, so merges update the development app only.
+- Per-app `autoPublish` overrides the default when set. Effective value: `app.autoPublish ?? defaults.autoPublish ?? false`.
+- When effective `autoPublish` is `true` and `publishedAppId` is set, the workflow runs `qlik app publish update <appId> --targetId <publishedAppId>`.
+- When effective `autoPublish` is `true` and only `targetSpaceId` is set, the workflow runs `qlik app publish create <appId> --spaceId <targetSpaceId>` for a first publish. After that, set `publishedAppId` so later merges republish the same managed-space app.
+- If `autoPublish` is `true` and neither `publishedAppId` nor `targetSpaceId` is set, the deploy step fails and names the missing manifest fields.
+- Load scripts are deployed only when `deployScript` is `true` for the app, or in `defaults` when the app does not set it. The workflow then runs `qlik app script set` for changed files under `qlik cloud/`. It does not reload the app, and it does not check whether the script changed in the cloud.
+- Clean Unbuild and Update All Apps preserve existing `defaults`, `autoPublish`, `deployScript`, `publishedAppId`, `targetSpaceId`, `sandboxAppId`, and `sandboxAppName` values.

@@ -13,7 +13,7 @@ import { writeForgeManifest } from "../src/core/layout/manifest";
 import type { CliResult, DownloadedApp } from "../src/core/types";
 import { setUpGitHubDeploy } from "../src/extension/deploySetup";
 import type { Session } from "../src/extension/session";
-import { FakeCli } from "./helpers/fakeCli";
+import { contextTable, FakeCli } from "./helpers/fakeCli";
 
 const { window } = vi.hoisted(() => ({
   window: {
@@ -54,7 +54,7 @@ function tenantCli(tenant: Partial<Tenant> = {}): FakeCli {
       }
     }
     if (command.startsWith("context ls")) {
-      return answer([{ name: "dev", current: true, server: "https://tenant.example" }]);
+      return { stdout: contextTable([{ name: "dev", current: true, server: "https://tenant.example" }]) };
     }
     if (command.startsWith("oauth-client ls")) return answer(tenant.clients ?? []);
     if (command.startsWith("oauth-client create")) {

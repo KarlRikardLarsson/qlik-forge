@@ -53,17 +53,6 @@ export class DataProductsProvider implements vscode.TreeDataProvider<DataProduct
   }
 }
 
-export async function refreshDataProductsCapability(session: Session): Promise<boolean> {
-  if (!(await session.isCliAvailable())) {
-    await vscode.commands.executeCommand("setContext", "qlikForge.hasDataProducts", false);
-    return false;
-  }
-  try {
-    const available = await detectDataProductsCapability(session.cli());
-    await vscode.commands.executeCommand("setContext", "qlikForge.hasDataProducts", available);
-    return available;
-  } catch {
-    await vscode.commands.executeCommand("setContext", "qlikForge.hasDataProducts", false);
-    return false;
-  }
+export async function hasDataProducts(session: Session): Promise<boolean> {
+  return (await session.isCliAvailable()) && detectDataProductsCapability(session.cli()).catch(() => false);
 }

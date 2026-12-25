@@ -136,17 +136,13 @@ describe("manifest and resource-map", () => {
 });
 
 describe("automations", () => {
-  it("parses JSON and table automation lists", () => {
+  it("parses automation lists", () => {
     expect(
       parseAutomations(
         JSON.stringify({
           data: [{ id: "11111111-1111-1111-1111-111111111111", name: "Nightly sync" }],
         }),
       ),
-    ).toEqual([{ id: "11111111-1111-1111-1111-111111111111", name: "Nightly sync" }]);
-
-    expect(
-      parseAutomations("ID                                   NAME\n11111111-1111-1111-1111-111111111111  Nightly sync\n"),
     ).toEqual([{ id: "11111111-1111-1111-1111-111111111111", name: "Nightly sync" }]);
   });
 

@@ -10,7 +10,7 @@ import {
   assertSafeBuildArgs,
   type AppBuildFiles,
 } from "../cli/commands";
-import { combinedOutput } from "../cli/runner";
+import { combinedOutput, runChecked } from "../cli/runner";
 import { CliCommandError, ForbiddenFileError, InvalidJsonError, QlikForgeError } from "../errors";
 import { FORBIDDEN_SRC_FILES } from "../layout/paths";
 import { parseApps } from "../parsers/apps";
@@ -89,14 +89,8 @@ export async function safeBuild(
   return { appId: request.appId, publishedSheetIds };
 }
 
-export async function assertNoStrayApps(cli: CliExecutor, appId: string): Promise<void> {
-  const result = await cli.run(appListByNameArgs(appId), { timeoutMs: 30_000 });
-  if (result.exitCode !== 0) {
-    throw new CliCommandError(
-      "qlik app ls",
-      combinedOutput(result) || `exit ${result.exitCode}`,
-    );
-  }
+async function assertNoStrayApps(cli: CliExecutor, appId: string): Promise<void> {
+  const result = await runChecked(cli, "qlik app ls", appListByNameArgs(appId), 30_000);
   const stray = parseApps(result.stdout || result.stderr).filter(
     (app) => app.name === appId && app.id !== appId,
   );
@@ -194,7 +188,7 @@ function resolveBuildPath(directory: string, filePath: string): string {
   return isAbsolute(filePath) ? filePath : join(directory, filePath);
 }
 
-export async function findForbiddenBuildFiles(directory: string): Promise<string[]> {
+async function findForbiddenBuildFiles(directory: string): Promise<string[]> {
   const matches: string[] = [];
   await collectForbiddenBuildFiles(directory, directory, matches);
   return matches.sort();
@@ -295,26 +289,14 @@ export async function publishUnpublishedSheets(
   appId: string,
 ): Promise<string[]> {
   await assertAppAccess(cli, appId);
-  const listResult = await cli.run(appObjectListArgs(appId), { timeoutMs: 60_000 });
-  if (listResult.exitCode !== 0) {
-    throw new CliCommandError(
-      "qlik app object ls",
-      combinedOutput(listResult) || `exit ${listResult.exitCode}`,
-    );
-  }
+  const listResult = await runChecked(cli, "qlik app object ls", appObjectListArgs(appId), 60_000);
 
   const sheets = unpublishedSheets(parseAppObjects(listResult.stdout || listResult.stderr));
   const published: string[] = [];
   for (const sheet of sheets) {
     const args = appObjectPublishArgs(sheet.id, appId);
     assertNoDataFlagAbsent(args);
-    const publishResult = await cli.run(args, { timeoutMs: 30_000 });
-    if (publishResult.exitCode !== 0) {
-      throw new CliCommandError(
-        "qlik app object publish",
-        combinedOutput(publishResult) || `exit ${publishResult.exitCode}`,
-      );
-    }
+    await runChecked(cli, "qlik app object publish", args, 30_000);
     published.push(sheet.id);
   }
   return published;
@@ -328,11 +310,5 @@ export async function publishSheet(
   await assertAppAccess(cli, appId);
   const args = appObjectPublishArgs(sheetId, appId);
   assertNoDataFlagAbsent(args);
-  const result = await cli.run(args, { timeoutMs: 30_000 });
-  if (result.exitCode !== 0) {
-    throw new CliCommandError(
-      "qlik app object publish",
-      combinedOutput(result) || `exit ${result.exitCode}`,
-    );
-  }
+  await runChecked(cli, "qlik app object publish", args, 30_000);
 }
