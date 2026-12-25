@@ -32,30 +32,34 @@ interface Choice {
 }
 
 /**
- * After a tenant admin connected: offers the team login and the GitHub deploys, confirms both
- * at once, and runs them. False when there was nothing to offer or the person stopped.
+ * After a tenant admin connected: offers the team login, and with `withGitHub` the GitHub
+ * integration, confirms everything at once, and runs it. False when there was nothing to offer
+ * or the person stopped.
  */
 export async function offerTenantSetup(
   session: Session,
   refreshAll: () => Promise<void>,
   forgeVersion: string,
+  withGitHub: boolean,
 ): Promise<boolean> {
   let teamPlan: TeamLoginPlan;
-  let github: Choice["github"] | string;
+  let github: Choice["github"] | string | undefined;
   try {
     [teamPlan, github] = await withProgress("Checking what you can set up", async () => {
       const plan = await planTeamLogin(session.cli());
-      return [plan, await planGitHub(session, plan.tenantHost)] as const;
+      return [plan, withGitHub ? await planGitHub(session, plan.tenantHost) : undefined] as const;
     });
   } catch (error) {
-    // Most people are not admins, and connecting worked.
-    if (!(error instanceof NotTenantAdminError)) {
+    if (withGitHub) {
+      session.showError(error);
+    } else if (!(error instanceof NotTenantAdminError)) {
+      // Most people are not admins, and connecting worked.
       session.log(`Could not check what to set up: ${errorText(error)}`);
     }
     return false;
   }
 
-  const choice = await choose(teamPlan, github);
+  const choice = await (withGitHub ? choose(teamPlan, github) : chooseTeamLogin(teamPlan));
   if (!choice || !(await confirm(teamPlan, choice))) {
     return false;
   }
@@ -81,7 +85,33 @@ async function planGitHub(session: Session, host: string): Promise<{ plan: Deplo
   }
 }
 
-async function choose(teamPlan: TeamLoginPlan, github: Choice["github"] | string): Promise<Choice | undefined> {
+/** For a context without GitHub, where the team login is the only thing to add. */
+async function chooseTeamLogin(plan: TeamLoginPlan): Promise<Choice | undefined> {
+  const { existingClient } = plan;
+  const create = {
+    label: existingClient ? "Create One More Secret for the Team Login" : "Create the Team Login",
+    description: existingClient ? "" : "Recommended",
+    detail: existingClient
+      ? "This tenant already has a team login. The other secrets keep working."
+      : "One login that everyone who works on the apps shares. Your private sheets stay out of downloads.",
+    create: true,
+  };
+  const keep = {
+    label: "Use Only My API Key",
+    description: "",
+    detail: "This computer is connected as your own user",
+    create: false,
+  };
+  const picked = await vscode.window.showQuickPick(existingClient ? [keep, create] : [create, keep], {
+    title: "Create Context",
+    placeHolder: "You are a tenant admin, so you can create a login for the team",
+    ignoreFocusOut: true,
+  });
+  const spaces = picked?.create ? await pickSpaces(plan) : undefined;
+  return spaces && { team: { plan, spaces } };
+}
+
+async function choose(teamPlan: TeamLoginPlan, github: Choice["github"] | string | undefined): Promise<Choice | undefined> {
   const { existingClient } = teamPlan;
   const items: Array<vscode.QuickPickItem & { part: "team" | "github" }> = [
     {
@@ -98,7 +128,7 @@ async function choose(teamPlan: TeamLoginPlan, github: Choice["github"] | string
     const { existingClient: client } = github.plan;
     const ownClient = client && client.name !== SHARED_CLIENT_NAME;
     items.push({
-      label: `GitHub deploys for ${github.plan.repository.name}`,
+      label: `GitHub integration for ${github.plan.repository.name}`,
       detail: ownClient
         ? "This repository has a client of its own. Moves it to the team login, so that you can free a license."
         : connected
@@ -110,10 +140,10 @@ async function choose(teamPlan: TeamLoginPlan, github: Choice["github"] | string
   }
   if (typeof github === "string") {
     // The list has no room for the reason, and a notification without a button is cut to one line.
-    void vscode.window.showInformationMessage(`GitHub deploys are not available: ${github}`, "OK");
+    void vscode.window.showInformationMessage(`The GitHub integration is not available: ${github}`, "OK");
   }
   const picked = await vscode.window.showQuickPick(items, {
-    title: "Set Up Tenant",
+    title: "Create Both",
     placeHolder: "Choose what to set up, or press Escape to only connect",
     canPickMany: true,
     ignoreFocusOut: true,
@@ -225,10 +255,10 @@ async function runSetup(
       // Both parts check the license of the same client.
       problems.push(...result.problems, ...workflow.problems, ...warningsFor(plan, team));
     } catch (error) {
-      problems.push(`${errorText(error)} To try again, switch to ${adminContext} and run Generate GitHub Deploy Workflow.`);
+      problems.push(`${errorText(error)} To try again, switch to ${adminContext} and run Create GitHub Integration.`);
     }
   } else if (noGitHub) {
-    done.push(`GitHub deploys are not set up: ${noGitHub}`);
+    done.push(`The GitHub integration is not set up: ${noGitHub}`);
   }
   await refreshAll();
   await showResult(session, tenantHost, { done, problems: [...new Set(problems)], login, url, teamContextName, adminContext });

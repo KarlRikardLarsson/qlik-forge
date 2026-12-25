@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Create Context**, **Create GitHub Integration**, and **Create Both** are at the top of the `...` menu, and are buttons in the empty view when no tenant is connected. Create Context replaces Connect Tenant, and offers a tenant admin the team login only. Create GitHub Integration replaces Generate GitHub Deploy Workflow. Create Both is for a tenant admin, and does both in one go. Existing keyboard shortcuts keep working.
+- Without a context, Create GitHub Integration offers Create Both instead of an error.
+- Create Context lists **Client ID and Secret** by that name, and explains how to get one. After you connect with a client that cannot see any spaces, it says what to do.
+- **Create Team Login** is now only in the Command Palette.
+
 ## 0.16.0
 
 - **Connect Tenant** sets up a new tenant in one go. After a tenant admin connects with an API key, it offers to create the team login and to set up GitHub deploys for the open folder, with one confirmation. Either part can be left out.
