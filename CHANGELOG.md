@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Update All Downloaded Apps** has a download icon, so it no longer looks like **Refresh**.
+
 ## 0.10.0
 
 - When a reload fails, show the script log. **Reload App** and the personal sandbox write the full log to the Qlik Forge output and offer **Show Log**. `qlik-forge reload --wait` and `sandbox` print the last 20 lines, and return the full log in `error.log` with `--json`.
