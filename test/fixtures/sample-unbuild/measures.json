@@ -1,0 +1,28 @@
+[
+  {
+    "qInfo": { "qId": "m-revenue", "qType": "measure" },
+    "qMeasure": {
+      "qLabel": "Total Revenue",
+      "qDef": "Sum(Sales)",
+      "qExpressions": ["Sum(Sales)"]
+    },
+    "qMetaDef": {
+      "title": "Total Revenue",
+      "description": "Sum of sales amount",
+      "tags": ["finance", "kpi"],
+      "modifiedDate": "2026-04-02T08:00:00.000Z"
+    }
+  },
+  {
+    "qInfo": { "qId": "m-margin", "qType": "measure" },
+    "qMeasure": {
+      "qLabel": "Margin %",
+      "qDef": "Sum(Margin)/Sum(Sales)"
+    },
+    "qMetaDef": {
+      "title": "Margin %",
+      "description": "Gross margin ratio",
+      "tags": ["finance"]
+    }
+  }
+]

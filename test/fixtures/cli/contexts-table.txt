@@ -1,0 +1,3 @@
+  NAME         SERVER                         CURRENT
+* development  https://qlik.example.test      *
+  staging      https://staging.example.test

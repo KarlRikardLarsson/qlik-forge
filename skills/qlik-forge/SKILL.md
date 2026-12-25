@@ -1,0 +1,40 @@
+---
+name: qlik-forge
+description: Use the standalone qlik-forge CLI for git-safe Qlik Cloud unbuild, inspect, Safe Build, personal sandbox test, reload, automations, and data products. Prefer qlik-forge ... --json over raw qlik-cli.
+---
+
+# Qlik Forge CLI
+
+Use `qlik-forge` for Qlik Cloud app work. Call `qlik-forge ... --json` and read the structured result. Use raw `qlik-cli` only when a `qlik-forge` command does not cover the task.
+
+## Workflow
+
+1. `qlik-forge contexts ls --json` and `qlik-forge contexts use <name> --json` if needed.
+2. `qlik-forge unbuild <appId> --json` to write `apps/<App>/src/` and `qlik cloud/<App>.app.qvs`.
+3. `qlik-forge inspect apps/<App>/src --json` to list master measures, master dimensions, and sheets.
+4. Edit the local files.
+5. `qlik-forge build <appId> --files <path...> --json` to Safe Build only the changed files.
+6. `qlik-forge reload <appId> --wait --json` only when the load script or data model must run.
+7. `qlik-forge sandbox <appIdOrName> --json` to push the full local app into a personal sandbox and reload it. This never writes to the development `appId` used by CI.
+
+Batch and catalog commands:
+
+- `qlik-forge unbuild-space <spaceId> --json`
+- `qlik-forge update-all --json`
+- `qlik-forge automations pull [automationId] --json`
+- `qlik-forge data-products pull [productId] --json`
+- `qlik-forge semantic-layer init <productIdOrPath> --json`
+
+## Guardrails
+
+`qlik-forge` enforces these automatically:
+
+- Clean Unbuild writes `apps/<App>/src/` and `qlik cloud/<App>.app.qvs`, strips volatile timestamps and secrets, removes stale objects, sorts private sheets, and updates `.qlik-forge/manifest.json`.
+- Dirty git aborts a single-app unbuild (exit 3). `update-all` and `unbuild-space` skip dirty apps.
+- Safe Build scans `apps/*/src/` for leftover script and variable files, pre-flights with data, never passes `--config`, `--script`, `--variables`, `--connections`, `--app-properties`, or `--no-data`, always passes `--no-reload`, and fails on a stray app named after the app id.
+- Forbidden files in `apps/*/src/` (`script.qvs`, `script.txt`, `variables.json`, `variable.json`) fail the build (exit 6).
+- Access Denied fails closed (exit 4) so qlik-cli cannot create an empty junk app.
+- Unlicensed Data Products fail with exit 7.
+- Personal sandbox reuses `sandboxAppId` from `.qlik-forge/manifest.json`, recreates it after a 404, and aborts if `qlik app get` metadata does not verify a personal-space app (exit 9).
+
+Every command supports `--json`. Non-zero exit codes mean a guardrail or command failure; inspect `error.code` and `error.exitCode`.

@@ -1,0 +1,7 @@
+SET ThousandSep=',';
+SET DecimalSep='.';
+Sales:
+LOAD * INLINE [
+Region, Sales
+North, 10
+];
