@@ -1,12 +1,13 @@
 import { join } from "node:path";
 import * as vscode from "vscode";
 import { listSpacesWithApps } from "../../core/catalog";
+import { PACKAGE_ROOT } from "../../core/packageRoot";
 import type { QlikApp, QlikSpace } from "../../core/types";
 import type { AppProblems } from "../checks";
 import { downloadedApps } from "../paths";
 import type { Session } from "../session";
 
-const SPACE_ICONS_DIR = join(__dirname, "..", "..", "..", "media", "spaces");
+const SPACE_ICONS_DIR = join(PACKAGE_ROOT, "media", "spaces");
 const SPACE_ICON_TYPES = ["personal", "shared", "data", "managed"];
 
 function spaceIcon(type: string): vscode.TreeItem["iconPath"] {

@@ -31,7 +31,7 @@ import { requiredGitHubSecrets } from "./workflow";
 const RETRIES = 5;
 const RETRY_DELAY_MS = 2_000;
 
-export const SPACE_ROLE_LABELS: Record<string, string> = {
+const SPACE_ROLE_LABELS: Record<string, string> = {
   producer: "Can edit",
   codeveloper: "Can edit data in applications",
   publisher: "Can publish",
@@ -82,7 +82,7 @@ export class NotTenantAdminError extends QlikForgeError {
 }
 
 /** The setup stopped after it had changed something. */
-export class DeploySetupError extends QlikForgeError {
+class DeploySetupError extends QlikForgeError {
   constructor(cause: string, plan: DeploySetupPlan, clientId: string, done: string[]) {
     super(
       "DEPLOY_SETUP_INCOMPLETE",
@@ -103,11 +103,11 @@ export class DeploySetupError extends QlikForgeError {
 }
 
 /** The active context can change in a terminal at any time, so every command names its context. */
-export function pinContext(cli: CliExecutor, contextName: string): CliExecutor {
+function pinContext(cli: CliExecutor, contextName: string): CliExecutor {
   return { run: (args, options) => cli.run([...args, "--context", contextName], options) };
 }
 
-export function deployClientName(repository: string): string {
+function deployClientName(repository: string): string {
   return `Qlik Forge deploy: ${repository}`;
 }
 

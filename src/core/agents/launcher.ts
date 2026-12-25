@@ -35,7 +35,7 @@ export async function writeLaunchers(options: LauncherOptions): Promise<string> 
   return directory;
 }
 
-export function posixLauncher(options: LauncherOptions): string {
+function posixLauncher(options: LauncherOptions): string {
   const quote = (value: string): string => `'${value.replace(/'/g, "'\\''")}'`;
   return `#!/bin/sh
 # Written by the Qlik Forge extension each time it starts.

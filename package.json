@@ -33,7 +33,6 @@
     "git"
   ],
   "activationEvents": [
-    "onView:qlikForge.contextList",
     "onView:qlikForge.spacesApps",
     "onView:qlikForge.automationList",
     "onView:qlikForge.dataProductList",
@@ -46,7 +45,7 @@
     "workspaceContains:**/config.yml",
     "workspaceContains:.qlik-forge/manifest.json"
   ],
-  "main": "./out/extension/extension.js",
+  "main": "./dist/extension.js",
   "contributes": {
     "viewsContainers": {
       "activitybar": [
@@ -76,12 +75,6 @@
           "when": "qlikForge.hasDataProducts",
           "visibility": "collapsed",
           "size": 2
-        },
-        {
-          "id": "qlikForge.contextList",
-          "name": "Contexts",
-          "visibility": "collapsed",
-          "size": 1
         }
       ]
     },
@@ -92,19 +85,9 @@
         "when": "!qlikForge.cliMissing && qlikForge.noContexts"
       },
       {
-        "view": "qlikForge.contextList",
-        "contents": "qlik-cli was not found on PATH.\nInstall [qlik-cli](https://qlik.dev/toolkits/qlik-cli/) and reload this view, or set a custom path.\n[Set CLI Path](command:qlikForge.setCliPath)\n[Open Settings](command:qlikForge.openSettings)",
-        "when": "qlikForge.cliMissing"
-      },
-      {
         "view": "qlikForge.spacesApps",
-        "contents": "qlik-cli was not found on PATH.\nInstall [qlik-cli](https://qlik.dev/toolkits/qlik-cli/) and reload this view, or set a custom path.\n[Set CLI Path](command:qlikForge.setCliPath)\n[Open Settings](command:qlikForge.openSettings)",
+        "contents": "qlik-cli was not found on PATH.\nInstall [qlik-cli](https://qlik.dev/toolkits/qlik-cli/) and reload this view, or set a custom path.\n[Set CLI Path](command:qlikForge.setCliPath)",
         "when": "qlikForge.cliMissing"
-      },
-      {
-        "view": "qlikForge.contextList",
-        "contents": "No tenant connected yet.\n[Connect Tenant](command:qlikForge.connectTenant)",
-        "when": "!qlikForge.cliMissing && qlikForge.noContexts"
       },
       {
         "view": "qlikForge.spacesApps",
@@ -113,7 +96,7 @@
       },
       {
         "view": "qlikForge.automationList",
-        "contents": "qlik-cli was not found on PATH.\nInstall [qlik-cli](https://qlik.dev/toolkits/qlik-cli/) and reload this view, or set a custom path.\n[Set CLI Path](command:qlikForge.setCliPath)\n[Open Settings](command:qlikForge.openSettings)",
+        "contents": "qlik-cli was not found on PATH.\nInstall [qlik-cli](https://qlik.dev/toolkits/qlik-cli/) and reload this view, or set a custom path.\n[Set CLI Path](command:qlikForge.setCliPath)",
         "when": "qlikForge.cliMissing"
       },
       {
@@ -146,21 +129,10 @@
         "icon": "$(arrow-swap)"
       },
       {
-        "command": "qlikForge.useContext",
-        "title": "Use Context",
-        "category": "Qlik Forge"
-      },
-      {
         "command": "qlikForge.connectTenant",
         "title": "Connect Tenant",
         "category": "Qlik Forge",
         "icon": "$(add)"
-      },
-      {
-        "command": "qlikForge.removeContext",
-        "title": "Remove Context",
-        "category": "Qlik Forge",
-        "icon": "$(trash)"
       },
       {
         "command": "qlikForge.cleanUnbuild",
@@ -283,28 +255,18 @@
         "command": "qlikForge.setCliPath",
         "title": "Set CLI Path",
         "category": "Qlik Forge"
-      },
-      {
-        "command": "qlikForge.openSettings",
-        "title": "Open Settings",
-        "category": "Qlik Forge"
       }
     ],
     "menus": {
       "view/title": [
         {
           "command": "qlikForge.refresh",
-          "when": "view == qlikForge.contextList || view == qlikForge.spacesApps || view == qlikForge.automationList || view == qlikForge.dataProductList",
+          "when": "view == qlikForge.spacesApps || view == qlikForge.automationList || view == qlikForge.dataProductList",
           "group": "navigation@9"
         },
         {
           "command": "qlikForge.switchTenant",
           "when": "view == qlikForge.spacesApps",
-          "group": "navigation@1"
-        },
-        {
-          "command": "qlikForge.connectTenant",
-          "when": "view == qlikForge.contextList",
           "group": "navigation@1"
         },
         {
@@ -335,16 +297,6 @@
       ],
       "view/item/context": [
         {
-          "command": "qlikForge.removeContext",
-          "when": "view == qlikForge.contextList && viewItem =~ /^(activeContext|context)$/",
-          "group": "inline"
-        },
-        {
-          "command": "qlikForge.removeContext",
-          "when": "view == qlikForge.contextList && viewItem =~ /^(activeContext|context)$/",
-          "group": "1_modify"
-        },
-        {
           "command": "qlikForge.downloadAutomation",
           "when": "view == qlikForge.automationList && viewItem == automation",
           "group": "inline"
@@ -362,11 +314,6 @@
         {
           "command": "qlikForge.downloadDataProduct",
           "when": "view == qlikForge.dataProductList && viewItem == dataProduct && qlikForge.hasDataProducts",
-          "group": "1_modify"
-        },
-        {
-          "command": "qlikForge.useContext",
-          "when": "view == qlikForge.contextList && viewItem == context",
           "group": "1_modify"
         },
         {
@@ -494,14 +441,6 @@
       ],
       "commandPalette": [
         {
-          "command": "qlikForge.useContext",
-          "when": "false"
-        },
-        {
-          "command": "qlikForge.removeContext",
-          "when": "false"
-        },
-        {
           "command": "qlikForge.downloadDataProduct",
           "when": "qlikForge.hasDataProducts"
         },
@@ -545,34 +484,6 @@
           "default": true,
           "description": "Abort a single-app unbuild, or skip that app in Download All / Update All, when the app source or load script has uncommitted git changes."
         },
-        "qlikForge.unbuild.stripTimestamps": {
-          "type": "boolean",
-          "default": true,
-          "description": "Strip volatile timestamp and session fields from unbuilt JSON/YAML so git diffs stay stable."
-        },
-        "qlikForge.unbuild.timestampFields": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "default": [
-            "createdDate",
-            "modifiedDate",
-            "publishTime",
-            "lastReloadTime",
-            "qLastReloadTime",
-            "qSavedInProductVersion",
-            "modifiedByUserId",
-            "createdByUserId",
-            "qFileTime"
-          ],
-          "description": "JSON/YAML keys removed during post-unbuild cleanup when stripTimestamps is enabled."
-        },
-        "qlikForge.unbuild.redactSecrets": {
-          "type": "boolean",
-          "default": true,
-          "description": "Redact password, secret, token, and API-key fields in unbuilt JSON/YAML."
-        },
         "qlikForge.checks.enabled": {
           "type": "boolean",
           "default": true,
@@ -588,23 +499,13 @@
           "type": "boolean",
           "default": false,
           "description": "After a successful Safe Build, publish unpublished sheets so they are visible beyond the CLI user."
-        },
-        "qlikForge.reload.pollIntervalMs": {
-          "type": "number",
-          "default": 2000,
-          "description": "Milliseconds between `qlik reload get` polls."
-        },
-        "qlikForge.reload.timeoutMs": {
-          "type": "number",
-          "default": 600000,
-          "description": "Maximum milliseconds to wait for a reload to finish."
         }
       }
     }
   },
   "scripts": {
-    "compile": "tsc -p tsconfig.json && node scripts/build-cli.mjs",
-    "watch": "tsc -watch -p tsconfig.json",
+    "compile": "node scripts/build.mjs",
+    "watch": "node scripts/build.mjs --watch",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
     "lint": "eslint src test --max-warnings=0",
     "test": "vitest run",
@@ -618,6 +519,7 @@
     "@typescript-eslint/eslint-plugin": "^8.18.1",
     "@typescript-eslint/parser": "^8.18.1",
     "@vscode/vsce": "^3.2.1",
+    "esbuild": "^0.21.5",
     "eslint": "^9.17.0",
     "typescript": "^5.7.2",
     "typescript-eslint": "^8.18.1",

@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Faster: Qlik Forge no longer runs `qlik version` before every command, and lists spaces, downloads apps, and prepares builds with several calls at the same time.
+- Commands run from the Command Palette show a list of apps to pick from. Before, they asked you to type an app id.
+- **Switch Tenant** can also remove a tenant. The Contexts section and the Open Settings command are gone.
+- Timestamps and secrets are now always removed from downloads. The settings `unbuild.stripTimestamps`, `unbuild.timestampFields`, `unbuild.redactSecrets`, `reload.pollIntervalMs`, and `reload.timeoutMs` are gone, and the former defaults apply.
+- Fix Open Inspector showing another app when the list refreshed while its menu was open.
+- Fix app checks not updating when you save a file in an app that was just downloaded, on Linux.
+- A download without an open folder now says to open one.
+- Shorter README. The details of deployment moved to `docs/deploy.md`.
+
 ## 0.14.0
 
 - **Generate GitHub Deploy Workflow** adds the workflow to the repository in a pull request that contains only that file. Before, you had to commit and push it yourself. Your branch and your other changes stay as they are. If GitHub refuses the pull request, the file is written to the open folder as before.

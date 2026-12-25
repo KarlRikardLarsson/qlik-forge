@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { assertAppAccess } from "../build/preflight";
 import { appScriptGetArgs, appScriptSetArgs } from "../cli/commands";
-import { combinedOutput } from "../cli/runner";
+import { combinedOutput, runChecked } from "../cli/runner";
 import {
   buildFilesFromPaths,
   safeBuild,
@@ -11,7 +11,7 @@ import {
   type SafeBuildResult,
 } from "../build/safeBuild";
 import { AccessDeniedError, CliCommandError, InvalidJsonError, QlikForgeError } from "../errors";
-import type { CliExecutor, UnbuildCleanupOptions } from "../types";
+import type { CliExecutor } from "../types";
 import { defaultGitRunner, type GitRunner } from "../unbuild/gitCheck";
 import { isAccessDeniedResult } from "../parsers/access";
 import { cleanUnbuild } from "../unbuild/pipeline";
@@ -23,7 +23,6 @@ export interface CompareRequest {
   workspaceRoot: string;
   srcDir: string;
   scriptPath: string;
-  cleanup?: UnbuildCleanupOptions;
 }
 
 export interface ItemChange {
@@ -69,8 +68,16 @@ export async function compareWithCloud(
   if (invalid.length > 0) {
     throw new InvalidJsonError(invalid);
   }
-  await assertAppAccess(cli, request.appId);
-  const copy = await downloadCloudCopy(cli, request);
+  const downloading = downloadCloudCopy(cli, request);
+  // Reported below, after the clearer errors from the access check.
+  downloading.catch(() => undefined);
+  try {
+    await assertAppAccess(cli, request.appId);
+  } catch (error) {
+    await downloading.then((unused) => unused.dispose(), () => undefined);
+    throw error;
+  }
+  const copy = await downloading;
   try {
     const baseline = await readBaseline(request.workspaceRoot, request.appId);
     const committed = committedLookup(request, git);
@@ -103,10 +110,7 @@ export async function compareScriptWithCloud(
 ): Promise<CloudComparison> {
   const local = scriptItem(await readLocalScript(request.scriptPath));
   await assertAppAccess(cli, request.appId);
-  const result = await cli.run(appScriptGetArgs(request.appId), { timeoutMs: 60_000 });
-  if (result.exitCode !== 0) {
-    throw new CliCommandError("qlik app script get", combinedOutput(result) || `exit ${result.exitCode}`);
-  }
+  const result = await runChecked(cli, "qlik app script get", appScriptGetArgs(request.appId), 60_000);
   const baseline = await readBaseline(request.workspaceRoot, request.appId);
   const change = await classify(
     local,
@@ -308,7 +312,6 @@ async function downloadCloudCopy(
       directory: srcDir,
       scriptPath,
       requireCleanGit: false,
-      cleanup: request.cleanup,
     });
     const items = await readSourceItems(srcDir, scriptPath, () => undefined);
     return { items, srcDir, scriptPath, dispose };

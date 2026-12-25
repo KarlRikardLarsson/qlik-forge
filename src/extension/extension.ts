@@ -10,14 +10,12 @@ import { DownloadsWatcher } from "./downloadsWatcher";
 import { TenantStatus } from "./tenantStatus";
 import { Updates } from "./updates";
 import { AutomationsProvider } from "./views/automationsProvider";
-import { ContextsProvider } from "./views/contextsProvider";
-import { DataProductsProvider, refreshDataProductsCapability } from "./views/dataProductsProvider";
+import { DataProductsProvider, hasDataProducts } from "./views/dataProductsProvider";
 import { SpacesAppsProvider } from "./views/spacesAppsProvider";
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   const output = vscode.window.createOutputChannel("Qlik Forge");
   const session = new Session(output);
-  const contextsProvider = new ContextsProvider(session);
   const checks = new AppChecks(session);
   const spacesAppsProvider = new SpacesAppsProvider(session, (srcDir) => checks.problems(srcDir));
   const automationsProvider = new AutomationsProvider(session);
@@ -35,16 +33,23 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     void tenantStatus.update();
   });
 
+  let refreshes = 0;
   const refreshAll = async (): Promise<void> => {
+    refreshes += 1;
+    const current = refreshes;
     downloads.update();
     await session.refreshCliState();
     await session.loadContexts().catch((error: unknown) => session.showError(error));
     await tenantStatus.update();
-    contextsProvider.refresh();
     spacesAppsProvider.refresh();
     automationsProvider.refresh();
-    await refreshDataProductsCapability(session);
-    dataProductsProvider.refresh();
+    // Several calls to Qlik Cloud, only to decide whether to show one section, so nothing waits for them.
+    void hasDataProducts(session).then(async (available) => {
+      if (current === refreshes) {
+        await vscode.commands.executeCommand("setContext", "qlikForge.hasDataProducts", available);
+        dataProductsProvider.refresh();
+      }
+    });
   };
 
   /** Another window or a terminal may have switched the active context. */
@@ -60,9 +65,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     output,
     checks,
     checks.onDidChange(() => spacesAppsProvider.refreshDownloaded()),
-    // VS Code remembers which sections are open by view id. These ids are newer than 0.10.0,
-    // where the sections started open, so that they start collapsed for everyone.
-    vscode.window.registerTreeDataProvider("qlikForge.contextList", contextsProvider),
     spacesView,
     tenantStatus,
     vscode.window.onDidChangeWindowState((state) => {
@@ -73,6 +75,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     downloads,
     vscode.commands.registerCommand("qlikForge.checkForUpdates", () => updates.checkNow()),
     vscode.workspace.onDidChangeWorkspaceFolders(() => void refreshAll()),
+    // VS Code remembers which sections are open by view id. These ids are newer than 0.10.0,
+    // where the sections started open, so that they start collapsed for everyone.
     vscode.window.registerTreeDataProvider("qlikForge.automationList", automationsProvider),
     vscode.window.registerTreeDataProvider("qlikForge.dataProductList", dataProductsProvider),
     vscode.workspace.onDidChangeConfiguration((event) => {
@@ -85,10 +89,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   checks.restart();
   void updates.checkInBackground();
-  await installCommandLine(context, session);
   registerCommands(context, { session, refreshAll });
   await vscode.commands.executeCommand("setContext", "qlikForge.hasDataProducts", false);
-  await refreshAll();
+  await Promise.all([installCommandLine(context, session), refreshAll()]);
 }
 
 /** Makes qlik-forge available to agents: in new terminals by name, and elsewhere in ~/.qlik-forge/bin. */

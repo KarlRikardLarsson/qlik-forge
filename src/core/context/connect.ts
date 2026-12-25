@@ -6,7 +6,7 @@ import {
   userMeArgs,
 } from "../cli/commands";
 import { redactSecretsInText, secretValuesFromArgs } from "../cli/redact";
-import { combinedOutput } from "../cli/runner";
+import { combinedOutput, runChecked } from "../cli/runner";
 import { CliCommandError } from "../errors";
 import { parseUserMe } from "../parsers/user";
 import type { CliExecutor, QlikUser } from "../types";
@@ -72,13 +72,7 @@ export async function connectTenant(
 
 export async function removeContext(cli: CliExecutor, name: string): Promise<void> {
   const contextName = normalizeContextName(name);
-  const result = await cli.run(contextRemoveArgs(contextName), { timeoutMs: 15_000 });
-  if (result.exitCode !== 0) {
-    throw new CliCommandError(
-      "qlik context rm",
-      combinedOutput(result) || `exit ${result.exitCode}`,
-    );
-  }
+  await runChecked(cli, "qlik context rm", contextRemoveArgs(contextName), 15_000);
 }
 
 export function formatConnectedUser(user: QlikUser): string {

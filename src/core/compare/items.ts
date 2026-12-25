@@ -2,9 +2,8 @@ import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { asArray, asRecord, readString } from "../parsers/json";
-import { DEFAULT_TIMESTAMP_FIELDS } from "../types";
-import { redactSecretsInValue } from "../unbuild/secrets";
-import { stripTimestampFields } from "../unbuild/timestamps";
+import { mapParallel, PARALLEL_FILES } from "../parallel";
+import { cleanJson } from "../unbuild/clean";
 
 export type SourceItemKind = "measure" | "dimension" | "bookmark" | "object" | "script";
 
@@ -19,6 +18,7 @@ export interface SourceItem {
 }
 
 export const SCRIPT_KEY = "script";
+
 
 const LIST_FILES: Record<string, SourceItemKind> = {
   "measures.json": "measure",
@@ -62,8 +62,9 @@ export async function readSourceItems(
     ...objects.filter((name) => name.toLowerCase().endsWith(".json")).map((name) => `objects/${name}`),
   ];
   const items = new Map<string, SourceItem>();
-  for (const file of files) {
-    const text = await readOptional(join(srcDir, file));
+  const texts = await mapParallel(files, PARALLEL_FILES, (file) => readOptional(join(srcDir, file)));
+  for (const [index, file] of files.entries()) {
+    const text = texts[index];
     if (text === undefined) {
       continue;
     }
@@ -99,22 +100,7 @@ function toItem(kind: SourceItemKind, file: string, value: unknown, fallbackId: 
 
 /** Ignores key order, volatile fields, and secrets, none of which are real edits. */
 function canonical(value: unknown): unknown {
-  return sortKeys(redactSecretsInValue(stripTimestampFields(value, DEFAULT_TIMESTAMP_FIELDS)));
-}
-
-function sortKeys(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    return value.map(sortKeys);
-  }
-  const record = asRecord(value);
-  if (!record) {
-    return value;
-  }
-  return Object.fromEntries(
-    Object.keys(record)
-      .sort()
-      .map((key) => [key, sortKeys(record[key])]),
-  );
+  return cleanJson(value, true);
 }
 
 function sha256(text: string): string {

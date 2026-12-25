@@ -1,28 +1,31 @@
 import { spawn } from "node:child_process";
-import { CliNotFoundError } from "../errors";
+import { CliCommandError, CliNotFoundError } from "../errors";
 import type { CliExecutor, CliResult, RunOptions } from "../types";
-import { detectCli } from "./detect";
+import { findCli } from "./detect";
 import { formatRedactedCliInvocation } from "./redact";
 
 const DEFAULT_TIMEOUT_MS = 120_000;
 
 export class QlikCliRunner implements CliExecutor {
+  private executable: string | undefined;
+
   constructor(private readonly cliPath = "qlik") {}
 
   get path(): string {
     return this.cliPath;
   }
 
-  async ensureAvailable(): Promise<string> {
-    const detection = await detectCli(this.cliPath);
-    if (!detection.found || !detection.resolvedPath) {
+  /** Looks on PATH once, not before every command. */
+  private async resolveExecutable(): Promise<string> {
+    this.executable ??= await findCli(this.cliPath);
+    if (!this.executable) {
       throw new CliNotFoundError(this.cliPath);
     }
-    return detection.resolvedPath;
+    return this.executable;
   }
 
   async run(args: string[], options: RunOptions = {}): Promise<CliResult> {
-    const executable = await this.ensureAvailable();
+    const executable = await this.resolveExecutable();
     const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
     return new Promise<CliResult>((resolve, reject) => {
@@ -62,6 +65,7 @@ export class QlikCliRunner implements CliExecutor {
         }
         settled = true;
         if (error.code === "ENOENT") {
+          this.executable = undefined;
           reject(new CliNotFoundError(this.cliPath));
           return;
         }
@@ -88,4 +92,18 @@ export class QlikCliRunner implements CliExecutor {
 
 export function combinedOutput(result: CliResult): string {
   return `${result.stdout}\n${result.stderr}`.trim();
+}
+
+/** Runs a command that must succeed. `name` is what an error message calls it. */
+export async function runChecked(
+  cli: CliExecutor,
+  name: string,
+  args: string[],
+  timeoutMs: number,
+): Promise<CliResult> {
+  const result = await cli.run(args, { timeoutMs });
+  if (result.exitCode !== 0) {
+    throw new CliCommandError(name, combinedOutput(result) || `exit ${result.exitCode}`);
+  }
+  return result;
 }

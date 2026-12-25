@@ -1,5 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { PACKAGE_ROOT } from "../packageRoot";
 import { asRecord } from "../parsers/json";
 
 export interface AgentFile {
@@ -10,14 +11,14 @@ export interface AgentFile {
 }
 
 export const AGENTS_FILE = "AGENTS.md";
-export const FORMAT_FILE = ".qlik-forge/FORMAT.md";
+const FORMAT_FILE = ".qlik-forge/FORMAT.md";
 const CLAUDE_SETTINGS_FILE = ".claude/settings.json";
 
 const START = "<!-- qlik-forge:start -->";
 const END = "<!-- qlik-forge:end -->";
 
 /** The skill in the package is the one source for the instructions. */
-const SKILL_DIR = join(__dirname, "..", "..", "..", "skills", "qlik-forge");
+const SKILL_DIR = join(PACKAGE_ROOT, "skills", "qlik-forge");
 
 /** Claude Code asks the person before these commands, also in auto mode. */
 const ASK_FIRST = [

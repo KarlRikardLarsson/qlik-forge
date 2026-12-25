@@ -6,7 +6,7 @@ import { parseCliArgs } from "../src/cli/args";
 import { EXIT } from "../src/cli/exitCodes";
 import { runCli } from "../src/cli/run";
 import { version as packageVersion } from "../package.json";
-import { FakeCli } from "./helpers/fakeCli";
+import { contextTable, FakeCli } from "./helpers/fakeCli";
 
 const fixtureDir = join(__dirname, "fixtures", "sample-unbuild");
 const temps: string[] = [];
@@ -75,7 +75,7 @@ describe("qlik-forge CLI output and guardrails", () => {
     const cli = new FakeCli((args) => {
       if (args[0] === "context" && args[1] === "ls") {
         return {
-          stdout: JSON.stringify([{ name: "cloud", current: true, server: "https://example.qlikcloud.com" }]),
+          stdout: contextTable([{ name: "cloud", current: true, server: "https://example.qlikcloud.com" }]),
         };
       }
       return { stdout: "[]" };

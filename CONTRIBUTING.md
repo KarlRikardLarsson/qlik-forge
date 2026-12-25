@@ -44,3 +44,24 @@ Use Node.js 20 or newer.
 ## Reporting issues
 
 Include the qlik-cli version (`qlik version`), the command that failed, and a redacted snippet of stdout/stderr. Do not paste API keys or tenant credentials.
+
+## Publishing a Release
+
+Merging a new version to `main` publishes it:
+
+1. Run `npm version <version> --no-git-tag-version` and move the **Unreleased** entries in `CHANGELOG.md` under that version.
+2. Open a pull request and merge it.
+3. The **Release** workflow typechecks, lints, tests, packages the `.vsix`, and creates the GitHub Release `v<version>`. The file is attached twice: as `qlik-forge-<version>.vsix`, and as `qlik-forge.vsix` for the install command.
+
+Building the release takes about a minute after the merge. Until it is on the releases page, the install command still gives the previous version.
+
+To publish again after a failed run, open **Actions** → **Release** → **Run workflow** and leave **tag** empty. Pushing a `v*` tag that matches `package.json` also works.
+
+Optional repository secrets enable marketplace publishing after the GitHub Release:
+
+| Secret | Effect |
+| --- | --- |
+| `OVSX_PAT` | Publish the `.vsix` to [Open VSX](https://open-vsx.org/) |
+| `VSCE_PAT` | Publish the `.vsix` to the [VS Code Marketplace](https://marketplace.visualstudio.com/) |
+
+If a secret is unset, that publish step is skipped. The GitHub Release still publishes, so users can install from the `.vsix`.

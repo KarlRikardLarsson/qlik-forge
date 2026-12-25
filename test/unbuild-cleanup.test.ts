@@ -2,7 +2,7 @@ import { cp, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanupUnbuiltApp, DEFAULT_CLEANUP_OPTIONS } from "../src/core/unbuild/cleanup";
+import { cleanupUnbuiltApp } from "../src/core/unbuild/cleanup";
 import { cleanUnbuild } from "../src/core/unbuild/pipeline";
 import { GitCheckError, DirtyGitError } from "../src/core/errors";
 import { FakeCli } from "./helpers/fakeCli";
@@ -24,7 +24,7 @@ afterEach(async () => {
 describe("unbuild cleanup", () => {
   it("strips the exact volatile fields and redacts secrets", async () => {
     const dir = await copyFixture();
-    const report = await cleanupUnbuiltApp(dir, DEFAULT_CLEANUP_OPTIONS);
+    const report = await cleanupUnbuiltApp(dir);
 
     const properties = JSON.parse(await readFile(join(dir, "app-properties.json"), "utf8")) as Record<
       string,

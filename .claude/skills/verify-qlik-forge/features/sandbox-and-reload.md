@@ -26,4 +26,4 @@ Preconditions: Stock is downloaded and committed.
 ## Gotchas
 
 - A simulated reload fails when the script contains `FAIL_RELOAD`.
-- The time a reload takes is mostly the wait between status checks (the `pollIntervalMs` setting).
+- The time a reload takes is mostly the wait between status checks, two seconds each.
