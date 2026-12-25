@@ -100,7 +100,7 @@ Run one command. It downloads the latest [release](https://github.com/KarlRikard
 Windows (PowerShell):
 
 ```powershell
-iwr -UseBasicParsing https://github.com/KarlRikardLarsson/qlik-forge/releases/latest/download/qlik-forge.vsix -OutFile "$env:TEMP\qlik-forge.vsix"; if ($?) { code --install-extension "$env:TEMP\qlik-forge.vsix" --force; code --list-extensions --show-versions | Select-String qlik-forge }
+iwr -UseBasicParsing https://github.com/KarlRikardLarsson/qlik-forge/releases/latest/download/qlik-forge.vsix -OutFile "$env:TEMP\qlik-forge.vsix"; if ($?) { code --install-extension "$env:TEMP\qlik-forge.vsix" --force; code --list-extensions --show-versions | where { $_ -match "qlik-forge" } }
 ```
 
 macOS or Linux:
