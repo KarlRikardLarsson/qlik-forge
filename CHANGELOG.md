@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.17.0
 
 - **Create Context**, **Create GitHub Integration**, and **Create Both** are at the top of the `...` menu, and are buttons in the empty view when no tenant is connected. Create Context replaces Connect Tenant, and offers a tenant admin the team login only. Create GitHub Integration replaces Generate GitHub Deploy Workflow. Create Both is for a tenant admin, and does both in one go. Existing keyboard shortcuts keep working.
 - Without a context, Create GitHub Integration offers Create Both instead of an error.
