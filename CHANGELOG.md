@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Generate GitHub Deploy Workflow** now does the whole setup after one confirmation: it creates an OAuth client in the active tenant, gives it access to the spaces of the downloaded apps, checks that it can sign in, saves the GitHub secrets, and writes the workflow. It needs the Tenant Admin role and the GitHub CLI. Without them, it offers the earlier manual steps.
+
 ## 0.12.0
 
 - Fix **Test in Personal Sandbox** stopping with "could not be verified as a personal-space app". Qlik Cloud leaves out the space for apps in the personal space, so Qlik Forge now looks for the app in the list of personal apps. Apps in shared and managed spaces are still refused.
