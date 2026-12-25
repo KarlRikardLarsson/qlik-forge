@@ -1,0 +1,46 @@
+import * as vscode from "vscode";
+import { registerCommands } from "./commands";
+import { Session } from "./session";
+import { AutomationsProvider } from "./views/automationsProvider";
+import { ContextsProvider } from "./views/contextsProvider";
+import { DataProductsProvider, refreshDataProductsCapability } from "./views/dataProductsProvider";
+import { SpacesAppsProvider } from "./views/spacesAppsProvider";
+
+export async function activate(context: vscode.ExtensionContext): Promise<void> {
+  const output = vscode.window.createOutputChannel("Qlik Forge");
+  const session = new Session(output);
+  const contextsProvider = new ContextsProvider(session);
+  const spacesAppsProvider = new SpacesAppsProvider(session);
+  const automationsProvider = new AutomationsProvider(session);
+  const dataProductsProvider = new DataProductsProvider(session);
+
+  const refreshAll = async (): Promise<void> => {
+    await session.refreshCliState();
+    await refreshDataProductsCapability(session);
+    contextsProvider.refresh();
+    spacesAppsProvider.refresh();
+    automationsProvider.refresh();
+    dataProductsProvider.refresh();
+  };
+
+  context.subscriptions.push(
+    output,
+    vscode.window.registerTreeDataProvider("qlikForge.contexts", contextsProvider),
+    vscode.window.registerTreeDataProvider("qlikForge.spacesApps", spacesAppsProvider),
+    vscode.window.registerTreeDataProvider("qlikForge.automations", automationsProvider),
+    vscode.window.registerTreeDataProvider("qlikForge.dataProducts", dataProductsProvider),
+    vscode.workspace.onDidChangeConfiguration((event) => {
+      if (event.affectsConfiguration("qlikForge")) {
+        void refreshAll();
+      }
+    }),
+  );
+
+  registerCommands(context, { session, refreshAll });
+  await vscode.commands.executeCommand("setContext", "qlikForge.hasDataProducts", false);
+  await refreshAll();
+}
+
+export function deactivate(): void {
+  // Views and commands are disposed through extension subscriptions.
+}

@@ -1,0 +1,10 @@
+{
+  "qTitle": "Sales Overview",
+  "qLastReloadTime": "2026-04-01T12:34:56.000Z",
+  "qSavedInProductVersion": "12.2000.0",
+  "qMigrationHash": "abc123",
+  "modifiedDate": "2026-04-02T08:00:00.000Z",
+  "qHasData": true,
+  "qIsOpenedWithoutData": true,
+  "description": "Regional sales"
+}

@@ -1,0 +1,16 @@
+[
+  {
+    "id": "item-aaa",
+    "resourceId": "11111111-2222-3333-4444-555555555555",
+    "name": "Sales Overview",
+    "spaceId": "space-shared-001",
+    "description": "Regional sales"
+  },
+  {
+    "attributes": {
+      "id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+      "name": "Finance Pack",
+      "spaceId": "space-managed-002"
+    }
+  }
+]

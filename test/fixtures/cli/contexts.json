@@ -1,0 +1,14 @@
+[
+  {
+    "name": "development",
+    "server": "https://qlik.example.test",
+    "serverType": "cloud",
+    "current": true
+  },
+  {
+    "name": "staging",
+    "server": "https://staging.example.test",
+    "serverType": "cloud",
+    "current": false
+  }
+]

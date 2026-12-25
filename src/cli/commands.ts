@@ -1,0 +1,398 @@
+import { resolve } from "node:path";
+import { downloadAllAutomations, downloadAutomation } from "../core/automations/download";
+import { getAutomation } from "../core/automations/catalog";
+import { downloadAppsInSpace, formatBatchSummary, updateAllDownloadedApps } from "../core/batch/apps";
+import { createReload, reloadApp } from "../core/build/reload";
+import { buildFilesFromPaths, safeBuild } from "../core/build/safeBuild";
+import { listContexts, useContext } from "../core/catalog";
+import { QlikCliRunner } from "../core/cli/runner";
+import { detectDataProductsCapability } from "../core/dataProducts/capability";
+import { getDataProduct } from "../core/dataProducts/catalog";
+import { downloadAllDataProducts, downloadDataProduct } from "../core/dataProducts/download";
+import { DataProductsUnlicensedError } from "../core/errors";
+import { inspectUnbuiltApp } from "../core/inspect/reader";
+import { appSrcPath, appScriptPath } from "../core/layout/paths";
+import {
+  listDownloadedDataProducts,
+  readDataProductFile,
+  scaffoldSemanticLayer,
+} from "../core/semantic/scaffold";
+import type { BatchSummary, CliExecutor } from "../core/types";
+import { testInPersonalSandbox } from "../core/sandbox/personal";
+import { cleanUnbuild } from "../core/unbuild/pipeline";
+import type { GitRunner } from "../core/unbuild/gitCheck";
+import type { ParsedCliArgs } from "./args";
+import {
+  resolveAppForUnbuild,
+  resolveBuildDirectory,
+  resolveInspectDirectory,
+  resolveWorkspaceRoot,
+} from "./workspace";
+
+export interface CommandRuntime {
+  cli: CliExecutor;
+  git?: GitRunner;
+}
+
+export interface CommandResult {
+  command: string;
+  data: unknown;
+  human?: string;
+  exitCode?: number;
+}
+
+export async function executeCommand(
+  parsed: ParsedCliArgs,
+  runtime: CommandRuntime,
+): Promise<CommandResult> {
+  const workspaceRoot = await resolveWorkspaceRoot(parsed.cwd);
+  const commandName = commandLabel(parsed);
+
+  switch (parsed.command) {
+    case "contexts":
+      return runContexts(parsed, runtime, commandName);
+    case "unbuild":
+      return runUnbuild(parsed, runtime, workspaceRoot, commandName);
+    case "unbuild-space":
+      return runUnbuildSpace(parsed, runtime, workspaceRoot, commandName);
+    case "update-all":
+      return runUpdateAll(parsed, runtime, workspaceRoot, commandName);
+    case "build":
+      return runBuild(parsed, runtime, workspaceRoot, commandName);
+    case "reload":
+      return runReload(parsed, runtime, commandName);
+    case "inspect":
+      return runInspect(parsed, workspaceRoot, commandName);
+    case "automations":
+      return runAutomations(parsed, runtime, workspaceRoot, commandName);
+    case "data-products":
+      return runDataProducts(parsed, runtime, workspaceRoot, commandName);
+    case "semantic-layer":
+      return runSemanticLayer(parsed, runtime, workspaceRoot, commandName);
+    case "sandbox":
+      return runSandbox(parsed, runtime, workspaceRoot, commandName);
+    default:
+      throw new UsageError(`Unknown command: ${parsed.command ?? "(none)"}`);
+  }
+}
+
+export function createCliExecutor(qlikPath?: string): CliExecutor {
+  return new QlikCliRunner(qlikPath ?? process.env.QLIK_FORGE_QLIK_PATH ?? "qlik");
+}
+
+export class UsageError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "UsageError";
+  }
+}
+
+async function runContexts(
+  parsed: ParsedCliArgs,
+  runtime: CommandRuntime,
+  commandName: string,
+): Promise<CommandResult> {
+  if (parsed.subcommand === "ls") {
+    const contexts = await listContexts(runtime.cli);
+    return { command: commandName, data: { contexts } };
+  }
+  if (parsed.subcommand === "use") {
+    const name = parsed.positionals[0];
+    if (!name) {
+      throw new UsageError("contexts use requires a context name");
+    }
+    await useContext(runtime.cli, name);
+    return { command: commandName, data: { name, current: true } };
+  }
+  throw new UsageError("contexts requires ls or use <name>");
+}
+
+async function runUnbuild(
+  parsed: ParsedCliArgs,
+  runtime: CommandRuntime,
+  workspaceRoot: string,
+  commandName: string,
+): Promise<CommandResult> {
+  const appId = parsed.positionals[0];
+  if (!appId) {
+    throw new UsageError("unbuild requires an app id");
+  }
+  const app = await resolveAppForUnbuild(runtime.cli, appId);
+  const result = await cleanUnbuild(
+    runtime.cli,
+    {
+      appId: app.id,
+      appName: app.name,
+      spaceId: app.spaceId,
+      workspaceRoot,
+      directory: appSrcPath(workspaceRoot, app.name),
+      scriptPath: appScriptPath(workspaceRoot, app.name),
+      requireCleanGit: parsed.requireCleanGit,
+    },
+    runtime.git,
+  );
+  return {
+    command: commandName,
+    data: {
+      appId: app.id,
+      appName: app.name,
+      directory: result.directory,
+      scriptPath: result.scriptPath,
+      staleObjectsRemoved: result.staleObjectsRemoved,
+      privateSheetMoves: result.privateSheetMoves,
+    },
+  };
+}
+
+async function runUnbuildSpace(
+  parsed: ParsedCliArgs,
+  runtime: CommandRuntime,
+  workspaceRoot: string,
+  commandName: string,
+): Promise<CommandResult> {
+  const spaceId = parsed.positionals[0];
+  if (!spaceId) {
+    throw new UsageError("unbuild-space requires a space id");
+  }
+  const summary = await downloadAppsInSpace(runtime.cli, spaceId, {
+    workspaceRoot,
+    requireCleanGit: parsed.requireCleanGit,
+    git: runtime.git,
+  });
+  return batchResult(commandName, "Unbuild space", summary);
+}
+
+async function runUpdateAll(
+  parsed: ParsedCliArgs,
+  runtime: CommandRuntime,
+  workspaceRoot: string,
+  commandName: string,
+): Promise<CommandResult> {
+  const summary = await updateAllDownloadedApps(runtime.cli, {
+    workspaceRoot,
+    requireCleanGit: parsed.requireCleanGit,
+    git: runtime.git,
+  });
+  return batchResult(commandName, "Update all", summary);
+}
+
+async function runBuild(
+  parsed: ParsedCliArgs,
+  runtime: CommandRuntime,
+  workspaceRoot: string,
+  commandName: string,
+): Promise<CommandResult> {
+  const appId = parsed.positionals[0];
+  if (!appId) {
+    throw new UsageError("build requires an app id");
+  }
+  if (parsed.files.length === 0) {
+    throw new UsageError("build requires --files <path...>");
+  }
+  const directory = await resolveBuildDirectory(workspaceRoot, appId, parsed.files);
+  const absoluteFiles = parsed.files.map((filePath) => resolve(workspaceRoot, filePath));
+  const files = buildFilesFromPaths(directory, absoluteFiles);
+  const result = await safeBuild(runtime.cli, {
+    appId,
+    directory,
+    noReload: true,
+    files,
+    filePaths: absoluteFiles,
+  });
+  return {
+    command: commandName,
+    data: {
+      appId: result.appId,
+      directory,
+      files,
+      publishedSheetIds: result.publishedSheetIds,
+    },
+  };
+}
+
+async function runReload(
+  parsed: ParsedCliArgs,
+  runtime: CommandRuntime,
+  commandName: string,
+): Promise<CommandResult> {
+  const appId = parsed.positionals[0];
+  if (!appId) {
+    throw new UsageError("reload requires an app id");
+  }
+  const record = parsed.wait
+    ? await reloadApp(runtime.cli, appId)
+    : await createReload(runtime.cli, appId);
+  return { command: commandName, data: record };
+}
+
+async function runInspect(
+  parsed: ParsedCliArgs,
+  workspaceRoot: string,
+  commandName: string,
+): Promise<CommandResult> {
+  const appDir = parsed.positionals[0];
+  if (!appDir) {
+    throw new UsageError("inspect requires an app directory");
+  }
+  const directory = await resolveInspectDirectory(workspaceRoot, appDir);
+  const inspection = await inspectUnbuiltApp(directory);
+  return { command: commandName, data: inspection };
+}
+
+async function runAutomations(
+  parsed: ParsedCliArgs,
+  runtime: CommandRuntime,
+  workspaceRoot: string,
+  commandName: string,
+): Promise<CommandResult> {
+  if (parsed.subcommand !== "pull") {
+    throw new UsageError("automations requires pull [automationId]");
+  }
+  const automationId = parsed.positionals[0];
+  if (!automationId) {
+    const summary = await downloadAllAutomations(runtime.cli, workspaceRoot);
+    return batchResult(commandName, "Pull automations", summary);
+  }
+  const fetched = await getAutomation(runtime.cli, automationId);
+  const result = await downloadAutomation(runtime.cli, workspaceRoot, fetched.automation);
+  return {
+    command: commandName,
+    data: { automation: result.automation, filePath: result.filePath },
+  };
+}
+
+async function runDataProducts(
+  parsed: ParsedCliArgs,
+  runtime: CommandRuntime,
+  workspaceRoot: string,
+  commandName: string,
+): Promise<CommandResult> {
+  if (parsed.subcommand !== "pull") {
+    throw new UsageError("data-products requires pull [productId]");
+  }
+  await assertDataProductsLicensed(runtime.cli);
+  const productId = parsed.positionals[0];
+  if (!productId) {
+    const summary = await downloadAllDataProducts(runtime.cli, workspaceRoot);
+    return batchResult(commandName, "Pull data products", summary);
+  }
+  const product = (await getDataProduct(runtime.cli, productId)) ?? {
+    id: productId,
+    name: productId,
+    datasetIds: [],
+    apiConsumableDatasetIds: [],
+    glossaryIds: [],
+  };
+  const result = await downloadDataProduct(runtime.cli, workspaceRoot, product);
+  return {
+    command: commandName,
+    data: {
+      product: result.product,
+      directory: result.directory,
+      wroteReadme: result.wroteReadme,
+      wroteDocumentation: result.wroteDocumentation,
+    },
+  };
+}
+
+async function runSandbox(
+  parsed: ParsedCliArgs,
+  runtime: CommandRuntime,
+  workspaceRoot: string,
+  commandName: string,
+): Promise<CommandResult> {
+  const target = parsed.positionals[0];
+  if (!target) {
+    throw new UsageError("sandbox requires an app id or name");
+  }
+  const result = await testInPersonalSandbox(runtime.cli, workspaceRoot, target, {
+    reload: !parsed.noReload,
+  });
+  return {
+    command: commandName,
+    data: result,
+    human: [
+      `Sandbox ${result.sandboxAppName} (${result.sandboxAppId})`,
+      result.cloudUrl ? `Open: ${result.cloudUrl}` : undefined,
+      result.reload ? `Reload: ${result.reload.status}` : "Reload: skipped",
+      ...result.reloadLog,
+      "",
+    ]
+      .filter((line) => line !== undefined)
+      .join("\n"),
+  };
+}
+
+async function runSemanticLayer(
+  parsed: ParsedCliArgs,
+  runtime: CommandRuntime,
+  workspaceRoot: string,
+  commandName: string,
+): Promise<CommandResult> {
+  if (parsed.subcommand !== "init") {
+    throw new UsageError("semantic-layer requires init <productIdOrPath>");
+  }
+  const target = parsed.positionals[0];
+  if (!target) {
+    throw new UsageError("semantic-layer init requires a product id or product.json path");
+  }
+  const product = await resolveSemanticProduct(runtime.cli, workspaceRoot, target);
+  const result = await scaffoldSemanticLayer(workspaceRoot, product, { overwrite: parsed.overwrite });
+  return {
+    command: commandName,
+    data: {
+      product: result.product,
+      directory: result.directory,
+      modelPath: result.modelPath,
+      scriptPath: result.scriptPath,
+    },
+  };
+}
+
+async function resolveSemanticProduct(
+  cli: CliExecutor,
+  workspaceRoot: string,
+  target: string,
+) {
+  const absolute = resolve(workspaceRoot, target);
+  const fromFile = await readDataProductFile(absolute);
+  if (fromFile) {
+    return fromFile;
+  }
+  const fromFolder = await readDataProductFile(resolve(absolute, "product.json"));
+  if (fromFolder) {
+    return fromFolder;
+  }
+  const downloaded = (await listDownloadedDataProducts(workspaceRoot)).find(
+    (product) => product.id === target || product.name === target,
+  );
+  if (downloaded) {
+    return downloaded;
+  }
+  await assertDataProductsLicensed(cli);
+  const fetched = await getDataProduct(cli, target);
+  if (!fetched) {
+    throw new Error(`Data product ${target} was not found`);
+  }
+  return fetched;
+}
+
+async function assertDataProductsLicensed(cli: CliExecutor): Promise<void> {
+  const available = await detectDataProductsCapability(cli);
+  if (!available) {
+    throw new DataProductsUnlicensedError();
+  }
+}
+
+function batchResult(command: string, title: string, summary: BatchSummary): CommandResult {
+  return {
+    command,
+    data: summary,
+    human: `${formatBatchSummary(title, summary)}\n`,
+    exitCode: summary.failed.length > 0 ? 1 : 0,
+  };
+}
+
+function commandLabel(parsed: ParsedCliArgs): string {
+  return [parsed.command, parsed.subcommand].filter(Boolean).join(" ");
+}

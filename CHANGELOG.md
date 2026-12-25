@@ -1,0 +1,52 @@
+# Changelog
+
+## 0.8.0
+
+- Add Test in Personal Sandbox (Build & Reload): create or reuse `[Sandbox] <App name>` in the personal space, push script plus measures/dimensions/objects, and reload.
+- Track `sandboxAppId` and `sandboxAppName` in `.qlik-forge/manifest.json` without changing the development `appId` used by GitHub Actions.
+- Add `qlik-forge sandbox <appIdOrName> [--no-reload] [--json]` and the Command Palette / Explorer / sidebar entry points.
+- Point package metadata at the public GitHub repository.
+- Make Safe Build scan `apps/<App>/src/` for leftover script and variable files in the extension, CLI, and core.
+- Verify personal sandbox apps from `qlik app get` space metadata, including `resourceAttributes`, instead of treating a missing `spaceId` as personal.
+- Fail the generated deploy workflow when `qlik app ls --name "<id>"` exits non-zero during the stray-app check.
+
+## 0.7.0
+
+- Add a standalone `qlik-forge` CLI (`dist/cli.js`) with `--json` output and guardrail exit codes for agents and CI.
+- Bundle `skills/qlik-forge/SKILL.md` so coding agents call `qlik-forge` instead of raw `qlik-cli`.
+
+## 0.6.0
+
+- Add a license-aware Data Products view that stays hidden unless `qlikForge.hasDataProducts` is true.
+- Detect tenant capability with `qlik license overview --json` and Data Products API probes on activation and context changes.
+- Download data products to `data-products/<Data Product Name>/` and scaffold semantic layers under `semantic-layers/` and `qlik cloud/`.
+
+## 0.5.0
+
+- Add optional `autoPublish` support in `.qlik-forge/manifest.json`, defaulting to development-app deploys only.
+- Preserve `defaults`, `autoPublish`, `publishedAppId`, and `targetSpaceId` when Clean Unbuild or Update All Apps refreshes a manifest entry.
+- Generated GitHub deploys republish with `qlik app publish update` or publish with `qlik app publish create` after a successful Safe Build on `main`.
+
+## 0.4.0
+
+- Add Generate GitHub Deploy Workflow for PR checks and Safe Build deploys on merge to `main`.
+- Support OAuth M2M or API key GitHub Secrets, and ask before overwriting an existing workflow.
+
+## 0.3.0
+
+- Add Connect Tenant: create, activate, and verify a qlik-cli context from the Contexts view or Command Palette.
+- Add Remove Context with a confirmation dialog.
+- Redact API keys and OAuth client secrets from logged commands and error messages.
+
+## 0.2.0
+
+- Download apps into `apps/<App name>/src/` and write the load script to `qlik cloud/<App name>.app.qvs`.
+- Drop script and variable files from `src/`, strip the exact volatile field list, remove stale objects, and sort private sheets.
+- Track downloads in `.qlik-forge/manifest.json` and read `resource-map.json` without rewriting Qlik Code fields.
+- Add an Automations view with single and bulk download.
+- Add Download All Apps in Space and Update All Downloaded Apps.
+- Align Safe Build: no `--config` / `--script` / `--variables` / `--connections` / `--app-properties`, always `--no-reload`, pre-flight with data, and a post-build stray-app check.
+
+## 0.1.0
+
+- Initial v1: contexts and spaces/apps views, clean unbuild, safe build, reload polling, sheet publish, and master-item inspector.
