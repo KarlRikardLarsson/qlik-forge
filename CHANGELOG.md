@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Generate GitHub Deploy Workflow** adds the workflow to the repository in a pull request that contains only that file. Before, you had to commit and push it yourself. Your branch and your other changes stay as they are. If GitHub refuses the pull request, the file is written to the open folder as before.
+
 ## 0.13.0
 
 - **Generate GitHub Deploy Workflow** now does the whole setup after one confirmation: it creates an OAuth client in the active tenant, gives it access to the spaces of the downloaded apps, checks that it can sign in, saves the GitHub secrets, and writes the workflow. It needs the Tenant Admin role and the GitHub CLI. Without them, it offers the earlier manual steps.

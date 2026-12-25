@@ -1,4 +1,3 @@
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import * as vscode from "vscode";
 import {
@@ -12,16 +11,20 @@ import {
 import { GitHubAccessError } from "../core/gitops/github";
 import {
   GITHUB_DEPLOY_WORKFLOW_PATH,
+  generateGitHubDeployWorkflow,
   requiredGitHubSecrets,
   type GitHubDeployAuthMode,
 } from "../core/gitops/workflow";
+import { openWorkflowPullRequest, type WorkflowPullRequest } from "../core/gitops/workflowPullRequest";
 import { WorkflowExistsError, writeGitHubDeployWorkflow } from "../core/gitops/write";
+import { getGitStatusForPaths } from "../core/unbuild/gitCheck";
 import type { Session } from "./session";
 
 const MANUAL = "Set Up by Hand";
 const SET_UP = "Set Up";
 const RENEW = "Set Up Again";
 const WORKFLOW_ONLY = "Update Workflow Only";
+const VIEW_PULL_REQUEST = "View Pull Request";
 const GET_GITHUB_CLI = "Get GitHub CLI";
 
 /**
@@ -52,20 +55,13 @@ export async function setUpGitHubDeploy(
     return;
   }
 
-  const choice = await confirmPlan(plan, root);
+  const choice = await confirmPlan(plan);
   if (choice === MANUAL) {
     await writeWorkflowByHand(session, root, forgeVersion);
     return;
   }
   if (choice === WORKFLOW_ONLY) {
-    try {
-      await writeAndOpen(root, "oauth", forgeVersion, true);
-      void vscode.window.showInformationMessage(
-        `Updated ${GITHUB_DEPLOY_WORKFLOW_PATH}. Commit and push it.`,
-      );
-    } catch (error) {
-      session.showError(error);
-    }
+    await addWorkflow(session, plan, root, forgeVersion);
     return;
   }
   if (!choice) {
@@ -82,33 +78,87 @@ export async function setUpGitHubDeploy(
         },
       }),
     );
-    await writeAndOpen(root, "oauth", forgeVersion, true);
   } catch (error) {
     await handleBlocked(session, root, forgeVersion, error);
     return;
   }
 
-  const summary = `${plan.repository.name} can now deploy to ${plan.tenantHost}. Commit and push ${GITHUB_DEPLOY_WORKFLOW_PATH} to turn it on.`;
   const remaining = [...result.problems, ...plan.warnings];
-  session.log([summary, ...remaining].join("\n"));
-  if (remaining.length === 0) {
-    void vscode.window.showInformationMessage(summary);
-    return;
-  }
-  void vscode.window.showWarningMessage(
-    `${plan.repository.name} is connected to ${plan.tenantHost}, but some things need your attention.`,
-    { modal: true, detail: bullets(remaining) },
-  );
+  const summary = `${plan.repository.name} is connected to ${plan.tenantHost}.`;
+  await addWorkflow(session, plan, root, forgeVersion, summary, remaining);
 }
 
-async function confirmPlan(plan: DeploySetupPlan, root: string): Promise<string | undefined> {
+/**
+ * Opens a pull request with the workflow, so nothing deploys before someone merges it.
+ * If GitHub refuses, the file goes to the open folder instead.
+ */
+async function addWorkflow(
+  session: Session,
+  plan: DeploySetupPlan,
+  root: string,
+  forgeVersion: string,
+  summary = "",
+  remaining: string[] = [],
+): Promise<void> {
+  let next: string;
+  let url: string | undefined;
+  try {
+    const pullRequest = await withProgress("Opening a pull request with the workflow", () =>
+      openWorkflowPullRequest(plan.repository, generateGitHubDeployWorkflow("oauth", forgeVersion)),
+    );
+    url = pullRequest.url;
+    next = await describePullRequest(pullRequest, root);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    try {
+      await writeAndOpen(root, "oauth", forgeVersion, true);
+    } catch (writeError) {
+      session.showError(writeError);
+      return;
+    }
+    next = `Wrote ${GITHUB_DEPLOY_WORKFLOW_PATH} to this folder instead of opening a pull request. Commit and push it to turn deployment on.`;
+    remaining = [...remaining, reason];
+  }
+
+  const message = [summary, next].filter(Boolean).join(" ");
+  session.log([message, ...(url ? [url] : []), ...remaining].join("\n"));
+  const actions = url ? [VIEW_PULL_REQUEST] : [];
+  const shown =
+    remaining.length > 0
+      ? vscode.window.showWarningMessage(
+          message,
+          { modal: true, detail: `Needs your attention:\n${bullets(remaining)}` },
+          ...actions,
+        )
+      : vscode.window.showInformationMessage(message, ...actions);
+  void shown.then((choice) => {
+    if (choice && url) {
+      void vscode.env.openExternal(vscode.Uri.parse(url));
+    }
+  });
+}
+
+async function describePullRequest(
+  { status }: WorkflowPullRequest,
+  root: string,
+): Promise<string> {
+  if (status === "current") {
+    return "The repository already has this version of the workflow.";
+  }
+  // git pull stops when it would replace a local copy that is not committed.
+  const { entries } = await getGitStatusForPaths([join(root, GITHUB_DEPLOY_WORKFLOW_PATH)]);
+  return [
+    `${status === "opened" ? "Opened a" : "Updated the open"} pull request with the deploy workflow. Merge it to turn deployment on.`,
+    ...(entries.length > 0
+      ? [`This folder has its own copy of ${GITHUB_DEPLOY_WORKFLOW_PATH} that is not committed. Discard it before you pull.`]
+      : []),
+  ].join(" ");
+}
+
+async function confirmPlan(plan: DeploySetupPlan): Promise<string | undefined> {
   const secrets = requiredGitHubSecrets("oauth");
   const replaced = secrets.filter((name) => plan.repository.secretNames.includes(name));
   const connected = Boolean(plan.existingClient) && replaced.length === secrets.length;
-  const workflowExists = await readFile(join(root, GITHUB_DEPLOY_WORKFLOW_PATH)).then(
-    () => true,
-    () => false,
-  );
 
   const qlik = [
     plan.existingClient
@@ -118,9 +168,9 @@ async function confirmPlan(plan: DeploySetupPlan, root: string): Promise<string 
   ];
   const github = [
     `Save ${secrets.join(", ")}.${replaced.length > 0 ? ` This replaces ${replaced.join(", ")}.` : ""}`,
+    `Open a pull request that adds only ${GITHUB_DEPLOY_WORKFLOW_PATH}. Nothing deploys before you merge it.`,
     "Everyone who can push to the repository can use this access.",
   ];
-  const folder = [`${workflowExists ? "Overwrite" : "Write"} ${GITHUB_DEPLOY_WORKFLOW_PATH}.`];
   const { defaultBranch } = plan.repository;
   if (defaultBranch && defaultBranch !== "main") {
     plan.warnings.push(
@@ -129,10 +179,9 @@ async function confirmPlan(plan: DeploySetupPlan, root: string): Promise<string 
   }
 
   const detail = [
-    ...(connected ? ["This repository is already set up. Set it up again after you add apps from other spaces, or to renew the secret."] : []),
+    ...(connected ? ["This repository is already set up. Set it up again after you add apps from other spaces, or to renew the secret. To get only the latest workflow, in a pull request, choose Update Workflow Only."] : []),
     `Qlik Cloud, ${plan.tenantHost} (${plan.contextName}):\n${bullets(qlik)}`,
     `GitHub, ${plan.repository.name}:\n${bullets(github)}`,
-    `This folder:\n${bullets(folder)}`,
     ...(plan.warnings.length > 0 ? [`Note:\n${bullets(plan.warnings)}`] : []),
   ].join("\n\n");
   return vscode.window.showWarningMessage(
