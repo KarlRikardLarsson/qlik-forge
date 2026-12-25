@@ -10,6 +10,7 @@ export const EXIT = {
   CLI_NOT_FOUND: 8,
   SANDBOX_SPACE: 9,
   CLOUD_CHANGED: 10,
+  CHECK_FAILED: 11,
 } as const;
 
 export type ExitCode = (typeof EXIT)[keyof typeof EXIT];

@@ -5,6 +5,8 @@ export interface ParsedCliArgs {
   wait: boolean;
   noReload: boolean;
   force: boolean;
+  github: boolean;
+  since?: string;
   requireCleanGit: boolean;
   cwd?: string;
   qlikPath?: string;
@@ -25,6 +27,7 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
     wait: false,
     noReload: false,
     force: false,
+    github: false,
     requireCleanGit: true,
     files: [],
     positionals: [],
@@ -60,6 +63,10 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
       parsed.force = true;
       continue;
     }
+    if (token === "--github") {
+      parsed.github = true;
+      continue;
+    }
     if (token === "--require-clean-git") {
       parsed.requireCleanGit = true;
       continue;
@@ -68,7 +75,7 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
       parsed.requireCleanGit = false;
       continue;
     }
-    if (token === "--cwd" || token === "--qlik") {
+    if (token === "--cwd" || token === "--qlik" || token === "--since") {
       const value = tokens.shift();
       if (!value || value.startsWith("-")) {
         parsed.error = `${token} requires a value`;
@@ -76,6 +83,8 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
       }
       if (token === "--cwd") {
         parsed.cwd = value;
+      } else if (token === "--since") {
+        parsed.since = value;
       } else {
         parsed.qlikPath = value;
       }

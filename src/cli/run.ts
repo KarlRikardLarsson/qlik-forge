@@ -65,8 +65,7 @@ export async function runCli(argv: string[], runtime: CliRuntime = {}): Promise<
             command: result.command,
             data: result.data,
             error: {
-              code: "BATCH_FAILED",
-              message: "One or more items failed",
+              ...(result.failure ?? { code: "BATCH_FAILED", message: "One or more items failed" }),
               exitCode,
             },
           }),
