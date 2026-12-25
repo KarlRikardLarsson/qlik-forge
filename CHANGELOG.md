@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.13.1
 
 - Fix app checks showing errors on normal apps. The list of charts that every sheet stores is no longer taken for a missing master visualization.
 - App checks report a missing master item or a possible password as a warning, not an error, so they no longer turn files red or fail a pull request.
