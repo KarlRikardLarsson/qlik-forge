@@ -1,8 +1,8 @@
 # Deploy with GitHub Actions
 
-**Connect Tenant** offers this setup when a tenant admin connects. To run it later, use **Qlik Forge: Generate GitHub Deploy Workflow** from the Command Palette or the Spaces & Apps view menu. It shows the tenant, the repository, and everything it will change, and waits for your confirmation. It then:
+Run **Qlik Forge: Create GitHub Integration** from the Command Palette or the `...` menu of the Spaces & Apps view. If no tenant is connected yet, **Create Both** connects one and does this setup in one go. It shows the tenant, the repository, and everything it will change, and waits for your confirmation. It then:
 
-1. Creates a trusted machine-to-machine OAuth client named `Qlik Forge` in the active tenant. If [Create Team Login](../README.md#connect-a-tenant) or another repository already created it, GitHub gets a secret of its own for it.
+1. Creates a trusted machine-to-machine OAuth client named `Qlik Forge` in the active tenant. If [Create Team Login](../README.md#create-a-context) or another repository already created it, GitHub gets a secret of its own for it.
 2. Signs in as the client. Qlik Cloud creates the client's bot user at that point.
 3. Adds the bot user to the spaces that the downloaded apps need, and checks that it can open the apps and has, or can automatically get, a Professional license.
 4. Saves the three OAuth secrets below in the GitHub repository.
