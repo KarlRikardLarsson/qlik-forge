@@ -8,6 +8,7 @@ import {
   type DeploySetupPlan,
   type DeploySetupResult,
 } from "../core/gitops/deploySetup";
+import { readGitHubRepository, type GitHubRepository } from "../core/gitops/github";
 import {
   GITHUB_DEPLOY_WORKFLOW_PATH,
   generateGitHubDeployWorkflow,
@@ -28,6 +29,11 @@ const RENEW = "Set Up Again";
 const WORKFLOW_ONLY = "Update Workflow Only";
 export const VIEW_PULL_REQUEST = "View Pull Request";
 export const VIEW_SECRETS = "View GitHub Secrets";
+
+/** For what only GitHub needs to know. */
+interface OnGitHub {
+  repository: GitHubRepository;
+}
 
 /**
  * Connects the open repository to the active tenant. Nothing is created before the
@@ -50,8 +56,31 @@ export async function setUpGitHubDeploy(
   await withAdmin(
     "Create GitHub Integration",
     (contextName) => connectRepository(session, root, forgeVersion, contextName),
-    () => writeWorkflowByHand(session, root, forgeVersion),
+    [
+      {
+        label: WORKFLOW_ONLY,
+        detail: "Opens a pull request with the latest workflow. The secrets on GitHub stay as they are.",
+        run: () => updateWorkflow(session, root, forgeVersion),
+      },
+      {
+        label: MANUAL,
+        detail: "Writes the workflow file, and names the GitHub secrets that you add yourself",
+        run: () => writeWorkflowByHand(session, root, forgeVersion),
+      },
+    ],
   );
+}
+
+/** Needs no tenant admin, because the client and its secrets stay as they are. */
+async function updateWorkflow(session: Session, root: string, forgeVersion: string): Promise<void> {
+  const ready = await withGitHub(session, root, MANUAL, readGitHubRepository);
+  if (ready === "skipped") {
+    await writeWorkflowByHand(session, root, forgeVersion);
+  } else if (ready && !isConnected({ repository: ready.value })) {
+    session.showError(new Error(`${ready.value.name} does not have the secrets yet. A tenant admin has to set it up first.`));
+  } else if (ready) {
+    await addWorkflow(session, { repository: ready.value }, root, forgeVersion);
+  }
 }
 
 async function connectRepository(
@@ -110,7 +139,7 @@ async function connectRepository(
 
 async function addWorkflow(
   session: Session,
-  plan: DeploySetupPlan,
+  plan: OnGitHub,
   root: string,
   forgeVersion: string,
   summary = "",
@@ -139,7 +168,7 @@ async function addWorkflow(
 }
 
 /** GitHub shows the names of the secrets there, and when each one was saved. */
-export function secretsPage({ repository }: DeploySetupPlan): string {
+export function secretsPage({ repository }: OnGitHub): string {
   return `https://github.com/${repository.name}/settings/secrets/actions`;
 }
 
@@ -154,7 +183,7 @@ export interface PublishedWorkflow {
  * If GitHub refuses, the file goes to the open folder instead.
  */
 export async function publishWorkflow(
-  plan: DeploySetupPlan,
+  plan: OnGitHub,
   root: string,
   forgeVersion: string,
 ): Promise<PublishedWorkflow> {
@@ -214,12 +243,12 @@ async function confirmPlan(plan: DeploySetupPlan): Promise<string | undefined> {
   );
 }
 
-function replacedGitHubSecrets({ repository }: DeploySetupPlan): string[] {
+function replacedGitHubSecrets({ repository }: OnGitHub): string[] {
   return requiredGitHubSecrets("oauth").filter((name) => repository.secretNames.includes(name));
 }
 
 /** Whether the repository has all the secrets. GitHub does not tell for which tenant. */
-export function isConnected(plan: DeploySetupPlan): boolean {
+export function isConnected(plan: OnGitHub): boolean {
   return replacedGitHubSecrets(plan).length === requiredGitHubSecrets("oauth").length;
 }
 

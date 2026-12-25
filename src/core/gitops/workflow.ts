@@ -30,6 +30,11 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      apps:
+        description: "Apps to send in full: folder names under apps/, separated by commas, or all. Leave empty to send only what no successful run has sent yet."
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -103,6 +108,14 @@ jobs:
     name: Deploy changed apps
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # To find the last successful run.
+      actions: read
+    # One at a time. A later run also sends what a waiting run would have sent.
+    concurrency:
+      group: qlik-deploy-\${{ github.ref }}
+      cancel-in-progress: false
     env:
 ${envBlock}
     steps:
@@ -111,29 +124,90 @@ ${envBlock}
         with:
           fetch-depth: 0
 
-      - name: Detect changed apps
-        id: changed
+      - name: Find the last successful deploy
+        env:
+          GH_TOKEN: \${{ github.token }}
         run: |
           set -euo pipefail
-          if [ "\${{ github.event_name }}" = "push" ]; then
-            BEFORE="\${{ github.event.before }}"
-            AFTER="\${{ github.sha }}"
+          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/qlik-deploy.yml/runs" \\
+            -f branch=main -f status=success -F per_page=100 \\
+            --jq '[.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch")][0].head_sha // ""' \\
+            > /tmp/qlik-last-deploy.txt
+
+      - name: Detect changed apps
+        id: changed
+        env:
+          PUSHED_FROM: \${{ github.event.before }}
+          CHOSEN_APPS: \${{ inputs.apps }}
+        run: |
+          set -euo pipefail
+          is_commit() {
+            [ -n "$1" ] && git cat-file -e "$1^{commit}" 2>/dev/null
+          }
+          list_changes() {
+            git diff -z --name-only --diff-filter=d "$1" HEAD -- \\
+              'apps/*/src/measures.json' \\
+              'apps/*/src/dimensions.json' \\
+              'apps/*/src/objects/*.json' \\
+              'qlik cloud/*.app.qvs' >> /tmp/qlik-changed-files.txt
+          }
+
+          # Starts at the last successful run, so that this run also sends what a failed one did not.
+          LAST="$(cat /tmp/qlik-last-deploy.txt)"
+          : > /tmp/qlik-changed-files.txt
+          if is_commit "$LAST" && ! git merge-base --is-ancestor "$LAST" HEAD && git merge-base --is-ancestor HEAD "$LAST"; then
+            echo "A newer commit is deployed already, so this run sends nothing. To send apps again, start a new run on main."
+            CHOSEN_APPS=""
           else
-            BEFORE="$(git rev-parse HEAD^)"
-            AFTER="$(git rev-parse HEAD)"
+            if is_commit "$LAST" && git merge-base --is-ancestor "$LAST" HEAD; then
+              BASE="$LAST"
+            else
+              # Nothing was deployed before this workflow was added.
+              BASE="$(git log -1 --first-parent -m --diff-filter=A --format=%H -- ${GITHUB_DEPLOY_WORKFLOW_PATH})"
+            fi
+            if [ -z "$BASE" ] && ! is_commit "\${PUSHED_FROM:-}"; then
+              BASE="$(git rev-list --max-parents=0 HEAD | tail -n 1)"
+            fi
+            if [ -n "$BASE" ]; then
+              echo "Sending what changed since $BASE."
+              list_changes "$BASE"
+            fi
+            # Also this push by itself, because it can undo something that a failed run did send.
+            if is_commit "\${PUSHED_FROM:-}"; then
+              list_changes "$PUSHED_FROM"
+            fi
           fi
-          if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
-            BEFORE="$(git rev-list --max-parents=0 HEAD)"
-          fi
-          git diff -z --name-only --diff-filter=d "$BEFORE" "$AFTER" -- \\
-            'apps/*/src/measures.json' \\
-            'apps/*/src/dimensions.json' \\
-            'apps/*/src/objects/*.json' \\
-            'qlik cloud/*.app.qvs' > /tmp/qlik-changed-files.txt
+          export CHOSEN_APPS
           python3 - <<'PY'
           import json
+          import os
           import pathlib
           import re
+          import subprocess
+          import sys
+          import unicodedata
+
+          def normal(text):
+              return unicodedata.normalize("NFC", text or "").strip()
+
+          files = pathlib.Path("/tmp/qlik-changed-files.txt").read_text(encoding="utf-8").split("\\0")
+
+          chosen = normal(os.environ.get("CHOSEN_APPS"))
+          if chosen:
+              tracked = subprocess.run(["git", "ls-files", "-z", "--", "apps", "qlik cloud"], check=True, capture_output=True).stdout.decode("utf-8").split("\\0")
+              folders = sorted({normal(path.split("/")[1]) for path in tracked if re.match(r"^apps/[^/]+/src/", path)})
+              # A folder name can have a comma in it.
+              names = folders if chosen.lower() == "all" else [chosen] if chosen in folders else [normal(name) for name in chosen.split(",") if name.strip()]
+              unknown = [name for name in names if name not in folders]
+              if unknown:
+                  print("No such folder under apps/: " + ", ".join(unknown))
+                  print("Choose from: " + ", ".join(folders))
+                  sys.exit(1)
+              manifest_path = pathlib.Path(".qlik-forge/manifest.json")
+              entries = json.loads(manifest_path.read_text(encoding="utf-8")).get("apps") or [] if manifest_path.exists() else []
+              sources = {f"apps/{name}/src" for name in names}
+              script_paths = {normal(entry.get("scriptPath")) for entry in entries if normal(entry.get("srcPath") or f"apps/{entry.get('appName')}/src") in sources}
+              files += [path for path in tracked if normal("/".join(path.split("/")[:3])) in sources or (path.endswith(".app.qvs") and normal(path) in script_paths)]
 
           patterns = [
               re.compile(r"^apps/([^/]+)/src/measures\\.json$"),
@@ -142,8 +216,7 @@ ${envBlock}
           ]
           apps = {}
           scripts = []
-          for raw in pathlib.Path("/tmp/qlik-changed-files.txt").read_text(encoding="utf-8").split("\\0"):
-              path = raw
+          for path in dict.fromkeys(files):
               if path.endswith(".app.qvs"):
                   scripts.append(path)
                   continue
@@ -346,17 +419,22 @@ ${authStep}
                 exit 1
               fi
               if ! LIST_OUT="$(./qlik app object ls --app "$APP_ID" --json 2>&1)"; then
-                printf '%s\\n' "$LIST_OUT"
+                echo "Could not open app \${APP_ID}. qlik-cli says:"
+                printf '%s\\n' "$PROPS_OUT" "$LIST_OUT"
                 if printf '%s\\n' "$LIST_OUT" | access_denied; then
                   explain_denied
                 fi
                 exit 1
               fi
+              # Listing the objects opened the app. Many apps have no object with app properties.
               printf '%s\\n' "$LIST_OUT" > /tmp/qlik-objects.json
               APPPROPS_ID="$(python3 - <<'PY'
           import json
 
-          payload = json.load(open("/tmp/qlik-objects.json", encoding="utf-8"))
+          try:
+              payload = json.load(open("/tmp/qlik-objects.json", encoding="utf-8"))
+          except ValueError:
+              payload = []
           items = payload if isinstance(payload, list) else payload.get("data") or payload.get("items") or []
           for item in items:
               info = item.get("qInfo") or {}
@@ -366,11 +444,8 @@ ${authStep}
                   break
           PY
               )"
-              if [ -z "$APPPROPS_ID" ]; then
-                echo "Could not open app \${APP_ID} with data."
-                exit 1
-              fi
-              if ! PROPS_OUT="$(./qlik app object properties "$APPPROPS_ID" --app "$APP_ID" --json 2>&1)"; then
+              if [ -n "$APPPROPS_ID" ] && ! PROPS_OUT="$(./qlik app object properties "$APPPROPS_ID" --app "$APP_ID" --json 2>&1)"; then
+                echo "Could not open app \${APP_ID}. qlik-cli says:"
                 printf '%s\\n' "$PROPS_OUT"
                 if printf '%s\\n' "$PROPS_OUT" | access_denied; then
                   explain_denied

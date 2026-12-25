@@ -407,11 +407,15 @@ async function setup(t) {
     await t.page.locator(".welcome-view").getByRole("button", { name, exact: true }).waitFor();
   }
   await t.shot("empty-view");
-  await t.page.getByRole("button", { name: "Spaces & Apps Section" }).hover();
-  await t.page.locator(".pane-header").filter({ hasText: "Spaces & Apps" }).getByRole("button", { name: /More Actions/ }).click();
-  await t.page.getByRole("menuitem", { name: "Create Both", exact: true }).waitFor();
+  let menu = [];
+  // The editor closes an open menu when it finishes starting its extensions.
+  for (let attempt = 0; attempt < 5 && menu.length === 0; attempt += 1) {
+    await t.page.getByRole("button", { name: "Spaces & Apps Section" }).hover();
+    await t.page.locator(".pane-header").filter({ hasText: "Spaces & Apps" }).getByRole("button", { name: /More Actions/ }).click();
+    await t.page.getByRole("menuitem", { name: "Create Both", exact: true }).waitFor({ timeout: 5_000 }).catch(() => undefined);
+    menu = (await t.page.getByRole("menuitem").allInnerTexts()).map((text) => text.trim()).filter((text) => /^(Create|Set Up)/.test(text));
+  }
   await t.shot("menu");
-  const menu = (await t.page.getByRole("menuitem").allInnerTexts()).map((text) => text.trim()).filter((text) => /^(Create|Set Up)/.test(text));
   assert.deepEqual(menu, [...names, "Set Up AI Agents"]);
   await t.page.keyboard.press("Escape");
 
@@ -543,6 +547,11 @@ async function connected(t) {
   await t.pick("Use demo");
   await t.dialog("This repository is already set up", "Cancel");
   await t.page.getByText("Tenant: 127-team").waitFor();
+
+  // The latest workflow needs no admin.
+  await t.command("Qlik Forge: Create GitHub Integration");
+  await t.pick("Update Workflow Only");
+  await waitFor("the second pull request", async () => (await github()).pulls.length === 2);
 
   // Without one, a key is used for the setup only.
   await writeFile(contexts, JSON.stringify(JSON.parse(await readFile(contexts, "utf8")).filter(({ name }) => name !== "demo")));
