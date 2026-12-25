@@ -26,11 +26,12 @@ export interface WriteGitHubDeployWorkflowResult {
 export async function writeGitHubDeployWorkflow(
   workspaceRoot: string,
   authMode: GitHubDeployAuthMode,
+  forgeVersion: string,
   options: { overwrite?: boolean } = {},
 ): Promise<WriteGitHubDeployWorkflowResult> {
   const relativePath = GITHUB_DEPLOY_WORKFLOW_PATH;
   const absolutePath = join(workspaceRoot, relativePath);
-  const yaml = generateGitHubDeployWorkflow(authMode);
+  const yaml = generateGitHubDeployWorkflow(authMode, forgeVersion);
 
   if (!options.overwrite && (await pathExists(absolutePath))) {
     throw new WorkflowExistsError(relativePath);

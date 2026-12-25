@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { AppChecks } from "./checks";
 import { registerCommands } from "./commands";
 import { disposeComparisons } from "./compare";
 import { Session } from "./session";
@@ -15,6 +16,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const contextsProvider = new ContextsProvider(session);
   const spacesAppsProvider = new SpacesAppsProvider(session);
   const automationsProvider = new AutomationsProvider(session);
+  const checks = new AppChecks(session);
   const dataProductsProvider = new DataProductsProvider(session);
 
   const spacesView = vscode.window.createTreeView("qlikForge.spacesApps", {
@@ -50,6 +52,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   context.subscriptions.push(
     output,
+    checks,
     // VS Code remembers which sections are open by view id. These ids are newer than 0.10.0,
     // where the sections started open, so that they start collapsed for everyone.
     vscode.window.registerTreeDataProvider("qlikForge.contextList", contextsProvider),
@@ -66,11 +69,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.window.registerTreeDataProvider("qlikForge.dataProductList", dataProductsProvider),
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (event.affectsConfiguration("qlikForge")) {
+        checks.restart();
         void refreshAll();
       }
     }),
   );
 
+  checks.restart();
   registerCommands(context, { session, refreshAll });
   await vscode.commands.executeCommand("setContext", "qlikForge.hasDataProducts", false);
   await refreshAll();

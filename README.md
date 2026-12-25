@@ -51,6 +51,7 @@ Use Qlik Code when you mainly edit script in the IDE. Use Qlik Forge when you ve
 - **Publish Sheet** — publish unpublished sheets after build.
 - **Inspector** — a searchable overview of a downloaded app: load script tabs, connections, sources and stored files, sheets with the fields and expressions of each object, and master items. Click a name to open it in the file.
 - **Onboarding** — empty state when `qlik` is missing, plus `qlikForge.cliPath`.
+- **App checks** — broken references, duplicates, missing descriptions, and passwords in load scripts appear in the Problems panel for every downloaded app. See [App checks](#app-checks).
 - **Generate GitHub Deploy Workflow** — writes `.github/workflows/qlik-deploy.yml` so pull requests are checked and merges to `main` Safe Build changed apps to Qlik Cloud.
 
 ## Workspace layout
@@ -144,6 +145,7 @@ qlik-forge unbuild <app-id> --json
 qlik-forge inspect "apps/<App name>/src" --json
 qlik-forge build <app-id> --files "apps/<App name>/src/measures.json" --json
 qlik-forge push-script <app-id> --json
+qlik-forge check --json
 qlik-forge reload <app-id> --wait --json
 qlik-forge sandbox <app-id-or-name> --json
 ```
@@ -154,7 +156,7 @@ The bundled skill is `skills/qlik-forge/SKILL.md`. Copy it into Cursor, Claude C
 
 If a reload fails, `reload --wait` and `sandbox` print the last 20 lines of the script log. With `--json`, `error.log` holds the full log.
 
-Exit codes: `3` dirty git, `4` Access Denied, `5` stray app, `6` forbidden file, `7` unlicensed Data Products, `8` qlik-cli not found, `9` sandbox app is not in the personal space, `10` build or push-script would overwrite cloud changes, `13` the folder was downloaded from another tenant than the active one.
+Exit codes: `3` dirty git, `4` Access Denied, `5` stray app, `6` forbidden file, `7` unlicensed Data Products, `8` qlik-cli not found, `9` sandbox app is not in the personal space, `10` build or push-script would overwrite cloud changes, `11` check found errors, `13` the folder was downloaded from another tenant than the active one.
 
 ## Data Products
 
@@ -191,7 +193,7 @@ Required secrets:
 
 The generated workflow:
 
-- On `pull_request` to `main`, fails if `script.qvs`, `script.txt`, `variables.json`, or `variable.json` exists under `apps/*/src/`, and checks that every JSON file under `apps/*/src/` parses.
+- On `pull_request` to `main`, fails if `script.qvs`, `script.txt`, `variables.json`, or `variable.json` exists under `apps/*/src/`, and checks that every JSON file under `apps/*/src/` parses. It then downloads the Qlik Forge release that generated the workflow and runs [app checks](#app-checks). Only problems that `main` does not already have are reported, as annotations on the changed files. New errors fail the check.
 - On `push` to `main` (and `workflow_dispatch`), finds apps whose `measures.json`, `dimensions.json`, or `objects/*.json` changed, resolves `appId` from `.qlik-forge/manifest.json` or `resource-map.json`, installs qlik-cli, authenticates with the selected secrets, and Safe Builds only those changed files.
 
 Deploy uses the same Safe Build rules as the extension: refuse leftover script or variable files under `apps/*/src/`, pre-flight `qlik app object properties` with data, abort on Access Denied, `qlik app build --no-reload` with only the changed `--measures` / `--dimensions` / `--objects` files, and a post-build `qlik app ls --name "<id>"` stray-app check that fails the job if the listing command exits non-zero. The workflow resolves `appId` only and never builds `sandboxAppId`. Secret values are read from GitHub Secrets and are never printed.
@@ -227,6 +229,23 @@ Publishing to a managed space is opt-in and runs only after a successful Safe Bu
 - Load scripts are deployed only when `deployScript` is `true` for the app, or in `defaults` when the app does not set it. The workflow then runs `qlik app script set` for changed files under `qlik cloud/`. It does not reload the app, and it does not check whether the script changed in the cloud.
 - Clean Unbuild and Update All Apps preserve existing `defaults`, `autoPublish`, `deployScript`, `publishedAppId`, `targetSpaceId`, `sandboxAppId`, and `sandboxAppName` values.
 
+## App checks
+
+| Check | Severity |
+| --- | --- |
+| Invalid JSON | error |
+| An object uses a master measure, dimension, or visualization that is not in the app | error |
+| Two measures, dimensions, or objects share an id | error |
+| A load script line seems to contain a password or key | error |
+| Two measures, or two dimensions, share a name or a definition | warning |
+| A measure or dimension has no description | info |
+
+The checks read local files only. The editor updates them when you save or download. Turn them off with `qlikForge.checks.enabled`.
+
+`qlik-forge check [app-id-or-name]` runs the same checks. Add `--since <commit>` to report only what that commit does not already have. It exits with `11` when it finds errors.
+
+To accept a load script line that is not a secret, add `// qlik-forge-ignore` to it. The secret check looks for common patterns and cannot find every password. It never prints the value.
+
 ## Settings
 
 | Setting | Default | Purpose |
@@ -237,6 +256,7 @@ Publishing to a managed space is opt-in and runs only after a successful Safe Bu
 | `qlikForge.unbuild.stripTimestamps` | `true` | Remove the volatile fields listed below after unbuild |
 | `qlikForge.unbuild.timestampFields` | exact volatile list | `createdDate`, `modifiedDate`, `publishTime`, `lastReloadTime`, `qLastReloadTime`, `qSavedInProductVersion`, `modifiedByUserId`, `createdByUserId`, `qFileTime` |
 | `qlikForge.unbuild.redactSecrets` | `true` | Blank password/secret/token fields in JSON/YAML |
+| `qlikForge.checks.enabled` | `true` | Show [app checks](#app-checks) in the Problems panel |
 | `qlikForge.build.publishSheets` | `false` | Publish unpublished sheets after a successful build |
 | `qlikForge.reload.pollIntervalMs` | `2000` | Delay between reload status polls |
 | `qlikForge.reload.timeoutMs` | `600000` | Reload wait timeout |
