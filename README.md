@@ -82,10 +82,22 @@ Download cleanup:
 - A Qlik Cloud tenant URL and either a personal API key or an OAuth M2M client
 - Git, if you keep `requireCleanGit` enabled
 
+## Install
+
+The simplest install does not require cloning this repository or running `npm install`.
+
+1. Open [GitHub Releases](https://github.com/KarlRikardLarsson/qlik-forge/releases) and download `qlik-forge-*.vsix`.
+2. Install the file in Cursor or VS Code:
+   - Drag the `.vsix` into the Extensions view, or
+   - Open Extensions, click `...`, then **Install from VSIX...**, or
+   - Run `cursor --install-extension qlik-forge-*.vsix` (or `code --install-extension qlik-forge-*.vsix`).
+
+Reload the window if the **Qlik Forge** view does not appear.
+
 ## Quickstart
 
 1. Install qlik-cli. You do not need to run `qlik context init` in a terminal.
-2. Install this extension (from source or a `.vsix`).
+2. Install this extension from a GitHub Release `.vsix` (see [Install](#install)).
 3. Open the **Qlik Forge** activity bar view and run **Connect Tenant** from the Contexts `+` button, the empty-state button, or the Command Palette (`Qlik Forge: Connect Tenant`).
 4. Enter the tenant URL, confirm the context name, choose **Personal API Key** or **OAuth M2M Client**, and paste the secret into the masked input.
 5. After the connection toast, expand a space and run **Clean Unbuild** on an app, or **Download All Apps in Space**.
@@ -234,6 +246,30 @@ npm run package
 ```
 
 Press F5 in VS Code / Cursor to launch an Extension Development Host.
+
+## Publishing a Release
+
+Maintainers can publish a GitHub Release with the packaged `.vsix` from GitHub Actions:
+
+1. Open **Actions** → **Release** → **Run workflow**.
+2. Leave **tag** empty to use `v` plus the version in `package.json`, or enter a `v*` tag that matches that version.
+3. The workflow typechecks, lints, tests, compiles, packages `qlik-forge-*.vsix`, and creates or updates the GitHub Release with generated notes and the `.vsix` attached.
+
+You can also push a matching tag:
+
+```bash
+git tag v0.8.0
+git push origin v0.8.0
+```
+
+Optional repository secrets enable marketplace publishing after the GitHub Release:
+
+| Secret | Effect |
+| --- | --- |
+| `OVSX_PAT` | Publish the `.vsix` to [Open VSX](https://open-vsx.org/) |
+| `VSCE_PAT` | Publish the `.vsix` to the [VS Code Marketplace](https://marketplace.visualstudio.com/) |
+
+If a secret is unset, that publish step is skipped. The GitHub Release still publishes, so users can install from the `.vsix`.
 
 ### Tests
 
