@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Test Browser Login (Preview)** no longer needs **Dynamic client registration** in the tenant. Qlik Cloud now knows Qlik Forge by a public address with its description, `docs/oauth-client.json`. A tenant admin approves it once, and no setting has to change.
+
 ## 0.17.2
 
 - **Test Browser Login (Preview)**, in the Command Palette, tries a login without an API key: you log in to Qlik Cloud in the browser and approve. It registers an app named "Qlik Forge (login test)" in the tenant, which a tenant admin has to approve and can delete afterwards. Otherwise it only reads: it lists spaces, and downloads one app to a temporary folder that it deletes. It does not keep the login or change your contexts.

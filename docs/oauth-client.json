@@ -1,0 +1,11 @@
+{
+  "client_id": "https://cdn.jsdelivr.net/gh/KarlRikardLarsson/qlik-forge@main/docs/oauth-client.json",
+  "client_name": "Qlik Forge (login test)",
+  "client_uri": "https://github.com/KarlRikardLarsson/qlik-forge",
+  "redirect_uris": ["http://127.0.0.1:47823/callback", "http://127.0.0.1/callback"],
+  "grant_types": ["authorization_code", "refresh_token"],
+  "response_types": ["code"],
+  "token_endpoint_auth_method": "none",
+  "application_type": "native",
+  "scope": "user_default offline_access"
+}

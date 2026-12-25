@@ -1,11 +1,10 @@
 # Browser login (preview)
 
-Qlik Forge registers itself in the tenant, and the person logs in and approves in the browser. The command only tests that this works.
+Qlik Cloud knows Qlik Forge by the address of `docs/oauth-client.json`, and the person logs in and approves in the browser. The command only tests that this works.
 
 ## Sub-features
 
-- Registering an app named `Qlik Forge (login test)`
-- Naming the tenant setting that has to be on, when the tenant refuses that
+- Stopping when the tenant does not accept apps that are described by an address
 - Logging in, renewing the login, listing spaces and apps, and downloading one app to a temporary folder
 
 ## How to get to it (user POV)
@@ -14,13 +13,13 @@ Run **Qlik Forge: Test Browser Login (Preview)** from the Command Palette.
 
 ## Driving it with verify.mjs
 
-Preconditions: a simulated tenant that answers registrations and logins on `127.0.0.2`.
+Preconditions: a simulated tenant that answers logins on `127.0.0.2`.
 
 ```sh
 .claude/skills/verify-qlik-forge/scripts/verify.mjs run login
 ```
 
-- **Registration is off.** The dialog names the setting.
+- **A tenant that does not accept such apps.** The dialog says so, and no browser opens.
 - **Log in.** The browser comes back to this computer, and the person picks an app. See `works.png`.
 - **Afterwards.** No secret is in a qlik-cli command, the contexts are unchanged, and the open folder has no download.
 
