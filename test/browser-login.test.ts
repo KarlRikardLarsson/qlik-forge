@@ -1,6 +1,7 @@
 import { readFile, stat } from "node:fs/promises";
+import { createServer } from "node:http";
 import { describe, expect, it, vi } from "vitest";
-import { logIn, loginOrigin, registerClient, renew } from "../src/core/cloud/browserLogin";
+import { assertKnowsApps, checkDescription, CLIENT_ID, logIn, loginOrigin, renew } from "../src/core/cloud/browserLogin";
 import { withToken } from "../src/core/cloud/tokenCli";
 import { FakeCli } from "./helpers/fakeCli";
 
@@ -11,10 +12,10 @@ const never = new AbortController().signal;
 /** Answers like a tenant, and keeps what it was sent. */
 function tenant(token: () => Response = () => json(200, { access_token: "access", refresh_token: "refresh" })) {
   const sent: Array<Record<string, unknown>> = [];
-  const fetcher = (async (url: string, init: RequestInit) => {
+  const fetcher = (async (_url: string, init: RequestInit) => {
     expect(init.redirect).toBe("error");
     sent.push(JSON.parse(String(init.body)) as Record<string, unknown>);
-    return url.endsWith("/register") ? json(201, { client_id: "client-1", scope: "mcp:execute user_default" }) : token();
+    return token();
   }) as unknown as typeof fetch;
   return { fetcher, sent };
 }
@@ -32,17 +33,38 @@ const browser = (answer: Record<string, string>, wrongFirst = false) => async (l
 };
 
 describe("browser login", () => {
-  it("registers itself, and uses only the answer to its own login", async () => {
+  it("is described by the file at its address", async () => {
+    const description = JSON.parse(await readFile("docs/oauth-client.json", "utf8")) as Record<string, unknown>;
+    expect(description).toMatchObject({ client_id: CLIENT_ID, token_endpoint_auth_method: "none" });
+    expect(CLIENT_ID).toMatch(/\/docs\/oauth-client\.json$/);
+    const online = (async () => json(200, description)) as unknown as typeof fetch;
+    expect(await checkDescription(online)).toContain("text/plain");
+    const answers = (status: number) => (async () => json(status, {})) as unknown as typeof fetch;
+    await expect(checkDescription(answers(404))).rejects.toThrow("not online yet (HTTP 404)");
+    expect(await checkDescription(answers(403))).toBeUndefined();
+  });
+
+  it("uses only the answer to its own login", async () => {
     const { fetcher, sent } = tenant();
     const open = vi.fn(browser({ code: "code-1" }, true));
-    expect(await logIn(TENANT, open, never, fetcher)).toEqual({
-      client: { id: "client-1", secret: undefined, scope: "mcp:execute user_default" },
-      tokens: { access: "access", refresh: "refresh" },
-    });
-    expect(sent[0]).toMatchObject({ token_endpoint_auth_method: "client_secret_post", scope: "user_default offline_access" });
-    expect(sent[1]).toMatchObject({ client_id: "client-1", code: "code-1", redirect_uri: (sent[0]!.redirect_uris as string[])[0] });
-    expect(new URL(open.mock.calls[0]![0]).searchParams.get("scope")).toBe("user_default");
-    expect(open.mock.calls[0]![0]).not.toContain(String(sent[1]!.code_verifier));
+    expect(await logIn(TENANT, open, never, fetcher)).toEqual({ access: "access", refresh: "refresh" });
+    const asked = new URL(open.mock.calls[0]![0]).searchParams;
+    expect(asked.get("client_id")).toBe(CLIENT_ID);
+    expect(asked.get("scope")).toBe("user_default offline_access");
+    expect(sent).toEqual([expect.objectContaining({ client_id: CLIENT_ID, code: "code-1", redirect_uri: asked.get("redirect_uri") })]);
+    expect(open.mock.calls[0]![0]).not.toContain(String(sent[0]!.code_verifier));
+  });
+
+  it("uses another port when its own is taken", async () => {
+    const taken = createServer();
+    await new Promise<void>((resolve) => taken.once("error", () => resolve()).listen(47823, "127.0.0.1", () => resolve()));
+    const open = vi.fn(browser({ code: "code-1" }));
+    try {
+      expect(await logIn(TENANT, open, never, tenant().fetcher)).toBeDefined();
+      expect(new URL(open.mock.calls[0]![0]).searchParams.get("redirect_uri")).not.toContain(":47823");
+    } finally {
+      taken.close();
+    }
   });
 
   it("explains a refusal without showing a secret", async () => {
@@ -62,24 +84,17 @@ describe("browser login", () => {
     expect(await logIn(TENANT, open, controller.signal, tenant().fetcher)).toBeUndefined();
   });
 
-  it("does without a secret when the tenant allows none, and names the setting that is off", async () => {
-    const methods: unknown[] = [];
-    const strict = (async (_url: string, init: RequestInit) => {
-      const { token_endpoint_auth_method: method } = JSON.parse(String(init.body)) as Record<string, unknown>;
-      methods.push(method);
-      return method === "none" ? json(201, { client_id: "c" }) : json(400, {});
-    }) as unknown as typeof fetch;
-    expect(await registerClient(TENANT, "http://127.0.0.1:1/callback", strict)).toEqual({ id: "c", scope: "user_default" });
-    expect(methods).toEqual(["client_secret_post", "none"]);
-
-    const off = (async () => json(403, {})) as unknown as typeof fetch;
-    await expect(registerClient(TENANT, "x", off)).rejects.toThrow("Dynamic client registration");
+  it("stops only when the tenant says that it does not accept such apps", async () => {
+    const says = (response: Response) => (async () => response) as unknown as typeof fetch;
+    await expect(assertKnowsApps(TENANT, says(json(200, {})))).rejects.toThrow("does not accept");
+    await assertKnowsApps(TENANT, says(json(200, { client_id_metadata_document_supported: true })));
+    await assertKnowsApps(TENANT, says(json(404, {})));
   });
 
   it("renews with the refresh token, and refuses http", async () => {
     const { fetcher, sent } = tenant();
-    await renew(TENANT, { id: "c", secret: "s", scope: "" }, "refresh-1", fetcher);
-    expect(sent[0]).toEqual({ client_id: "c", client_secret: "s", grant_type: "refresh_token", refresh_token: "refresh-1" });
+    await renew(TENANT, "refresh-1", fetcher);
+    expect(sent[0]).toEqual({ client_id: CLIENT_ID, grant_type: "refresh_token", refresh_token: "refresh-1" });
     expect(() => loginOrigin("http://my-tenant.eu.qlikcloud.com")).toThrow("https://");
     expect(() => loginOrigin("http://127.0.0.example.com")).toThrow("https://");
     expect(loginOrigin("http://127.0.0.2:80/x")).toBe("http://127.0.0.2");

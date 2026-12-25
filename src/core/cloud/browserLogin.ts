@@ -1,11 +1,18 @@
 import { createHash, randomBytes } from "node:crypto";
-import { createServer } from "node:http";
+import { createServer, type Server } from "node:http";
 import { isIPv4, type AddressInfo } from "node:net";
 import { redactSecretsInText } from "../cli/redact";
 import { QlikForgeError } from "../errors";
 import { asArray, asRecord, extractJsonPayload, readBoolean, readString } from "../parsers/json";
 
-/** What the login may do: act as the person, and stay logged in. Qlik Cloud gives an app that registers itself no more. */
+/**
+ * Who Qlik Forge is to a tenant: the address of docs/oauth-client.json, which Qlik Cloud reads.
+ * A tenant sees another address as another app, which its admin has to approve again.
+ */
+export const CLIENT_ID = "https://cdn.jsdelivr.net/gh/KarlRikardLarsson/qlik-forge@main/docs/oauth-client.json";
+/** The port in the description. Another one is used when it is taken, which a tenant should accept for this computer. */
+const PORT = 47823;
+/** What the login may do: act as the person, and stay logged in. */
 const SCOPE = "user_default offline_access";
 const TIMEOUT_MS = 20_000;
 
@@ -14,13 +21,6 @@ export class BrowserLoginError extends QlikForgeError {
     super("BROWSER_LOGIN_FAILED", message);
     this.name = "BrowserLoginError";
   }
-}
-
-export interface RegisteredClient {
-  id: string;
-  secret?: string;
-  /** What the tenant lets the app ask for. It can be less than the app wanted. */
-  scope: string;
 }
 
 export interface Tokens {
@@ -37,52 +37,35 @@ export function loginOrigin(tenantUrl: string): string {
   return origin;
 }
 
-/** Whether the tenant accepts an app that is described by a public web address, which needs no setting in the tenant. */
-export async function acceptsMetadataDocument(origin: string, fetcher: typeof fetch = fetch): Promise<boolean | undefined> {
+/** Stops before the browser opens when the tenant says that it cannot know Qlik Forge by its address. */
+export async function assertKnowsApps(origin: string, fetcher: typeof fetch = fetch): Promise<void> {
   const response = await request(fetcher, `${origin}/.well-known/oauth-authorization-server`, {}).catch(() => undefined);
-  return response?.ok ? readBoolean(await readBody(response), ["client_id_metadata_document_supported"]) ?? false : undefined;
-}
-
-/** Adds Qlik Forge to the tenant. It has no access until a tenant admin approves it, and is deleted after an hour if none does. */
-export async function registerClient(
-  origin: string,
-  redirectUri: string,
-  fetcher: typeof fetch = fetch,
-): Promise<RegisteredClient> {
-  let refused = "";
-  // Which of the two a tenant allows is a setting. Qlik Cloud keeps only an app with a secret logged in.
-  for (const method of ["client_secret_post", "none"]) {
-    const response = await request(fetcher, `${origin}/oauth/register`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({
-        client_name: "Qlik Forge (login test)",
-        client_uri: "https://github.com/KarlRikardLarsson/qlik-forge",
-        redirect_uris: [redirectUri],
-        grant_types: ["authorization_code", "refresh_token"],
-        response_types: ["code"],
-        token_endpoint_auth_method: method,
-        scope: SCOPE,
-      }),
-    });
-    const body = await readBody(response);
-    const id = response.ok ? readString(body, ["client_id"]) : undefined;
-    if (id) {
-      const secret = readString(body, ["client_secret"]);
-      return { id, secret, scope: readString(body, ["scope"]) ?? (secret ? SCOPE : "user_default") };
-    }
-    refused = describe(response, body);
-    if (response.status !== 400) {
-      break;
-    }
+  const body = response?.ok ? await readBody(response) : undefined;
+  if (body && !readBoolean(body, ["client_id_metadata_document_supported"])) {
+    throw new BrowserLoginError("This tenant does not accept apps that are described by a public address.");
   }
-  throw new BrowserLoginError(
-    `The tenant did not let Qlik Forge register itself: ${refused}. A tenant admin can allow it in Qlik Cloud under Administration > Settings > Security > Dynamic client registration.`,
-  );
 }
 
 /**
- * Registers the app, sends the person to the tenant's login page, and waits for the browser to come
+ * The type that the description of Qlik Forge is served as. Fails when it is not online, because
+ * Qlik Cloud reads it. Undefined when only this computer cannot reach it.
+ */
+export async function checkDescription(fetcher: typeof fetch = fetch): Promise<string | undefined> {
+  const response = await request(fetcher, CLIENT_ID, { headers: { Accept: "application/json" } }).catch(() => undefined);
+  if (!response || response.status === 403 || response.status === 407) {
+    // A company's proxy answers like that.
+    return undefined;
+  }
+  if (!response.ok || readString(await readBody(response), ["client_id"]) !== CLIENT_ID) {
+    throw new BrowserLoginError(
+      `The description of Qlik Forge is not online yet (HTTP ${response.status}). Try again later. The tenant was not asked.`,
+    );
+  }
+  return response.headers.get("content-type")?.split(";")[0] ?? "no type";
+}
+
+/**
+ * Sends the person to the tenant's login page, and waits for the browser to come
  * back to this computer. Undefined when the person cancels.
  */
 export async function logIn(
@@ -90,7 +73,7 @@ export async function logIn(
   openBrowser: (url: string) => Promise<boolean>,
   cancelled: AbortSignal,
   fetcher: typeof fetch = fetch,
-): Promise<{ client: RegisteredClient; tokens: Tokens } | undefined> {
+): Promise<Tokens | undefined> {
   const state = randomBytes(32).toString("base64url");
   const verifier = randomBytes(32).toString("base64url");
   let answered: (answer: URLSearchParams | undefined) => void = () => undefined;
@@ -107,19 +90,15 @@ export async function logIn(
       answered(url.searchParams);
     }
   });
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", resolve);
-  });
+  await listen(server, PORT).catch(() => listen(server, 0));
 
   try {
     const redirectUri = `http://127.0.0.1:${(server.address() as AddressInfo).port}/callback`;
-    const client = await registerClient(origin, redirectUri, fetcher);
     const query = new URLSearchParams({
       response_type: "code",
-      client_id: client.id,
+      client_id: CLIENT_ID,
       redirect_uri: redirectUri,
-      scope: wantedScope(client.scope),
+      scope: SCOPE,
       state,
       code_challenge: createHash("sha256").update(verifier).digest("base64url"),
       code_challenge_method: "S256",
@@ -136,50 +115,46 @@ export async function logIn(
       const detail = [result.get("error"), result.get("error_description")].filter(Boolean).join(": ");
       throw new BrowserLoginError(`The tenant refused the login: ${detail || "no code was returned"}`);
     }
-    const tokens = await fetchTokens(
+    return await fetchTokens(
       origin,
-      client,
       { grant_type: "authorization_code", redirect_uri: redirectUri, code, code_verifier: verifier },
       fetcher,
     );
-    return { client, tokens };
   } finally {
     server.close();
   }
 }
 
-/** The tenant can add scopes that nobody asked for, such as the one for its AI tools. */
-function wantedScope(granted: string): string {
-  const allowed = granted.split(" ");
-  return SCOPE.split(" ").filter((scope) => allowed.includes(scope)).join(" ") || SCOPE;
+function listen(server: Server, port: number): Promise<void> {
+  return new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, "127.0.0.1", resolve);
+  });
 }
 
 /** Gets a new access token without the person. */
 export function renew(
   origin: string,
-  client: RegisteredClient,
   refresh: string,
   fetcher: typeof fetch = fetch,
 ): Promise<Tokens> {
-  return fetchTokens(origin, client, { grant_type: "refresh_token", refresh_token: refresh }, fetcher);
+  return fetchTokens(origin, { grant_type: "refresh_token", refresh_token: refresh }, fetcher);
 }
 
 async function fetchTokens(
   origin: string,
-  client: RegisteredClient,
   grant: Record<string, string>,
   fetcher: typeof fetch,
 ): Promise<Tokens> {
-  const secret: Record<string, string> = client.secret ? { client_secret: client.secret } : {};
   const response = await request(fetcher, `${origin}/oauth/token`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify({ client_id: client.id, ...secret, ...grant }),
+    body: JSON.stringify({ client_id: CLIENT_ID, ...grant }),
   });
   const body = await readBody(response);
   const access = response.ok ? readString(body, ["access_token"]) : undefined;
   if (!access) {
-    const detail = redactSecretsInText(describe(response, body), [...Object.values(secret), ...Object.values(grant)]);
+    const detail = redactSecretsInText(describe(response, body), Object.values(grant));
     throw new BrowserLoginError(`Qlik Cloud did not finish the login: ${detail}`);
   }
   return { access, refresh: readString(body, ["refresh_token"]) };

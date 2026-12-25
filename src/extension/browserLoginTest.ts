@@ -4,7 +4,7 @@ import * as vscode from "vscode";
 import { listApps, listSpaces } from "../core/catalog";
 import { appUnbuildArgs } from "../core/cli/commands";
 import { runChecked } from "../core/cli/runner";
-import { acceptsMetadataDocument, logIn, loginOrigin, renew, type RegisteredClient, type Tokens } from "../core/cloud/browserLogin";
+import { assertKnowsApps, checkDescription, logIn, loginOrigin, renew, type Tokens } from "../core/cloud/browserLogin";
 import { withToken } from "../core/cloud/tokenCli";
 import { normalizeTenantUrl } from "../core/context/tenant";
 import type { CliExecutor } from "../core/types";
@@ -37,7 +37,7 @@ export async function testBrowserLogin(session: Session): Promise<void> {
       {
         modal: true,
         detail: [
-          'This adds an app named "Qlik Forge (login test)" to the tenant. A tenant admin has to approve it, so log in as one.',
+          'Qlik Cloud shows an app named "Qlik Forge (login test)". A tenant admin has to approve it the first time, so log in as one. No setting in the tenant has to change.',
           "Qlik Cloud will ask you to approve access to your own account and content. This test only lists spaces and downloads one app to a temporary folder, which it deletes.",
           "The login is not kept. Your contexts and the open folder are not changed.",
         ].join("\n\n"),
@@ -48,15 +48,16 @@ export async function testBrowserLogin(session: Session): Promise<void> {
       return;
     }
 
-    const metadata = await acceptsMetadataDocument(origin);
-    report.push(`Accepts a public app address: ${metadata === undefined ? "not stated" : metadata ? "yes" : "no"}`);
+    await assertKnowsApps(origin);
+    const type = await checkDescription();
+    report.push(`App description online: ${type ? `yes, ${type}` : "could not check from this computer"}`);
     const login = await progress("Log in and approve in your browser", (cancelled) =>
       logIn(origin, async (link) => vscode.env.openExternal(vscode.Uri.parse(link)), cancelled),
     );
     if (!login) {
-      report.push("Stopped before the login finished");
+      report.push("Stopped before the login finished. If the browser showed an error, copy that too.");
     } else {
-      report.push(`Logged in: yes (${login.client.secret ? "with" : "without"} a client secret)`);
+      report.push("Logged in: yes");
       passed = await readWithLogin(session, origin, login, report);
     }
   } catch (error) {
@@ -76,13 +77,13 @@ export async function testBrowserLogin(session: Session): Promise<void> {
 async function readWithLogin(
   session: Session,
   origin: string,
-  { client, tokens }: { client: RegisteredClient; tokens: Tokens },
+  tokens: Tokens,
   report: string[],
 ): Promise<boolean> {
   let { access } = tokens;
   if (tokens.refresh) {
     try {
-      ({ access } = await renew(origin, client, tokens.refresh));
+      ({ access } = await renew(origin, tokens.refresh));
       report.push("Stays logged in: yes");
     } catch (error) {
       report.push(`Stays logged in: no. ${error instanceof Error ? error.message : String(error)}`);
