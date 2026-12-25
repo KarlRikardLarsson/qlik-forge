@@ -1,7 +1,7 @@
 import * as vscode from "vscode";
 import { detectCli } from "../core/cli/detect";
 import { QlikCliRunner } from "../core/cli/runner";
-import { QlikForgeError } from "../core/errors";
+import { QlikForgeError, ReloadFailedError } from "../core/errors";
 import { readConfig } from "./config";
 
 export class Session {
@@ -41,6 +41,15 @@ export class Session {
   }
 
   showError(error: unknown): void {
+    if (error instanceof ReloadFailedError) {
+      this.output.appendLine([error.summary, ...error.logLines].join("\n"));
+      void vscode.window.showErrorMessage(error.summary, "Show Log").then((choice) => {
+        if (choice) {
+          this.output.show();
+        }
+      });
+      return;
+    }
     const message = error instanceof Error ? error.message : String(error);
     this.output.appendLine(message);
     if (error instanceof QlikForgeError) {
