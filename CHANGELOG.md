@@ -4,6 +4,12 @@
 
 - **Generate GitHub Deploy Workflow** adds the workflow to the repository in a pull request that contains only that file. Before, you had to commit and push it yourself. Your branch and your other changes stay as they are. If GitHub refuses the pull request, the file is written to the open folder as before.
 
+## 0.13.1
+
+- Fix app checks showing errors on normal apps. The list of charts that every sheet stores is no longer taken for a missing master visualization.
+- App checks report a missing master item or a possible password as a warning, not an error, so they no longer turn files red or fail a pull request.
+- The password check no longer flags comparisons such as `Token = 'A1'`, addresses joined from variables, or comments that mention a password.
+
 ## 0.13.0
 
 - **Generate GitHub Deploy Workflow** now does the whole setup after one confirmation: it creates an OAuth client in the active tenant, gives it access to the spaces of the downloaded apps, checks that it can sign in, saves the GitHub secrets, and writes the workflow. It needs the Tenant Admin role and the GitHub CLI. Without them, it offers the earlier manual steps.

@@ -23,7 +23,7 @@ Before you add or edit an app file, read `.qlik-forge/FORMAT.md`. If it is missi
 2. `qlik-forge inspect "apps/<App>/src" --json` lists measures, dimensions, sheets with their fields and expressions, and the parts of the load script. Reuse what is there before you add something new.
 3. Edit the local files.
 4. `qlik-forge format <appId> --json` writes your files with the same formatting as a download.
-5. `qlik-forge check <appId> --json` finds broken references, duplicates, and passwords. Fix every error that you caused.
+5. `qlik-forge check <appId> --json` finds broken references, duplicates, and passwords. Fix every error and warning that you caused.
 6. `qlik-forge compare <appId> --json` lists what differs from the cloud app, and which side changed.
 
 Stop here and report, unless the person asked you to change Qlik Cloud. Then use:
