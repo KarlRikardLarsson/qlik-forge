@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.17.2
+
+- **Test Browser Login (Preview)**, in the Command Palette, tries a login without an API key: you log in to Qlik Cloud in the browser and approve. It registers an app named "Qlik Forge (login test)" in the tenant, which a tenant admin has to approve and can delete afterwards. Otherwise it only reads: it lists spaces, and downloads one app to a temporary folder that it deletes. It does not keep the login or change your contexts.
+
 ## 0.17.1
 
 - **Create Both** and **Create GitHub Integration** stop before they create anything when the open folder or its repository belongs to another tenant, and ask for the right folder. That is the case when the apps were downloaded from another tenant, none of them are in this one, or the repository already has Qlik secrets that Qlik Forge did not create for this tenant. Before, Create GitHub Integration could continue, and replace the secrets.
