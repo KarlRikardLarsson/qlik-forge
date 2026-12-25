@@ -109,8 +109,8 @@ async function choose(teamPlan: TeamLoginPlan, github: Choice["github"] | string
     });
   }
   if (typeof github === "string") {
-    // The list has no room for the whole reason.
-    void vscode.window.showInformationMessage(`You can set up this tenant without GitHub deploys: ${github}`);
+    // The list has no room for the reason, and a notification without a button is cut to one line.
+    void vscode.window.showInformationMessage(`GitHub deploys are not available: ${github}`, "OK");
   }
   const picked = await vscode.window.showQuickPick(items, {
     title: "Set Up Tenant",

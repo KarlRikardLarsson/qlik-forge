@@ -432,7 +432,7 @@ async function setup(t) {
   await connect();
   await t.type("admin-key");
   await list.getByText("This tenant already has one").waitFor();
-  await t.notice("without GitHub deploys: The GitHub CLI is not signed in. Run gh auth login");
+  await t.notice("GitHub deploys are not available: The GitHub CLI is not signed in. Run gh auth login");
   await t.shot("without-github");
   assert.equal(await list.locator("input:checked").count(), 0);
   await t.page.keyboard.press("Escape");
