@@ -210,7 +210,7 @@ Run **Qlik Forge: Generate GitHub Deploy Workflow** from the Command Palette or 
 
 1. Creates a trusted machine-to-machine OAuth client named `Qlik Forge deploy: <owner>/<repo>` in the active tenant.
 2. Signs in as the client. Qlik Cloud creates the client's bot user at that point.
-3. Adds the bot user to the spaces that the downloaded apps need, and checks that it can open the apps.
+3. Adds the bot user to the spaces that the downloaded apps need, and checks that it can open the apps and has, or can automatically get, a Professional license.
 4. Saves the three OAuth secrets below in the GitHub repository.
 5. Opens a pull request that adds only `.github/workflows/qlik-deploy.yml`. Merge it to turn deployment on. Merging it deploys nothing by itself. Your branch, your files, and your other changes stay as they are.
 
@@ -229,6 +229,8 @@ If something else is missing, the command says what, and offers **Set Up by Hand
 | Shared space of each downloaded app | Can edit |
 | The same space, when `deployScript` is `true` | Can edit data in applications |
 | Managed space, when `autoPublish` is `true` | Can publish |
+
+The client's user also takes one Professional license. Qlik Cloud assigns it automatically when one is free and dynamic assignment is on. Otherwise, the command says what to do. It only reads the licenses, and never assigns or removes one. If a deploy fails with `403 Forbidden`, check the space role and the license.
 
 Apps in a personal space cannot be deployed, because the client cannot reach them.
 
