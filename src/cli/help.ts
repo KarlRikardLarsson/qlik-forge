@@ -11,6 +11,7 @@ Commands:
   update-all                          Re-unbuild locally downloaded apps; skip dirty git apps
   compare <appId>                     List differences between local files and the cloud app
   build <appId> --files <path...>     Safe Build selected measures, dimensions, or objects
+  push-script <appId>                 Replace the cloud load script with the local one; does not reload
   reload <appId> [--wait]             Start a reload; poll until finished when --wait is set
   inspect <appDir>                    List master measures, master dimensions, and sheets
   automations pull [automationId]     Download one automation or every automation
@@ -24,7 +25,7 @@ Global flags:
   --require-clean-git    Abort or skip unbuild when git is dirty (default)
   --no-require-clean-git Allow unbuild over uncommitted changes
   --no-reload            Skip the personal sandbox reload after build
-  --force                Build even if it overwrites cloud changes you have not downloaded
+  --force                Build or push even if it overwrites cloud changes you have not downloaded
   --help, -h             Show this help
   --version, -v          Show the qlik-forge version
 
@@ -39,5 +40,5 @@ Exit codes:
   7  Data Products unlicensed
   8  qlik-cli not found
   9  sandboxAppId is not in the personal space
-  10 build would overwrite cloud changes
+  10 build or push-script would overwrite cloud changes
 `;

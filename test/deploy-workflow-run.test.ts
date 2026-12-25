@@ -66,10 +66,20 @@ describe.skipIf(process.platform === "win32")("generated deploy workflow, execut
             targetSpaceId: "space-9",
           },
           { appId: "dev-1", appName: "Sales", srcPath: "apps/Sales/src" },
+          {
+            appId: "script-1",
+            appName: "Lager",
+            srcPath: "apps/Lager/src",
+            scriptPath: "qlik cloud/Lager.app.qvs",
+            deployScript: true,
+          },
+          { appId: "off-1", appName: "Off", srcPath: "apps/Off/src", scriptPath: "qlik cloud/Off.app.qvs" },
           { appId: "prod-1", appName: "Sales", srcPath: "apps/Sales (prod)/src" },
         ],
       }),
     );
+    await write("qlik cloud/Lager.app.qvs", "LOAD 1;\n");
+    await write("qlik cloud/Off.app.qvs", "LOAD 1;\n");
     await write("qlik", FAKE_QLIK);
     await chmod(join(repo, "qlik"), 0o755);
     git("init", "-q");
@@ -77,6 +87,8 @@ describe.skipIf(process.platform === "win32")("generated deploy workflow, execut
     git("commit", "-qm", "one");
     await write("apps/Försäljning/src/objects/a.json", '{"o":"a2"}\n');
     await write("apps/Sales (prod)/src/measures.json", "[2]\n");
+    await write("qlik cloud/Lager.app.qvs", "LOAD 2;\n");
+    await write("qlik cloud/Off.app.qvs", "LOAD 2;\n");
     git("commit", "-qam", "two");
 
     const log = join(root, "qlik.log");
@@ -95,6 +107,10 @@ describe.skipIf(process.platform === "win32")("generated deploy workflow, execut
     expect(calls).not.toContain("dev-1");
     expect(calls).toContain("app publish create app-f --spaceId space-9 --json");
     expect(calls).not.toContain("publish update");
+    expect(calls).toContain("app script set qlik cloud/Lager.app.qvs --app script-1");
+    expect(calls).not.toContain("app build --app script-1");
+    expect(calls).not.toContain("off-1");
+    expect(calls).not.toContain("reload create");
   });
 
   async function runStep(name: string, files: Record<string, string>): Promise<string> {
@@ -129,6 +145,7 @@ describe.skipIf(process.platform === "win32")("generated deploy workflow, execut
 
   it("resolves app ids from resource-map.json and fails when an app is unknown", async () => {
     const files = {
+      "qlik-changed-scripts.json": "[]",
       "qlik-changed-apps.json": JSON.stringify([{ appName: "Finance", measures: true }]),
       "resource-map.json": JSON.stringify({ bindings: [{ appId: "map-1", appName: "Finance" }] }),
     };

@@ -69,6 +69,7 @@ export interface DownloadedApp {
   srcPath: string;
   scriptPath: string;
   autoPublish?: boolean;
+  deployScript?: boolean;
   publishedAppId?: string;
   targetSpaceId?: string;
   sandboxAppId?: string;
@@ -77,6 +78,7 @@ export interface DownloadedApp {
 
 export interface ForgeManifestDefaults {
   autoPublish: boolean;
+  deployScript?: boolean;
 }
 
 export type BatchItemStatus = "succeeded" | "skipped" | "failed";
