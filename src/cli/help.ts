@@ -1,0 +1,42 @@
+export const HELP_TEXT = `qlik-forge — git-safe Qlik Cloud operations for agents and CI
+
+Usage:
+  qlik-forge [--json] [--cwd <dir>] [--qlik <path>] <command> [args]
+
+Commands:
+  contexts ls                         List qlik-cli contexts
+  contexts use <name>                 Switch the active qlik-cli context
+  unbuild <appId>                     Clean Unbuild into apps/<App>/src and qlik cloud/<App>.app.qvs
+  unbuild-space <spaceId>             Clean Unbuild every app in a space
+  update-all                          Re-unbuild locally downloaded apps; skip dirty git apps
+  build <appId> --files <path...>     Safe Build selected measures, dimensions, or objects
+  reload <appId> [--wait]             Start a reload; poll until finished when --wait is set
+  inspect <appDir>                    List master measures, master dimensions, and sheets
+  automations pull [automationId]     Download one automation or every automation
+  data-products pull [productId]      Download one data product or every data product
+  semantic-layer init <idOrPath>      Scaffold a semantic layer from a product id or product.json
+  sandbox <appIdOrName> [--no-reload] Build and reload a personal sandbox copy of the full app
+
+Global flags:
+  --json                 Write structured JSON to stdout
+  --cwd <dir>            Workspace root (defaults to the current directory)
+  --qlik <path>          Path to the qlik-cli executable (defaults to qlik)
+  --require-clean-git    Abort or skip unbuild when git is dirty (default)
+  --no-require-clean-git Allow unbuild over uncommitted changes
+  --overwrite            Replace existing semantic layer files
+  --no-reload            Skip the personal sandbox reload after build
+  --help, -h             Show this help
+  --version, -v          Show the qlik-forge version
+
+Exit codes:
+  0  success
+  1  command failed
+  2  usage error
+  3  dirty git
+  4  Access Denied
+  5  stray app after Safe Build
+  6  forbidden file in apps/*/src
+  7  Data Products unlicensed
+  8  qlik-cli not found
+  9  sandboxAppId is not in the personal space
+`;

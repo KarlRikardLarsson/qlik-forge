@@ -1,0 +1,14 @@
+[
+  {
+    "id": "space-shared-001",
+    "name": "Analytics",
+    "type": "shared",
+    "ownerId": "user-001"
+  },
+  {
+    "id": "space-managed-002",
+    "name": "Published Reports",
+    "type": "managed",
+    "ownerId": "user-002"
+  }
+]

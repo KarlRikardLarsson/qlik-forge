@@ -1,1 +1,266 @@
-# qlik-forge
+# Qlik Forge
+
+A modern toolkit that wraps [`qlik-cli`](https://qlik.dev/toolkits/qlik-cli/) for git-friendly app unbuild, safe build, reload, automation download, data products, and local inspection.
+
+Qlik Forge has three surfaces that share `src/core/`:
+
+- **VS Code / Cursor UI** for humans
+- **`qlik-forge` CLI + Skill** for AI coding agents (Cursor, Claude Code, Codex, herdr)
+- **GitHub Actions** for CI/CD
+
+Qlik Forge writes the same workspace layout used by qlik-cli development repos: unbuilt source under `apps/<App name>/src/`, the load script under `qlik cloud/<App name>.app.qvs`, and automations under `automations/`.
+
+## Why Qlik Forge instead of Qlik Code
+
+[Qlik for VS Code](https://marketplace.visualstudio.com/items?itemName=QlikTechInc.qlik-code) (Qlik Code) is a capable script editor: Cloud sign-in, load-script sync, reload, and data-model preview.
+
+Qlik Forge targets a different job:
+
+| | Qlik Code | Qlik Forge |
+| --- | --- | --- |
+| Primary artifact | Load script | Full unbuilt app (`qlik app unbuild`) |
+| Auth | Built-in Cloud OAuth | Connect Tenant, or existing `qlik-cli` contexts |
+| Git diffs | Script-centric | Timestamp-stripped JSON/YAML |
+| Build safety | Script push | Pre-flight open check before `qlik app build` |
+| Reload | Extension-managed | Reloads API (`qlik reload create` / `get`) |
+| Inspection | Data model | Master items, sheets, click-to-open files |
+| Agent use | Editor session | Deterministic CLI + local files |
+| Personal test | Reload working copy / script | Full sandbox build of script + measures + dimensions + sheets |
+
+Use Qlik Code when you mainly edit script in the IDE. Use Qlik Forge when you version the whole app, review master items, and need predictable CLI behavior. Qlik Forge reads an existing `resource-map.json` and never rewrites Qlik Code fields.
+
+## Features
+
+- **Contexts view** — list `qlik context ls`, highlight the active context, switch with one click.
+- **Connect Tenant** — guided in-extension flow that creates a `qlik-cli` context with a personal API key or OAuth M2M client, activates it, and verifies `qlik user me`. No terminal `qlik context init` required.
+- **Remove Context** — delete a local context from the Contexts view after confirmation.
+- **Spaces & Apps view** — browse `qlik space ls` and `qlik app ls`, with Clean Unbuild, Safe Build, Test in Personal Sandbox, Reload, and Open Inspector on each app.
+- **Download All Apps in Space** — inline and context-menu action on every space. Continues after a dirty git tree or a failed app and reports succeeded / skipped / failed.
+- **Update All Downloaded Apps** — toolbar button and Command Palette command `Qlik Forge: Update All Downloaded Apps`. Re-unbuilds every app found in `.qlik-forge/manifest.json`, `resource-map.json`, or `apps/*/src`.
+- **Automations view** — list `qlik automation ls` (JSON, with table and `qlik workflows automation` fallback) and download one or all automations to `automations/<Automation name>.json`.
+- **Data Products view** — shown only when the active tenant has Data Products enabled (`qlikForge.hasDataProducts`). Download one or all products, then scaffold a semantic layer.
+- **Clean Unbuild** — `qlik app unbuild --app <id> --dir "apps/<App name>/src" --no-data`, then layout cleanup.
+- **Git guard** — skip or abort when the app folder or load script has uncommitted edits (`qlikForge.unbuild.requireCleanGit`, default `true`).
+- **Safe Build** — refuse leftover `script.qvs`, `script.txt`, `variables.json`, or `variable.json` under `apps/<App>/src/`, pre-flight `qlik app object properties` with data, `qlik app build --app <id> --no-reload`, then `qlik app ls --name "<id>"` to catch stray apps.
+- **Test in Personal Sandbox (Build & Reload)** — create or reuse `[Sandbox] <App name>` in your personal space, push the load script plus measures, dimensions, and sheets, then reload. The sandbox app id stays in `.qlik-forge/manifest.json` and is never used by GitHub Actions deploy.
+- **Reload App** — `qlik reload create --appId <id>` with `qlik reload get` polling.
+- **Publish Sheet** — publish unpublished sheets after build.
+- **Inspector** — webview for master measures, master dimensions, and sheets.
+- **Onboarding** — empty state when `qlik` is missing, plus `qlikForge.cliPath`.
+- **Generate GitHub Deploy Workflow** — writes `.github/workflows/qlik-deploy.yml` so pull requests are checked and merges to `main` Safe Build changed apps to Qlik Cloud.
+
+## Workspace layout
+
+```
+apps/<App name>/src/                 unbuild output (no script, no variables)
+apps/<App name>/other-private/       another user's private sheets
+apps/<App name>/cli-private/         OAuth bot private sheets
+qlik cloud/<App name>.app.qvs        load script
+automations/<Automation name>.json   downloaded automations
+data-products/<Data Product Name>/   product.json, optional README.md and documentation.md
+semantic-layers/<Data Product Name>/ semantic-model.yml plus src/measures.json and src/dimensions.json
+qlik cloud/<Data Product Name> Semantic Layer.app.qvs
+.qlik-forge/manifest.json            downloaded app ids, paths, and optional autoPublish settings
+resource-map.json                    read if present; never rewritten
+```
+
+Download cleanup:
+
+- Extract `script.qvs` to `qlik cloud/<App name>.app.qvs`, or run `qlik app script get` if unbuild did not write the script.
+- `apps/<App name>/src/` never keeps `script.qvs`, `script.txt`, `variables.json`, or `variable.json`.
+- Strip `createdDate`, `modifiedDate`, `publishTime`, `lastReloadTime`, `qLastReloadTime`, `qSavedInProductVersion`, `modifiedByUserId`, `createdByUserId`, and `qFileTime`.
+- Delete stale files in `src/objects/` that the latest unbuild did not rewrite.
+- Sort private sheets with `qlik user me --json`:
+  - another user's private sheets → `other-private/`
+  - OAuth bot (`qlikbot\...`) own private sheets → `cli-private/`
+  - personal API key user's own private sheets stay in `src/objects/`
+
+## Requirements
+
+- VS Code or Cursor `1.85+`
+- [`qlik-cli`](https://qlik.dev/toolkits/qlik-cli/) on `PATH`, or a path in `qlikForge.cliPath`
+- A Qlik Cloud tenant URL and either a personal API key or an OAuth M2M client
+- Git, if you keep `requireCleanGit` enabled
+
+## Quickstart
+
+1. Install qlik-cli. You do not need to run `qlik context init` in a terminal.
+2. Install this extension (from source or a `.vsix`).
+3. Open the **Qlik Forge** activity bar view and run **Connect Tenant** from the Contexts `+` button, the empty-state button, or the Command Palette (`Qlik Forge: Connect Tenant`).
+4. Enter the tenant URL, confirm the context name, choose **Personal API Key** or **OAuth M2M Client**, and paste the secret into the masked input.
+5. After the connection toast, expand a space and run **Clean Unbuild** on an app, or **Download All Apps in Space**.
+6. Edit the unbuilt files, then **Safe Build**. Use **Reload App** only when the data model or script must run.
+7. Use **Update All Downloaded Apps** to refresh every app already in the workspace.
+
+Connect Tenant runs:
+
+```bash
+qlik context create <name> --server https://my-tenant.eu.qlikcloud.com --server-type cloud --api-key <api-key>
+qlik context use <name>
+qlik user me --json
+```
+
+OAuth uses `--oauth-client-id` and `--oauth-client-secret` instead of `--api-key`. Secrets are masked in the UI and redacted from logs and error messages.
+
+## qlik-forge CLI
+
+Agents and CI should call the standalone CLI instead of raw `qlik-cli`. Every command supports `--json`.
+
+```bash
+npm run compile
+node dist/cli.js --help
+npx qlik-forge unbuild <app-id> --json
+npx qlik-forge inspect "apps/<App name>/src" --json
+npx qlik-forge build <app-id> --files "apps/<App name>/src/measures.json" --json
+npx qlik-forge reload <app-id> --wait --json
+npx qlik-forge sandbox <app-id-or-name> --json
+```
+
+The bundled skill is `skills/qlik-forge/SKILL.md`. Copy it into Cursor, Claude Code, Codex, or herdr so agents follow `unbuild` → inspect/edit → `build --files` → `reload` only for script or data changes.
+
+Exit codes: `3` dirty git, `4` Access Denied, `5` stray app, `6` forbidden file, `7` unlicensed Data Products, `8` qlik-cli not found, `9` sandbox app is not in the personal space.
+
+## Data Products and semantic layers
+
+On activation, Connect Tenant, Switch Context, and Refresh, Qlik Forge checks whether Data Products are available. It inspects `qlik license overview --json` when the current user can read it, then probes the Data Products list through `qlik item ls --resourceType dataproduct --json` and `qlik raw get data-governance/data-products --json` if needed. The extension sets `qlikForge.hasDataProducts` from that result. The Data Products view and its menu commands appear only when the context key is true.
+
+Download writes:
+
+- `data-products/<Data Product Name>/product.json` with id, name, description, spaceId, datasetIds, apiConsumableDatasetIds, glossaryIds, and activation status
+- `README.md` when the product includes a readme
+- `documentation.md` from `qlik data-governance data-product export-documentation` when the product is activated and export is available
+
+**Qlik Forge: Create Semantic Layer from Data Product** works from a sidebar product or a downloaded `product.json`. It asks before overwriting existing files, then writes `semantic-layers/<Data Product Name>/semantic-model.yml`, empty `src/measures.json` and `src/dimensions.json` arrays, and `qlik cloud/<Data Product Name> Semantic Layer.app.qvs`.
+
+Safe Build never passes `--config`, `--script`, `--variables`, `--connections`, `--app-properties`, or `--no-data`. It always passes `--no-reload`. The load script stays in `qlik cloud/` for Qlik Code and review.
+
+## Personal Sandbox (Build & Reload)
+
+Qlik Code can reload a working copy in your personal space. Qlik Forge goes further: **Test in Personal Sandbox (Build & Reload)** pushes the full local app — `qlik cloud/<App name>.app.qvs` plus `measures.json`, `dimensions.json`, and `objects/*.json` — into a personal-space app named `[Sandbox] <App name>`, then reloads it.
+
+The first run creates the sandbox with `qlik app create --attributes-name "[Sandbox] <App name>"` and stores `sandboxAppId` / `sandboxAppName` on the app entry in `.qlik-forge/manifest.json`. Later runs reuse that same sandbox app. If the sandbox was deleted, Qlik Forge recreates it. Reuse reads `qlik app get --json` and checks `attributes`, `resourceAttributes`, and space metadata. A missing `spaceId` is not treated as personal by itself. If the app is in a shared or managed space, or personal-space membership cannot be verified, the command aborts.
+
+Right-click an app in **Spaces & Apps**, a `qlik cloud/*.app.qvs` file, or an `apps/<App>/src` folder, or run the Command Palette command. On success, use **Open in Qlik Cloud**. Agents can run `qlik-forge sandbox <appIdOrName> --json`.
+
+GitHub Actions deploy continues to use `appId` only. It never builds or reloads `sandboxAppId`.
+
+## GitOps / GitHub Actions
+
+Run **Qlik Forge: Generate GitHub Deploy Workflow** from the Command Palette or the Spaces & Apps view menu. Choose **OAuth M2M Secrets** (recommended for CI) or **API Key Secret**. The command writes `.github/workflows/qlik-deploy.yml`, opens it, and names the GitHub secrets to add. If the file already exists, Qlik Forge asks before overwriting it.
+
+Required secrets:
+
+| Auth style | GitHub secrets |
+| --- | --- |
+| OAuth M2M (recommended) | `QLIK_TENANT_URL`, `QLIK_OAUTH_CLIENT_ID`, `QLIK_OAUTH_CLIENT_SECRET` |
+| API key | `QLIK_TENANT_URL`, `QLIK_API_KEY` |
+
+The generated workflow:
+
+- On `pull_request` to `main`, fails if `script.qvs`, `script.txt`, `variables.json`, or `variable.json` exists under `apps/*/src/`, and checks that every JSON file under `apps/*/src/` parses.
+- On `push` to `main` (and `workflow_dispatch`), finds apps whose `measures.json`, `dimensions.json`, or `objects/*.json` changed, resolves `appId` from `.qlik-forge/manifest.json` or `resource-map.json`, installs qlik-cli, authenticates with the selected secrets, and Safe Builds only those changed files.
+
+Deploy uses the same Safe Build rules as the extension: refuse leftover script or variable files under `apps/*/src/`, pre-flight `qlik app object properties` with data, abort on Access Denied, `qlik app build --no-reload` with only the changed `--measures` / `--dimensions` / `--objects` files, and a post-build `qlik app ls --name "<id>"` stray-app check that fails the job if the listing command exits non-zero. The workflow resolves `appId` only and never builds `sandboxAppId`. Secret values are read from GitHub Secrets and are never printed.
+
+Publishing to a managed space is opt-in and runs only after a successful Safe Build on `push` to `main` or `workflow_dispatch`. Pull requests never publish.
+
+`.qlik-forge/manifest.json` controls that behavior:
+
+```json
+{
+  "version": 1,
+  "defaults": { "autoPublish": false },
+  "apps": [
+    {
+      "appId": "dev-app-id",
+      "appName": "Sales",
+      "srcPath": "apps/Sales/src",
+      "scriptPath": "qlik cloud/Sales.app.qvs",
+      "autoPublish": true,
+      "publishedAppId": "published-app-id",
+      "targetSpaceId": "managed-space-id"
+    }
+  ]
+}
+```
+
+- `defaults.autoPublish` defaults to `false`, so merges update the development app only.
+- Per-app `autoPublish` overrides the default when set. Effective value: `app.autoPublish ?? defaults.autoPublish ?? false`.
+- When effective `autoPublish` is `true` and `publishedAppId` is set, the workflow runs `qlik app publish update <appId> --targetId <publishedAppId>`.
+- When effective `autoPublish` is `true` and only `targetSpaceId` is set, the workflow runs `qlik app publish create <appId> --spaceId <targetSpaceId>` for a first publish. After that, set `publishedAppId` so later merges republish the same managed-space app.
+- If `autoPublish` is `true` and neither `publishedAppId` nor `targetSpaceId` is set, the deploy step fails and names the missing manifest fields.
+- Clean Unbuild and Update All Apps preserve existing `defaults`, `autoPublish`, `publishedAppId`, `targetSpaceId`, `sandboxAppId`, and `sandboxAppName` values.
+
+## Settings
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `qlikForge.cliPath` | `qlik` | Path to the qlik-cli executable |
+| `qlikForge.unbuild.directory` | `""` | Layout root; empty uses the workspace root and writes `apps/<App name>/src` plus `qlik cloud/<App name>.app.qvs` |
+| `qlikForge.unbuild.requireCleanGit` | `true` | Abort a single-app unbuild, or skip that app in a batch, when the target path has uncommitted git changes |
+| `qlikForge.unbuild.stripTimestamps` | `true` | Remove the volatile fields listed below after unbuild |
+| `qlikForge.unbuild.timestampFields` | exact volatile list | `createdDate`, `modifiedDate`, `publishTime`, `lastReloadTime`, `qLastReloadTime`, `qSavedInProductVersion`, `modifiedByUserId`, `createdByUserId`, `qFileTime` |
+| `qlikForge.unbuild.redactSecrets` | `true` | Blank password/secret/token fields in JSON/YAML |
+| `qlikForge.build.noReload` | `true` | Safe Build always passes `--no-reload` |
+| `qlikForge.build.publishSheets` | `false` | Publish unpublished sheets after a successful build |
+| `qlikForge.reload.pollIntervalMs` | `2000` | Delay between reload status polls |
+| `qlikForge.reload.timeoutMs` | `600000` | Reload wait timeout |
+
+`--no-data` is used for Clean Unbuild (`qlik app unbuild --no-data`) and for read-only object listing (`qlik app object ls --no-data`) when publishing sheets. Pre-flight `qlik app object properties`, Safe Build, Personal Sandbox script set, publish, and reload open or write the app with data and never pass `--no-data`.
+
+`src/` always drops script and variable files. The load script is stored in `qlik cloud/`.
+
+## Architecture
+
+```
+src/core/         Standalone TypeScript: qlik-cli runner, parsers, layout, unbuild cleanup, inspector
+src/cli/          Standalone qlik-forge CLI for agents and CI (`dist/cli.js`)
+src/extension/    Thin VS Code / Cursor layer: tree views, commands, webview
+skills/qlik-forge Agent skill that teaches qlik-forge ... --json
+test/             Unit tests and fixtures; no live tenant required
+```
+
+`src/core` and `src/cli` have zero VS Code imports. The VS Code UI, the `qlik-forge` CLI, and the generated GitHub Actions workflow all share the same core engine.
+
+## Development
+
+```bash
+npm install
+npm run compile
+npm test
+npm run lint
+npm run typecheck
+npm run package
+```
+
+Press F5 in VS Code / Cursor to launch an Extension Development Host.
+
+### Tests
+
+Vitest covers:
+
+- CLI argument builders and output parsers
+- Tenant URL normalization, context creation commands, secret redaction, and connection verification
+- GitHub deploy workflow generation, overwrite protection, forbidden-file checks, and Safe Build flags
+- Pre-flight open check with data (build must not run)
+- Safe Build flag guard, forbidden-file scan under `apps/*/src/`, and stray-app check
+- Unbuild layout, timestamp cleanup, stale objects, and private-sheet sorting
+- Manifest / `resource-map.json` discovery
+- Automation list parsing and download cleanup
+- Data Products license/capability detection (`true` vs `false`), parsing, download layout, and semantic layer overwrite protection
+- `qlik-forge` CLI argument parsing, `--json` output, and guardrail exit codes
+- Personal sandbox create/reuse/recreate, shared-space guardrail, reload log reporting, and manifest preservation
+- Batch skip/fail behavior
+- Inspector parsing against a realistic unbuilt-app fixture
+
+## Limitations
+
+- Depends on the local `qlik-cli` binary. Connect Tenant creates contexts from an API key or OAuth M2M client; there is no interactive browser login UI.
+- `qlik app unbuild` is still experimental in qlik-cli and omits bookmarks, media, and some personal content.
+- Connection passwords are not exported by qlik-cli; Qlik Forge still redacts leftover secret-like fields.
+- Sheet publish uses `qlik app object publish` and needs engine access to the app.
+- Safe Build updates objects, measures, and dimensions from `src/`. It does not pass the load script; keep that file in `qlik cloud/`.
+
+## License
+
+MIT

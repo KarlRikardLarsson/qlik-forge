@@ -1,0 +1,491 @@
+{
+  "name": "qlik-forge",
+  "displayName": "Qlik Forge",
+  "description": "A modern, git- and AI-agent-friendly VS Code / Cursor extension that wraps qlik-cli for unbuild, safe build, reload, automations, data products, and app inspection.",
+  "version": "0.8.0",
+  "publisher": "qlik-forge",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/KarlRikardLarsson/qlik-forge.git"
+  },
+  "homepage": "https://github.com/KarlRikardLarsson/qlik-forge#readme",
+  "bugs": {
+    "url": "https://github.com/KarlRikardLarsson/qlik-forge/issues"
+  },
+  "engines": {
+    "vscode": "^1.85.0",
+    "node": ">=20"
+  },
+  "bin": {
+    "qlik-forge": "./dist/cli.js"
+  },
+  "categories": [
+    "Other"
+  ],
+  "keywords": [
+    "qlik",
+    "qlik-cli",
+    "qlik sense",
+    "qlik cloud",
+    "unbuild",
+    "git"
+  ],
+  "activationEvents": [
+    "onView:qlikForge.contexts",
+    "onView:qlikForge.spacesApps",
+    "onView:qlikForge.automations",
+    "onView:qlikForge.dataProducts",
+    "onCommand:qlikForge.refresh",
+    "onCommand:qlikForge.createSemanticLayer",
+    "onCommand:qlikForge.connectTenant",
+    "onCommand:qlikForge.generateGitHubDeployWorkflow",
+    "onCommand:qlikForge.openInspector",
+    "onCommand:qlikForge.testPersonalSandbox",
+    "workspaceContains:**/config.yml"
+  ],
+  "main": "./out/extension/extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "qlikForge",
+          "title": "Qlik Forge",
+          "icon": "media/qlik-forge.svg"
+        }
+      ]
+    },
+    "views": {
+      "qlikForge": [
+        {
+          "id": "qlikForge.contexts",
+          "name": "Contexts"
+        },
+        {
+          "id": "qlikForge.spacesApps",
+          "name": "Spaces & Apps"
+        },
+        {
+          "id": "qlikForge.automations",
+          "name": "Automations"
+        },
+        {
+          "id": "qlikForge.dataProducts",
+          "name": "Data Products",
+          "when": "qlikForge.hasDataProducts"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "qlikForge.contexts",
+        "contents": "qlik-cli was not found on PATH.\nInstall [qlik-cli](https://qlik.dev/toolkits/qlik-cli/) and reload this view, or set a custom path.\n[Set CLI Path](command:qlikForge.setCliPath)\n[Open Settings](command:qlikForge.openSettings)",
+        "when": "qlikForge.cliMissing"
+      },
+      {
+        "view": "qlikForge.spacesApps",
+        "contents": "qlik-cli was not found on PATH.\nInstall [qlik-cli](https://qlik.dev/toolkits/qlik-cli/) and reload this view, or set a custom path.\n[Set CLI Path](command:qlikForge.setCliPath)\n[Open Settings](command:qlikForge.openSettings)",
+        "when": "qlikForge.cliMissing"
+      },
+      {
+        "view": "qlikForge.contexts",
+        "contents": "No qlik-cli contexts found.\nConnect a tenant to create a context in this extension.\n[Connect Tenant](command:qlikForge.connectTenant)\n[Refresh](command:qlikForge.refresh)",
+        "when": "!qlikForge.cliMissing && qlikForge.noContexts"
+      },
+      {
+        "view": "qlikForge.spacesApps",
+        "contents": "No spaces or apps to show.\nSwitch to a working context, then refresh.\n[Refresh](command:qlikForge.refresh)",
+        "when": "!qlikForge.cliMissing && qlikForge.noSpaces"
+      },
+      {
+        "view": "qlikForge.automations",
+        "contents": "qlik-cli was not found on PATH.\nInstall [qlik-cli](https://qlik.dev/toolkits/qlik-cli/) and reload this view, or set a custom path.\n[Set CLI Path](command:qlikForge.setCliPath)\n[Open Settings](command:qlikForge.openSettings)",
+        "when": "qlikForge.cliMissing"
+      },
+      {
+        "view": "qlikForge.automations",
+        "contents": "No automations to show.\nSwitch to a working context, then refresh.\n[Refresh](command:qlikForge.refresh)",
+        "when": "!qlikForge.cliMissing && qlikForge.noAutomations"
+      },
+      {
+        "view": "qlikForge.dataProducts",
+        "contents": "No data products to show.\nSwitch to a working context, then refresh.\n[Refresh](command:qlikForge.refresh)",
+        "when": "qlikForge.hasDataProducts && !qlikForge.cliMissing && qlikForge.noDataProducts"
+      }
+    ],
+    "commands": [
+      {
+        "command": "qlikForge.refresh",
+        "title": "Refresh",
+        "category": "Qlik Forge",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "qlikForge.useContext",
+        "title": "Use Context",
+        "category": "Qlik Forge"
+      },
+      {
+        "command": "qlikForge.connectTenant",
+        "title": "Connect Tenant",
+        "category": "Qlik Forge",
+        "icon": "$(add)"
+      },
+      {
+        "command": "qlikForge.removeContext",
+        "title": "Remove Context",
+        "category": "Qlik Forge",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "qlikForge.cleanUnbuild",
+        "title": "Clean Unbuild",
+        "category": "Qlik Forge"
+      },
+      {
+        "command": "qlikForge.downloadSpace",
+        "title": "Download All Apps in Space",
+        "category": "Qlik Forge",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "qlikForge.updateAllApps",
+        "title": "Update All Downloaded Apps",
+        "category": "Qlik Forge",
+        "icon": "$(sync)"
+      },
+      {
+        "command": "qlikForge.generateGitHubDeployWorkflow",
+        "title": "Generate GitHub Deploy Workflow",
+        "category": "Qlik Forge",
+        "icon": "$(github)"
+      },
+      {
+        "command": "qlikForge.downloadAutomation",
+        "title": "Download Automation",
+        "category": "Qlik Forge",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "qlikForge.downloadAllAutomations",
+        "title": "Download All Automations",
+        "category": "Qlik Forge",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "qlikForge.downloadDataProduct",
+        "title": "Download Data Product",
+        "category": "Qlik Forge",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "qlikForge.downloadAllDataProducts",
+        "title": "Download All Data Products",
+        "category": "Qlik Forge",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "qlikForge.createSemanticLayer",
+        "title": "Create Semantic Layer from Data Product",
+        "category": "Qlik Forge",
+        "icon": "$(symbol-structure)"
+      },
+      {
+        "command": "qlikForge.safeBuild",
+        "title": "Safe Build",
+        "category": "Qlik Forge"
+      },
+      {
+        "command": "qlikForge.testPersonalSandbox",
+        "title": "Test in Personal Sandbox (Build & Reload)",
+        "category": "Qlik Forge",
+        "icon": "$(beaker)"
+      },
+      {
+        "command": "qlikForge.reloadApp",
+        "title": "Reload App",
+        "category": "Qlik Forge"
+      },
+      {
+        "command": "qlikForge.openInspector",
+        "title": "Open Inspector",
+        "category": "Qlik Forge"
+      },
+      {
+        "command": "qlikForge.publishSheet",
+        "title": "Publish Sheet",
+        "category": "Qlik Forge"
+      },
+      {
+        "command": "qlikForge.setCliPath",
+        "title": "Set CLI Path",
+        "category": "Qlik Forge"
+      },
+      {
+        "command": "qlikForge.openSettings",
+        "title": "Open Settings",
+        "category": "Qlik Forge"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "qlikForge.refresh",
+          "when": "view == qlikForge.contexts || view == qlikForge.spacesApps || view == qlikForge.automations || view == qlikForge.dataProducts",
+          "group": "navigation"
+        },
+        {
+          "command": "qlikForge.connectTenant",
+          "when": "view == qlikForge.contexts",
+          "group": "navigation"
+        },
+        {
+          "command": "qlikForge.updateAllApps",
+          "when": "view == qlikForge.spacesApps",
+          "group": "navigation"
+        },
+        {
+          "command": "qlikForge.generateGitHubDeployWorkflow",
+          "when": "view == qlikForge.spacesApps",
+          "group": "1_gitops"
+        },
+        {
+          "command": "qlikForge.downloadAllAutomations",
+          "when": "view == qlikForge.automations",
+          "group": "navigation"
+        },
+        {
+          "command": "qlikForge.downloadAllDataProducts",
+          "when": "view == qlikForge.dataProducts && qlikForge.hasDataProducts",
+          "group": "navigation"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "qlikForge.useContext",
+          "when": "view == qlikForge.contexts && viewItem == context",
+          "group": "inline"
+        },
+        {
+          "command": "qlikForge.removeContext",
+          "when": "view == qlikForge.contexts && viewItem == context",
+          "group": "inline"
+        },
+        {
+          "command": "qlikForge.removeContext",
+          "when": "view == qlikForge.contexts && viewItem == context",
+          "group": "1_modify"
+        },
+        {
+          "command": "qlikForge.downloadSpace",
+          "when": "view == qlikForge.spacesApps && viewItem == space",
+          "group": "inline"
+        },
+        {
+          "command": "qlikForge.downloadSpace",
+          "when": "view == qlikForge.spacesApps && viewItem == space",
+          "group": "1_modify"
+        },
+        {
+          "command": "qlikForge.downloadAutomation",
+          "when": "view == qlikForge.automations && viewItem == automation",
+          "group": "inline"
+        },
+        {
+          "command": "qlikForge.downloadAutomation",
+          "when": "view == qlikForge.automations && viewItem == automation",
+          "group": "1_modify"
+        },
+        {
+          "command": "qlikForge.downloadDataProduct",
+          "when": "view == qlikForge.dataProducts && viewItem == dataProduct && qlikForge.hasDataProducts",
+          "group": "inline"
+        },
+        {
+          "command": "qlikForge.createSemanticLayer",
+          "when": "view == qlikForge.dataProducts && viewItem == dataProduct && qlikForge.hasDataProducts",
+          "group": "inline"
+        },
+        {
+          "command": "qlikForge.downloadDataProduct",
+          "when": "view == qlikForge.dataProducts && viewItem == dataProduct && qlikForge.hasDataProducts",
+          "group": "1_modify"
+        },
+        {
+          "command": "qlikForge.createSemanticLayer",
+          "when": "view == qlikForge.dataProducts && viewItem == dataProduct && qlikForge.hasDataProducts",
+          "group": "1_modify"
+        },
+        {
+          "command": "qlikForge.cleanUnbuild",
+          "when": "view == qlikForge.spacesApps && viewItem == app",
+          "group": "inline@1"
+        },
+        {
+          "command": "qlikForge.safeBuild",
+          "when": "view == qlikForge.spacesApps && viewItem == app",
+          "group": "inline@2"
+        },
+        {
+          "command": "qlikForge.reloadApp",
+          "when": "view == qlikForge.spacesApps && viewItem == app",
+          "group": "inline@3"
+        },
+        {
+          "command": "qlikForge.openInspector",
+          "when": "view == qlikForge.spacesApps && viewItem == app",
+          "group": "inline@4"
+        },
+        {
+          "command": "qlikForge.cleanUnbuild",
+          "when": "view == qlikForge.spacesApps && viewItem == app",
+          "group": "1_modify"
+        },
+        {
+          "command": "qlikForge.safeBuild",
+          "when": "view == qlikForge.spacesApps && viewItem == app",
+          "group": "1_modify"
+        },
+        {
+          "command": "qlikForge.reloadApp",
+          "when": "view == qlikForge.spacesApps && viewItem == app",
+          "group": "1_modify"
+        },
+        {
+          "command": "qlikForge.openInspector",
+          "when": "view == qlikForge.spacesApps && viewItem == app",
+          "group": "1_modify"
+        },
+        {
+          "command": "qlikForge.publishSheet",
+          "when": "view == qlikForge.spacesApps && viewItem == app",
+          "group": "1_modify"
+        },
+        {
+          "command": "qlikForge.testPersonalSandbox",
+          "when": "view == qlikForge.spacesApps && viewItem == app",
+          "group": "1_modify"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "qlikForge.testPersonalSandbox",
+          "when": "resourceFilename =~ /\\.app\\.qvs$/ && resourcePath =~ /qlik cloud[\\\\/]/",
+          "group": "qlikForge"
+        },
+        {
+          "command": "qlikForge.testPersonalSandbox",
+          "when": "explorerResourceIsFolder && resourcePath =~ /apps[\\\\/][^\\\\/]+[\\\\/]src$/",
+          "group": "qlikForge"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "qlikForge.useContext",
+          "when": "false"
+        },
+        {
+          "command": "qlikForge.removeContext",
+          "when": "false"
+        },
+        {
+          "command": "qlikForge.downloadDataProduct",
+          "when": "qlikForge.hasDataProducts"
+        },
+        {
+          "command": "qlikForge.downloadAllDataProducts",
+          "when": "qlikForge.hasDataProducts"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Qlik Forge",
+      "properties": {
+        "qlikForge.cliPath": {
+          "type": "string",
+          "default": "qlik",
+          "description": "Path to the qlik-cli executable. Use an absolute path if `qlik` is not on PATH."
+        },
+        "qlikForge.unbuild.directory": {
+          "type": "string",
+          "default": "",
+          "description": "Layout root for downloads. Empty uses the workspace root, writing apps/<App name>/src and qlik cloud/<App name>.app.qvs. Relative paths resolve from the workspace root."
+        },
+        "qlikForge.unbuild.requireCleanGit": {
+          "type": "boolean",
+          "default": true,
+          "description": "Abort a single-app unbuild, or skip that app in Download All / Update All, when the app source or load script has uncommitted git changes."
+        },
+        "qlikForge.unbuild.stripTimestamps": {
+          "type": "boolean",
+          "default": true,
+          "description": "Strip volatile timestamp and session fields from unbuilt JSON/YAML so git diffs stay stable."
+        },
+        "qlikForge.unbuild.timestampFields": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "createdDate",
+            "modifiedDate",
+            "publishTime",
+            "lastReloadTime",
+            "qLastReloadTime",
+            "qSavedInProductVersion",
+            "modifiedByUserId",
+            "createdByUserId",
+            "qFileTime"
+          ],
+          "description": "JSON/YAML keys removed during post-unbuild cleanup when stripTimestamps is enabled."
+        },
+        "qlikForge.unbuild.redactSecrets": {
+          "type": "boolean",
+          "default": true,
+          "description": "Redact password, secret, token, and API-key fields in unbuilt JSON/YAML."
+        },
+        "qlikForge.build.noReload": {
+          "type": "boolean",
+          "default": true,
+          "description": "Safe Build always passes --no-reload. Reloads go through the Reloads API."
+        },
+        "qlikForge.build.publishSheets": {
+          "type": "boolean",
+          "default": false,
+          "description": "After a successful Safe Build, publish unpublished sheets so they are visible beyond the CLI user."
+        },
+        "qlikForge.reload.pollIntervalMs": {
+          "type": "number",
+          "default": 2000,
+          "description": "Milliseconds between `qlik reload get` polls."
+        },
+        "qlikForge.reload.timeoutMs": {
+          "type": "number",
+          "default": 600000,
+          "description": "Maximum milliseconds to wait for a reload to finish."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p tsconfig.json && tsc -p tsconfig.cli.json && node scripts/build-cli.mjs",
+    "watch": "tsc -watch -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.cli.json --noEmit && tsc -p tsconfig.test.json --noEmit",
+    "lint": "eslint src test --max-warnings=0",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "package": "npm run compile && vsce package --no-dependencies",
+    "vscode:prepublish": "npm run compile"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "@types/vscode": "^1.85.0",
+    "@typescript-eslint/eslint-plugin": "^8.18.1",
+    "@typescript-eslint/parser": "^8.18.1",
+    "@vscode/vsce": "^3.2.1",
+    "eslint": "^9.17.0",
+    "typescript": "^5.7.2",
+    "typescript-eslint": "^8.18.1",
+    "vitest": "^2.1.8"
+  }
+}

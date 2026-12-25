@@ -1,0 +1,5 @@
+connections:
+  - name: Warehouse
+    type: folder
+    password: leaked-secret
+    hostname: warehouse.example.test

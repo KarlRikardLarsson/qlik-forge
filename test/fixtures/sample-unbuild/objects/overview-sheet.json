@@ -1,0 +1,23 @@
+{
+  "qProperty": {
+    "qInfo": { "qId": "sheet-overview", "qType": "sheet" },
+    "qMetaDef": {
+      "title": "Overview",
+      "description": "Main sales sheet",
+      "published": false,
+      "modifiedDate": "2026-04-02T08:00:00.000Z"
+    },
+    "rank": 1,
+    "cells": [
+      { "name": "kpi-revenue", "type": "kpi", "col": 0, "row": 0, "colspan": 6, "rowspan": 4 }
+    ]
+  },
+  "qChildren": [
+    {
+      "qProperty": {
+        "qInfo": { "qId": "kpi-revenue", "qType": "kpi" },
+        "qMetaDef": { "title": "Revenue KPI" }
+      }
+    }
+  ]
+}

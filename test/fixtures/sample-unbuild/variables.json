@@ -1,0 +1,8 @@
+[
+  {
+    "qInfo": { "qId": "v-secret", "qType": "variable" },
+    "qName": "vApiToken",
+    "qDefinition": "token=placeholder",
+    "password": "should-be-redacted"
+  }
+]

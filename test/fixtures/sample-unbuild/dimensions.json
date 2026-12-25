@@ -1,0 +1,27 @@
+[
+  {
+    "qInfo": { "qId": "d-region", "qType": "dimension" },
+    "qDim": {
+      "qFieldDefs": ["Region"],
+      "qFieldLabels": ["Region"],
+      "qGrouping": "N"
+    },
+    "qMetaDef": {
+      "title": "Region",
+      "description": "Sales region",
+      "tags": ["geo"]
+    }
+  },
+  {
+    "qInfo": { "qId": "d-product", "qType": "dimension" },
+    "qDim": {
+      "qFieldDefs": ["Product", "ProductGroup"],
+      "qFieldLabels": ["Product", "Group"]
+    },
+    "qMetaDef": {
+      "title": "Product",
+      "description": "Product drill-down",
+      "tags": ["product"]
+    }
+  }
+]
