@@ -1,0 +1,13 @@
+<!-- Source of icon.png, which is this file at 256x256. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+    <stop stop-color="#33373F"/>
+    <stop offset="1" stop-color="#17191E"/>
+  </linearGradient>
+  <rect width="128" height="128" rx="28" fill="url(#bg)"/>
+  <g transform="translate(20 20) scale(3.667)" fill="none" stroke-linejoin="round">
+    <path d="M11.2 2.6 18.8 7v8.6L11.2 20l-7.6-4.4V7Z" stroke="#F3F1EC" stroke-width="2.4"/>
+    <path d="M10.6 10.7 20.9 21" stroke="#FF8A34" stroke-width="2.4" stroke-linecap="round"/>
+    <path d="M7.4 12.4l5-5" stroke="#FFB04A" stroke-width="3.6"/>
+  </g>
+</svg>
