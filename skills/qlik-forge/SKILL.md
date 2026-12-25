@@ -13,11 +13,12 @@ Use `qlik-forge` for Qlik Cloud app work. Call `qlik-forge ... --json` and read 
 2. `qlik-forge unbuild <appId> --json` to write `apps/<App>/src/` and `qlik cloud/<App>.app.qvs`.
 3. `qlik-forge inspect apps/<App>/src --json` to list master measures, master dimensions, master visualizations, sheets with the fields and expressions of each object, and the load script tabs, connections, sources, and stored files.
 4. Edit the local files.
-5. `qlik-forge compare <appId> --json` to see what differs from the cloud app and which side changed.
-6. `qlik-forge build <appId> --files <path...> --json` to Safe Build only the changed files.
-7. `qlik-forge push-script <appId> --json` after editing `qlik cloud/<App>.app.qvs`. `build` never sends the script.
-8. `qlik-forge reload <appId> --wait --json` only when the load script or data model must run. If it fails, read the end of `error.log` for the cause.
-9. `qlik-forge sandbox <appIdOrName> --json` to push the full local app into a personal sandbox and reload it. This never writes to the development `appId` used by CI.
+5. `qlik-forge check <appIdOrName> --json` after editing. Fix every error before you build (exit 11).
+6. `qlik-forge compare <appId> --json` to see what differs from the cloud app and which side changed.
+7. `qlik-forge build <appId> --files <path...> --json` to Safe Build only the changed files.
+8. `qlik-forge push-script <appId> --json` after editing `qlik cloud/<App>.app.qvs`. `build` never sends the script.
+9. `qlik-forge reload <appId> --wait --json` only when the load script or data model must run. If it fails, read the end of `error.log` for the cause.
+10. `qlik-forge sandbox <appIdOrName> --json` to push the full local app into a personal sandbox and reload it. This never writes to the development `appId` used by CI.
 
 Batch and catalog commands:
 
