@@ -23,7 +23,6 @@ const ALL_OBJECTS = "objects/*.json";
 export interface SafeBuildRequest {
   appId: string;
   directory: string;
-  noReload?: boolean;
   publishSheets?: boolean;
   files?: AppBuildFiles;
   filePaths?: string[];
@@ -59,7 +58,6 @@ export async function safeBuild(
     throw new ForbiddenFileError(forbidden);
   }
 
-  void request.noReload;
   const files = request.files ?? (await resolveBuildFiles(request.directory));
   await assertValidBuildJson(request.directory, files);
   const staged = await stageSelectedObjects(request.directory, files);

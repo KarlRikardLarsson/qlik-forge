@@ -8,7 +8,6 @@ import {
   SandboxSpaceError,
 } from "../core/errors";
 import { StrayAppError } from "../core/build/safeBuild";
-import { SemanticLayerExistsError } from "../core/semantic/scaffold";
 import { EXIT, type ExitCode } from "./exitCodes";
 
 export interface MappedCliError {
@@ -38,9 +37,6 @@ export function mapCliError(error: unknown): MappedCliError {
   }
   if (error instanceof CliNotFoundError) {
     return { code: error.code, message: error.message, exitCode: EXIT.CLI_NOT_FOUND };
-  }
-  if (error instanceof SemanticLayerExistsError) {
-    return { code: error.code, message: error.message, exitCode: EXIT.ERROR };
   }
   if (error instanceof QlikForgeError) {
     return { code: error.code, message: error.message, exitCode: EXIT.ERROR };

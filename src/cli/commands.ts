@@ -12,11 +12,6 @@ import { downloadAllDataProducts, downloadDataProduct } from "../core/dataProduc
 import { DataProductsUnlicensedError } from "../core/errors";
 import { inspectUnbuiltApp } from "../core/inspect/reader";
 import { resolveDownloadPaths } from "../core/layout/manifest";
-import {
-  listDownloadedDataProducts,
-  readDataProductFile,
-  scaffoldSemanticLayer,
-} from "../core/semantic/scaffold";
 import type { BatchSummary, CliExecutor } from "../core/types";
 import { testInPersonalSandbox } from "../core/sandbox/personal";
 import { cleanUnbuild } from "../core/unbuild/pipeline";
@@ -67,8 +62,6 @@ export async function executeCommand(
       return runAutomations(parsed, runtime, workspaceRoot, commandName);
     case "data-products":
       return runDataProducts(parsed, runtime, workspaceRoot, commandName);
-    case "semantic-layer":
-      return runSemanticLayer(parsed, runtime, workspaceRoot, commandName);
     case "sandbox":
       return runSandbox(parsed, runtime, workspaceRoot, commandName);
     default:
@@ -196,7 +189,6 @@ async function runBuild(
   const result = await safeBuild(runtime.cli, {
     appId,
     directory,
-    noReload: true,
     files,
     filePaths: absoluteFiles,
   });
@@ -322,60 +314,6 @@ async function runSandbox(
       .filter((line) => line !== undefined)
       .join("\n"),
   };
-}
-
-async function runSemanticLayer(
-  parsed: ParsedCliArgs,
-  runtime: CommandRuntime,
-  workspaceRoot: string,
-  commandName: string,
-): Promise<CommandResult> {
-  if (parsed.subcommand !== "init") {
-    throw new UsageError("semantic-layer requires init <productIdOrPath>");
-  }
-  const target = parsed.positionals[0];
-  if (!target) {
-    throw new UsageError("semantic-layer init requires a product id or product.json path");
-  }
-  const product = await resolveSemanticProduct(runtime.cli, workspaceRoot, target);
-  const result = await scaffoldSemanticLayer(workspaceRoot, product, { overwrite: parsed.overwrite });
-  return {
-    command: commandName,
-    data: {
-      product: result.product,
-      directory: result.directory,
-      modelPath: result.modelPath,
-      scriptPath: result.scriptPath,
-    },
-  };
-}
-
-async function resolveSemanticProduct(
-  cli: CliExecutor,
-  workspaceRoot: string,
-  target: string,
-) {
-  const absolute = resolve(workspaceRoot, target);
-  const fromFile = await readDataProductFile(absolute);
-  if (fromFile) {
-    return fromFile;
-  }
-  const fromFolder = await readDataProductFile(resolve(absolute, "product.json"));
-  if (fromFolder) {
-    return fromFolder;
-  }
-  const downloaded = (await listDownloadedDataProducts(workspaceRoot)).find(
-    (product) => product.id === target || product.name === target,
-  );
-  if (downloaded) {
-    return downloaded;
-  }
-  await assertDataProductsLicensed(cli);
-  const fetched = await getDataProduct(cli, target);
-  if (!fetched) {
-    throw new Error(`Data product ${target} was not found`);
-  }
-  return fetched;
 }
 
 async function assertDataProductsLicensed(cli: CliExecutor): Promise<void> {

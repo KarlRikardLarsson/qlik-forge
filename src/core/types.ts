@@ -62,16 +62,6 @@ export interface QlikDataProduct {
   readMe?: string;
 }
 
-export const DATA_PRODUCT_TIMESTAMP_FIELDS = [
-  "createdAt",
-  "updatedAt",
-  "activatedAt",
-  "createdDate",
-  "modifiedDate",
-  "publishTime",
-  "lastReloadTime",
-] as const;
-
 export interface DownloadedApp {
   appId: string;
   appName: string;
@@ -157,8 +147,6 @@ export interface UnbuiltAppInspection {
 export interface UnbuildCleanupOptions {
   stripTimestamps: boolean;
   timestampFields: string[];
-  stripVariables: boolean;
-  stripScript: boolean;
   redactSecrets: boolean;
 }
 

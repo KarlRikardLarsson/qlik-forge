@@ -83,10 +83,6 @@ export class QlikCliRunner implements CliExecutor {
   }
 }
 
-export function formatCliInvocation(args: string[]): string {
-  return formatRedactedCliInvocation(args);
-}
-
 export function combinedOutput(result: CliResult): string {
   return `${result.stdout}\n${result.stderr}`.trim();
 }

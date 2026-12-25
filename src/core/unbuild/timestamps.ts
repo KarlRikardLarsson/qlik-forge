@@ -60,7 +60,3 @@ export function stripTimestampFieldsFromYamlText(
   const normalized = kept.join("\n").replace(/\n*$/, "\n");
   return normalized;
 }
-
-export function stableStringifyJson(value: unknown): string {
-  return `${JSON.stringify(value, null, 2)}\n`;
-}

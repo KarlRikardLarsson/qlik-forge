@@ -38,7 +38,7 @@ Use Qlik Code when you mainly edit script in the IDE. Use Qlik Forge when you ve
 - **Download All Apps in Space** — inline and context-menu action on every space. Continues after a dirty git tree or a failed app and reports succeeded / skipped / failed.
 - **Update All Downloaded Apps** — toolbar button and Command Palette command `Qlik Forge: Update All Downloaded Apps`. Re-unbuilds every app found in `.qlik-forge/manifest.json`, `resource-map.json`, or `apps/*/src`.
 - **Automations view** — list `qlik automation ls` (JSON, with table and `qlik workflows automation` fallback) and download one or all automations to `automations/<Automation name>.json`.
-- **Data Products view** — shown only when the active tenant has Data Products enabled (`qlikForge.hasDataProducts`). Download one or all products, then scaffold a semantic layer.
+- **Data Products view** — shown only when the active tenant has Data Products enabled (`qlikForge.hasDataProducts`). Download one or all products.
 - **Clean Unbuild** — `qlik app unbuild --app <id> --dir "apps/<App name>/src" --no-data`, then layout cleanup.
 - **Git guard** — skip or abort when the app folder or load script has uncommitted edits (`qlikForge.unbuild.requireCleanGit`, default `true`).
 - **Safe Build** — refuse leftover `script.qvs`, `script.txt`, `variables.json`, or `variable.json` under `apps/<App>/src/`, pre-flight `qlik app object properties` with data, `qlik app build --app <id> --no-reload`, then `qlik app ls --name "<id>"` to catch stray apps.
@@ -58,8 +58,6 @@ apps/<App name>/cli-private/         OAuth bot private sheets
 qlik cloud/<App name>.app.qvs        load script
 automations/<Automation name>.json   downloaded automations
 data-products/<Data Product Name>/   product.json, optional README.md and documentation.md
-semantic-layers/<Data Product Name>/ semantic-model.yml plus src/measures.json and src/dimensions.json
-qlik cloud/<Data Product Name> Semantic Layer.app.qvs
 .qlik-forge/manifest.json            downloaded app ids, paths, and optional autoPublish settings
 resource-map.json                    read if present; never rewritten
 ```
@@ -86,20 +84,27 @@ Download cleanup:
 
 ## Install
 
-The simplest install does not require cloning this repository or running `npm install`.
+There is no published release yet, so build the extension from source. You need Node.js 20 or newer.
 
-1. Open [GitHub Releases](https://github.com/KarlRikardLarsson/qlik-forge/releases) and download `qlik-forge-*.vsix`.
-2. Install the file in Cursor or VS Code:
-   - Drag the `.vsix` into the Extensions view, or
-   - Open Extensions, click `...`, then **Install from VSIX...**, or
-   - Run `cursor --install-extension qlik-forge-*.vsix` (or `code --install-extension qlik-forge-*.vsix`).
+```bash
+git clone https://github.com/KarlRikardLarsson/qlik-forge.git
+cd qlik-forge
+npm install
+npm run package
+```
+
+Install the generated `qlik-forge-<version>.vsix` in Cursor or VS Code:
+
+- Drag the file into the Extensions view, or
+- Open Extensions, click `...`, then **Install from VSIX...**, or
+- Run `cursor --install-extension qlik-forge-<version>.vsix` (or `code --install-extension`).
 
 Reload the window if the **Qlik Forge** view does not appear.
 
 ## Quickstart
 
 1. Install qlik-cli. You do not need to run `qlik context init` in a terminal.
-2. Install this extension from a GitHub Release `.vsix` (see [Install](#install)).
+2. Install this extension (see [Install](#install)).
 3. Open the **Qlik Forge** activity bar view and run **Connect Tenant** from the Contexts `+` button, the empty-state button, or the Command Palette (`Qlik Forge: Connect Tenant`).
 4. Enter the tenant URL, confirm the context name, choose **Personal API Key** or **OAuth M2M Client**, and paste the secret into the masked input.
 5. After the connection toast, expand a space and run **Clean Unbuild** on an app, or **Download All Apps in Space**.
@@ -118,23 +123,25 @@ OAuth uses `--oauth-client-id` and `--oauth-client-secret` instead of `--api-key
 
 ## qlik-forge CLI
 
-Agents and CI should call the standalone CLI instead of raw `qlik-cli`. Every command supports `--json`.
+Agents and CI should call the standalone CLI instead of raw `qlik-cli`. Every command supports `--json`. The CLI is not published to npm, so install it from a clone of this repository:
 
 ```bash
+npm install
 npm run compile
-node dist/cli.js --help
-npx qlik-forge unbuild <app-id> --json
-npx qlik-forge inspect "apps/<App name>/src" --json
-npx qlik-forge build <app-id> --files "apps/<App name>/src/measures.json" --json
-npx qlik-forge reload <app-id> --wait --json
-npx qlik-forge sandbox <app-id-or-name> --json
+npm link
+qlik-forge --help
+qlik-forge unbuild <app-id> --json
+qlik-forge inspect "apps/<App name>/src" --json
+qlik-forge build <app-id> --files "apps/<App name>/src/measures.json" --json
+qlik-forge reload <app-id> --wait --json
+qlik-forge sandbox <app-id-or-name> --json
 ```
 
 The bundled skill is `skills/qlik-forge/SKILL.md`. Copy it into Cursor, Claude Code, Codex, or herdr so agents follow `unbuild` → inspect/edit → `build --files` → `reload` only for script or data changes.
 
 Exit codes: `3` dirty git, `4` Access Denied, `5` stray app, `6` forbidden file, `7` unlicensed Data Products, `8` qlik-cli not found, `9` sandbox app is not in the personal space.
 
-## Data Products and semantic layers
+## Data Products
 
 On activation, Connect Tenant, Switch Context, and Refresh, Qlik Forge checks whether Data Products are available. It inspects `qlik license overview --json` when the current user can read it, then probes the Data Products list through `qlik item ls --resourceType dataproduct --json` and `qlik raw get data-governance/data-products --json` if needed. The extension sets `qlikForge.hasDataProducts` from that result. The Data Products view and its menu commands appear only when the context key is true.
 
@@ -143,8 +150,6 @@ Download writes:
 - `data-products/<Data Product Name>/product.json` with id, name, description, spaceId, datasetIds, apiConsumableDatasetIds, glossaryIds, and activation status
 - `README.md` when the product includes a readme
 - `documentation.md` from `qlik data-governance data-product export-documentation` when the product is activated and export is available
-
-**Qlik Forge: Create Semantic Layer from Data Product** works from a sidebar product or a downloaded `product.json`. It asks before overwriting existing files, then writes `semantic-layers/<Data Product Name>/semantic-model.yml`, empty `src/measures.json` and `src/dimensions.json` arrays, and `qlik cloud/<Data Product Name> Semantic Layer.app.qvs`.
 
 Safe Build never passes `--config`, `--script`, `--variables`, `--connections`, `--app-properties`, or `--no-data`. It always passes `--no-reload`. The load script stays in `qlik cloud/` for Qlik Code and review.
 
@@ -215,7 +220,6 @@ Publishing to a managed space is opt-in and runs only after a successful Safe Bu
 | `qlikForge.unbuild.stripTimestamps` | `true` | Remove the volatile fields listed below after unbuild |
 | `qlikForge.unbuild.timestampFields` | exact volatile list | `createdDate`, `modifiedDate`, `publishTime`, `lastReloadTime`, `qLastReloadTime`, `qSavedInProductVersion`, `modifiedByUserId`, `createdByUserId`, `qFileTime` |
 | `qlikForge.unbuild.redactSecrets` | `true` | Blank password/secret/token fields in JSON/YAML |
-| `qlikForge.build.noReload` | `true` | Safe Build always passes `--no-reload` |
 | `qlikForge.build.publishSheets` | `false` | Publish unpublished sheets after a successful build |
 | `qlikForge.reload.pollIntervalMs` | `2000` | Delay between reload status polls |
 | `qlikForge.reload.timeoutMs` | `600000` | Reload wait timeout |
@@ -285,7 +289,7 @@ Vitest covers:
 - Unbuild layout, timestamp cleanup, stale objects, and private-sheet sorting
 - Manifest / `resource-map.json` discovery
 - Automation list parsing and download cleanup
-- Data Products license/capability detection (`true` vs `false`), parsing, download layout, and semantic layer overwrite protection
+- Data Products license/capability detection (`true` vs `false`), parsing, and download layout
 - `qlik-forge` CLI argument parsing, `--json` output, and guardrail exit codes
 - Personal sandbox create/reuse/recreate, shared-space guardrail, reload log reporting, and manifest preservation
 - Batch skip/fail behavior
