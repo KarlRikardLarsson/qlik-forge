@@ -15,6 +15,8 @@ import type { CliExecutor } from "../types";
 import { defaultGitRunner, type GitRunner } from "../unbuild/gitCheck";
 import { isAccessDeniedResult } from "../parsers/access";
 import { cleanUnbuild } from "../unbuild/pipeline";
+import { readSheetIds } from "../unbuild/privateSheets";
+import { discoverDownloadedApps } from "../layout/manifest";
 import { readBaseline, writeBaseline } from "./baseline";
 import { itemsFromFile, readSourceItems, SCRIPT_KEY, scriptItem, type SourceItem, type SourceItemKind } from "./items";
 
@@ -304,10 +306,13 @@ async function downloadCloudCopy(
   const dispose = (): Promise<void> => rm(root, { recursive: true, force: true });
   try {
     const srcDir = join(root, "app", "src");
+    const downloaded = (await discoverDownloadedApps(request.workspaceRoot)).find(({ appId }) => appId === request.appId);
     const scriptPath = join(root, "app", "script.qvs");
     await cleanUnbuild(cli, {
       appId: request.appId,
       appName: "app",
+      spaceId: downloaded?.spaceId,
+      sheetsInFiles: await readSheetIds(join(request.srcDir, "objects")),
       workspaceRoot: root,
       directory: srcDir,
       scriptPath,

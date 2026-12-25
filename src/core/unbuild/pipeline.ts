@@ -1,6 +1,6 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { appScriptGetArgs, appUnbuildArgs, userMeArgs } from "../cli/commands";
+import { appScriptGetArgs, appUnbuildArgs } from "../cli/commands";
 import { combinedOutput, runChecked } from "../cli/runner";
 import { activeTenantHost } from "../context/mismatch";
 import { AccessDeniedError, CliCommandError } from "../errors";
@@ -17,11 +17,10 @@ import { writeBaseline } from "../compare/baseline";
 import { readSourceItems } from "../compare/items";
 import { readResourceMap } from "../layout/resourceMap";
 import { isAccessDeniedResult } from "../parsers/access";
-import { parseUserMe } from "../parsers/user";
-import type { CliExecutor, QlikUser } from "../types";
+import type { CliExecutor } from "../types";
 import { cleanupUnbuiltApp, type CleanupReport } from "./cleanup";
 import { assertCleanGitPaths, type GitRunner } from "./gitCheck";
-import { sortPrivateSheets, type PrivateSheetMove } from "./privateSheets";
+import { leaveOutPrivateSheets, readSheetIds, removePrivateFolder, type LeftOutSheet } from "./privateSheets";
 import { removeStaleObjects, snapshotObjects } from "./staleObjects";
 
 export interface CleanUnbuildRequest {
@@ -32,7 +31,8 @@ export interface CleanUnbuildRequest {
   directory: string;
   scriptPath?: string;
   requireCleanGit: boolean;
-  user?: QlikUser;
+  /** The sheets that are in the person's files already. By default, the ones in the folder. */
+  sheetsInFiles?: ReadonlySet<string>;
 }
 
 export interface CleanUnbuildResult {
@@ -40,7 +40,7 @@ export interface CleanUnbuildResult {
   scriptPath?: string;
   cleanup: CleanupReport;
   staleObjectsRemoved: string[];
-  privateSheetMoves: PrivateSheetMove[];
+  leftOutSheets: LeftOutSheet[];
 }
 
 export async function cleanUnbuild(
@@ -55,21 +55,18 @@ export async function cleanUnbuild(
     await mkdir(dirname(layout.scriptPath), { recursive: true });
   }
 
-  const guardPaths = [
-    layout.srcDir,
-    layout.scriptPath,
-    layout.otherPrivateDir,
-    layout.cliPrivateDir,
-  ].filter((path): path is string => Boolean(path));
+  // Earlier versions kept private sheets there, and git would still upload them.
+  const privateFolders = layout.workspaceRoot
+    ? [OTHER_PRIVATE_DIR, CLI_PRIVATE_DIR].map((name) => join(dirname(layout.srcDir), name))
+    : [];
+  const guardPaths = [layout.srcDir, layout.scriptPath, ...privateFolders].filter((path): path is string => Boolean(path));
   await assertCleanGitPaths(guardPaths, request.requireCleanGit, git);
 
   const objectsDir = join(layout.srcDir, "objects");
   const snapshot = await snapshotObjects(objectsDir);
+  const sheetsInFiles = request.sheetsInFiles ?? (await readSheetIds(objectsDir));
 
-  const [result, user] = await Promise.all([
-    cli.run(appUnbuildArgs(request.appId, layout.srcDir), { timeoutMs: 180_000 }),
-    request.user ?? fetchCurrentUser(cli),
-  ]);
+  const result = await cli.run(appUnbuildArgs(request.appId, layout.srcDir), { timeoutMs: 180_000 });
 
   if (isAccessDeniedResult(result.stdout, result.stderr, result.exitCode)) {
     throw new AccessDeniedError(request.appId, combinedOutput(result));
@@ -82,20 +79,14 @@ export async function cleanUnbuild(
   const scriptPath = await writeLoadScript(cli, request.appId, layout);
   await removeForbiddenSrcFiles(layout.srcDir);
 
-  const privateSheetMoves =
-    layout.otherPrivateDir && layout.cliPrivateDir
-      ? await sortPrivateSheets({
-          objectsDir,
-          otherPrivateDir: layout.otherPrivateDir,
-          cliPrivateDir: layout.cliPrivateDir,
-          user,
-        })
-      : [];
+  // Everything in a personal app is its owner's, and its sheets are usually not public.
+  const isPersonal = !request.spaceId || request.spaceId === "personal";
+  const leftOutSheets = isPersonal
+    ? []
+    : await leaveOutPrivateSheets(cli, request.appId, objectsDir, sheetsInFiles);
+  await Promise.all(privateFolders.map(removePrivateFolder));
 
   const cleanup = await cleanupUnbuiltApp(layout.srcDir);
-  for (const directory of new Set(privateSheetMoves.map((move) => move.destination))) {
-    await cleanupUnbuiltApp(join(dirname(layout.srcDir), directory));
-  }
   await removeForbiddenSrcFiles(layout.srcDir);
 
   if (layout.workspaceRoot && layout.appName && scriptPath) {
@@ -121,16 +112,8 @@ export async function cleanUnbuild(
     scriptPath,
     cleanup,
     staleObjectsRemoved,
-    privateSheetMoves,
+    leftOutSheets,
   };
-}
-
-export async function fetchCurrentUser(cli: CliExecutor): Promise<QlikUser | undefined> {
-  const result = await cli.run(userMeArgs(), { timeoutMs: 20_000 });
-  if (result.exitCode !== 0) {
-    return undefined;
-  }
-  return parseUserMe(result.stdout || result.stderr);
 }
 
 interface ResolvedLayout {
@@ -138,8 +121,6 @@ interface ResolvedLayout {
   appName?: string;
   srcDir: string;
   scriptPath?: string;
-  otherPrivateDir?: string;
-  cliPrivateDir?: string;
 }
 
 function resolveLayout(request: CleanUnbuildRequest): ResolvedLayout {
@@ -150,8 +131,6 @@ function resolveLayout(request: CleanUnbuildRequest): ResolvedLayout {
       appName: request.appName,
       srcDir,
       scriptPath: request.scriptPath ?? appScriptPath(request.workspaceRoot, request.appName),
-      otherPrivateDir: join(dirname(srcDir), OTHER_PRIVATE_DIR),
-      cliPrivateDir: join(dirname(srcDir), CLI_PRIVATE_DIR),
     };
   }
   return {

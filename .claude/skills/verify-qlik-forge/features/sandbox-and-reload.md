@@ -6,6 +6,7 @@ Test in Personal Sandbox builds the local files into a personal copy and reloads
 
 - Build and reload a personal copy
 - Show the log of a failed reload
+- Publish a private sheet
 
 ## How to get to it (user POV)
 
@@ -20,6 +21,7 @@ Preconditions: Stock is downloaded and committed.
 ```
 
 - **Test Stock in the sandbox.** A notification says that `[Sandbox] Stock` reloaded. The copy has the script and both sheets. See `sandbox.png`.
+- **Publish Sheet on Stock.** The list has only the private sheet, and publishes it. See `publish-sheet.png`.
 - **Break the script in the cloud, then Reload App.** The error has a Show Log button.
 - **Click Show Log.** The full log names the failing statement. See `failed-reload-log.png`.
 

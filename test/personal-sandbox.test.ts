@@ -97,6 +97,9 @@ function sandboxCli(options: {
         }),
       };
     }
+    if (args[0] === "user") {
+      return { stdout: '{"id":"me","subject":"auth0|me"}' };
+    }
     if (args[0] === "space" && args[1] === "get") {
       const id = args[2] ?? "";
       return {
@@ -183,6 +186,20 @@ describe("personal sandbox", () => {
     expect(result.sandboxAppId).toBe("sandbox-2");
     const manifest = await readForgeManifest(root);
     expect(manifest.apps[0]?.sandboxAppId).toBe("sandbox-2");
+  });
+
+  it("makes a sandbox of the person's own when the recorded one is someone else's", async () => {
+    // Like the bot user's, or a colleague's that came with git.
+    const theirs = { appGetById: { "sandbox-old": { attributes: { id: "sandbox-old", ownerId: "bot-1", spaceId: "" } } } };
+    const root = await sandboxWorkspace({ sandboxAppId: "sandbox-old" });
+    const cli = sandboxCli({ ...theirs, createId: "sandbox-2" });
+    expect(await testInPersonalSandbox(cli, root, "app-1")).toMatchObject({ created: true, sandboxAppId: "sandbox-2" });
+    expect(cli.invocations().some((call) => / (build|set) /.test(call) && call.includes("sandbox-old"))).toBe(false);
+
+    // The one from an earlier test is used again.
+    const again = await sandboxWorkspace({ sandboxAppId: "sandbox-old" });
+    const found = await testInPersonalSandbox(sandboxCli({ ...theirs, personalAppIds: ["sandbox-1"] }), again, "app-1");
+    expect(found).toMatchObject({ created: false, sandboxAppId: "sandbox-1" });
   });
 
   it("aborts when sandboxAppId points at a shared or managed space", async () => {
