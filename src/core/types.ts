@@ -122,10 +122,43 @@ export interface MasterDimension {
   filePath: string;
 }
 
+export interface ObjectField {
+  label: string;
+  expression: string;
+  /** Set when the object uses a master dimension or master measure. */
+  masterItemId?: string;
+}
+
 export interface SheetObjectSummary {
   id: string;
   type: string;
+  /** The object id when the object has no title. */
   title: string;
+  dimensions: ObjectField[];
+  measures: ObjectField[];
+  /** Set when the object is an instance of a master visualization. */
+  masterObjectId?: string;
+}
+
+export interface MasterObjectSummary extends SheetObjectSummary {
+  description: string;
+  filePath: string;
+}
+
+export interface ScriptSection {
+  title: string;
+  /** First line, counted from 1. */
+  line: number;
+  lineCount: number;
+}
+
+export interface ScriptInspection {
+  filePath: string;
+  lineCount: number;
+  sections: ScriptSection[];
+  connections: string[];
+  reads: string[];
+  writes: string[];
 }
 
 export interface SheetSummary {
@@ -144,6 +177,9 @@ export interface UnbuiltAppInspection {
   measures: MasterMeasure[];
   dimensions: MasterDimension[];
   sheets: SheetSummary[];
+  masterObjects: MasterObjectSummary[];
+  /** Undefined when the app has no local load script. */
+  script?: ScriptInspection;
 }
 
 export interface UnbuildCleanupOptions {

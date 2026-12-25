@@ -35,6 +35,7 @@
   "activationEvents": [
     "onView:qlikForge.contexts",
     "onView:qlikForge.spacesApps",
+    "onView:qlikForge.localFiles",
     "onView:qlikForge.automations",
     "onView:qlikForge.dataProducts",
     "onCommand:qlikForge.refresh",
@@ -66,6 +67,10 @@
           "name": "Spaces & Apps"
         },
         {
+          "id": "qlikForge.localFiles",
+          "name": "Local Files"
+        },
+        {
           "id": "qlikForge.automations",
           "name": "Automations"
         },
@@ -77,6 +82,10 @@
       ]
     },
     "viewsWelcome": [
+      {
+        "view": "qlikForge.localFiles",
+        "contents": "Nothing downloaded to this workspace yet.\nOpen a folder, then use Clean Unbuild on an app or Download All Apps in Space under Spaces & Apps."
+      },
       {
         "view": "qlikForge.contexts",
         "contents": "qlik-cli was not found on PATH.\nInstall [qlik-cli](https://qlik.dev/toolkits/qlik-cli/) and reload this view, or set a custom path.\n[Set CLI Path](command:qlikForge.setCliPath)\n[Open Settings](command:qlikForge.openSettings)",
@@ -215,7 +224,8 @@
       {
         "command": "qlikForge.openInspector",
         "title": "Open Inspector",
-        "category": "Qlik Forge"
+        "category": "Qlik Forge",
+        "icon": "$(inspect)"
       },
       {
         "command": "qlikForge.publishSheet",
@@ -237,7 +247,7 @@
       "view/title": [
         {
           "command": "qlikForge.refresh",
-          "when": "view == qlikForge.contexts || view == qlikForge.spacesApps || view == qlikForge.automations || view == qlikForge.dataProducts",
+          "when": "view == qlikForge.contexts || view == qlikForge.spacesApps || view == qlikForge.localFiles || view == qlikForge.automations || view == qlikForge.dataProducts",
           "group": "navigation"
         },
         {
@@ -370,6 +380,36 @@
         {
           "command": "qlikForge.testPersonalSandbox",
           "when": "view == qlikForge.spacesApps && viewItem == app",
+          "group": "1_modify"
+        },
+        {
+          "command": "qlikForge.openInspector",
+          "when": "view == qlikForge.localFiles && viewItem =~ /^localApp(Unlinked)?$/",
+          "group": "inline"
+        },
+        {
+          "command": "qlikForge.openInspector",
+          "when": "view == qlikForge.localFiles && viewItem =~ /^localApp(Unlinked)?$/",
+          "group": "1_modify"
+        },
+        {
+          "command": "qlikForge.compareWithCloud",
+          "when": "view == qlikForge.localFiles && viewItem == localApp",
+          "group": "1_modify"
+        },
+        {
+          "command": "qlikForge.safeBuild",
+          "when": "view == qlikForge.localFiles && viewItem == localApp",
+          "group": "1_modify"
+        },
+        {
+          "command": "qlikForge.reloadApp",
+          "when": "view == qlikForge.localFiles && viewItem == localApp",
+          "group": "1_modify"
+        },
+        {
+          "command": "qlikForge.testPersonalSandbox",
+          "when": "view == qlikForge.localFiles && viewItem == localApp",
           "group": "1_modify"
         }
       ],

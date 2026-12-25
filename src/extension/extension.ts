@@ -5,6 +5,7 @@ import { Session } from "./session";
 import { AutomationsProvider } from "./views/automationsProvider";
 import { ContextsProvider } from "./views/contextsProvider";
 import { DataProductsProvider, refreshDataProductsCapability } from "./views/dataProductsProvider";
+import { LocalFilesProvider } from "./views/localFilesProvider";
 import { SpacesAppsProvider } from "./views/spacesAppsProvider";
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
@@ -12,6 +13,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const session = new Session(output);
   const contextsProvider = new ContextsProvider(session);
   const spacesAppsProvider = new SpacesAppsProvider(session);
+  const localFilesProvider = new LocalFilesProvider();
   const automationsProvider = new AutomationsProvider(session);
   const dataProductsProvider = new DataProductsProvider(session);
 
@@ -20,6 +22,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     await refreshDataProductsCapability(session);
     contextsProvider.refresh();
     spacesAppsProvider.refresh();
+    localFilesProvider.refresh();
     automationsProvider.refresh();
     dataProductsProvider.refresh();
   };
@@ -28,6 +31,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     output,
     vscode.window.registerTreeDataProvider("qlikForge.contexts", contextsProvider),
     vscode.window.registerTreeDataProvider("qlikForge.spacesApps", spacesAppsProvider),
+    localFilesProvider,
+    vscode.window.registerTreeDataProvider("qlikForge.localFiles", localFilesProvider),
     vscode.window.registerTreeDataProvider("qlikForge.automations", automationsProvider),
     vscode.window.registerTreeDataProvider("qlikForge.dataProducts", dataProductsProvider),
     vscode.workspace.onDidChangeConfiguration((event) => {

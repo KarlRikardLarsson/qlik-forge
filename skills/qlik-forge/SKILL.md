@@ -11,7 +11,7 @@ Use `qlik-forge` for Qlik Cloud app work. Call `qlik-forge ... --json` and read 
 
 1. `qlik-forge contexts ls --json` and `qlik-forge contexts use <name> --json` if needed.
 2. `qlik-forge unbuild <appId> --json` to write `apps/<App>/src/` and `qlik cloud/<App>.app.qvs`.
-3. `qlik-forge inspect apps/<App>/src --json` to list master measures, master dimensions, and sheets.
+3. `qlik-forge inspect apps/<App>/src --json` to list master measures, master dimensions, master visualizations, sheets with the fields and expressions of each object, and the load script tabs, connections, sources, and stored files.
 4. Edit the local files.
 5. `qlik-forge compare <appId> --json` to see what differs from the cloud app and which side changed.
 6. `qlik-forge build <appId> --files <path...> --json` to Safe Build only the changed files.
