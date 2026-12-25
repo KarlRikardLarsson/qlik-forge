@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Generate GitHub Deploy Workflow** adds the workflow to the repository in a pull request that contains only that file. Before, you had to commit and push it yourself. Your branch and your other changes stay as they are. If GitHub refuses the pull request, the file is written to the open folder as before.
+
 ## 0.13.1
 
 - Fix app checks showing errors on normal apps. The list of charts that every sheet stores is no longer taken for a missing master visualization.
