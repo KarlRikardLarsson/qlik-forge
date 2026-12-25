@@ -30,7 +30,7 @@ Use Node.js 20 or newer.
 - Never log API keys, OAuth client secrets, or unredacted `qlik context create` arguments.
 - Add or update unit tests for parser, cleanup, layout, pre-flight, batch, automation, data product, CLI, tenant connection, GitHub deploy workflow, and inspector changes.
 - Keep the Data Products view hidden unless `qlikForge.hasDataProducts` is true. Do not show a license error popup when the tenant lacks Data Products.
-- Run `npm run typecheck`, `npm run lint`, and `npm test` before opening a pull request.
+- Run `npm run typecheck`, `npm run lint`, and `npm test` before opening a pull request. To run them all at once, as CI does, use `scripts/parallel.sh "npm run typecheck" "npm run lint" "npm test"`.
 
 ## Pull requests
 

@@ -5,19 +5,53 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
+# A new push to a pull request cancels the run it replaces. Runs on main always finish.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
 jobs:
-  build:
+  # Starting a runner and installing packages takes longer than any single check,
+  # so each job runs its checks at the same time instead of using a runner for each.
+  check:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Oldest supported version, and the one the release workflow uses.
+          # vsce runs the vscode:prepublish script, which compiles out/ and dist/.
+          - name: test and package (node 20)
+            node: 20
+            run: >-
+              scripts/parallel.sh
+              "npm test"
+              "npx vsce package --no-dependencies && node dist/cli.js --help"
+          - name: typecheck, lint and test (node 24)
+            node: 24
+            run: >-
+              scripts/parallel.sh
+              "npm run typecheck"
+              "npm run lint"
+              "npm test"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
-          cache: npm
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm run lint
-      - run: npm test
-      - run: npm run compile
-      - run: node dist/cli.js --help
-      - run: npx vsce package --no-dependencies
+          node-version: ${{ matrix.node }}
+      # Reuses the installed packages when neither package file has changed.
+      # Matches exactly or not at all, so a change always gets a clean npm ci.
+      - uses: actions/cache@v4
+        id: modules
+        with:
+          path: node_modules
+          key: modules-${{ runner.os }}-${{ runner.arch }}-node${{ matrix.node }}-${{ hashFiles('package.json', 'package-lock.json') }}
+      - if: steps.modules.outputs.cache-hit != 'true'
+        run: npm ci --no-audit --no-fund
+      - name: Run checks
+        run: ${{ matrix.run }}
