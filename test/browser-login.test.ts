@@ -81,6 +81,8 @@ describe("browser login", () => {
     await renew(TENANT, { id: "c", secret: "s", scope: "" }, "refresh-1", fetcher);
     expect(sent[0]).toEqual({ client_id: "c", client_secret: "s", grant_type: "refresh_token", refresh_token: "refresh-1" });
     expect(() => loginOrigin("http://my-tenant.eu.qlikcloud.com")).toThrow("https://");
+    expect(() => loginOrigin("http://127.0.0.example.com")).toThrow("https://");
+    expect(loginOrigin("http://127.0.0.2:80/x")).toBe("http://127.0.0.2");
   });
 
   it("gives qlik-cli the token in a private file, and deletes it", async () => {
