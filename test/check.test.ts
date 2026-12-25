@@ -89,6 +89,26 @@ describe("app checks", () => {
     expect((await check()).findings.map((item) => item.rule)).toEqual(["missing-master-item"]);
   });
 
+  it("does not take the child list of a sheet for a reference, and never fails on a reference", async () => {
+    const childList = { qData: { title: "/title", qExtendsId: "/qExtendsId", qLibraryId: "/qLibraryId" } };
+    for (const id of ["s1", "s2"]) {
+      await put(`apps/Sälj/src/objects/${id}.json`, {
+        qProperty: { qInfo: { qId: id, qType: "sheet" }, qChildListDef: childList },
+        qChildren: [
+          { qProperty: { qInfo: { qId: `${id}-a` }, qExtendsId: "viz" } },
+          { qProperty: { qInfo: { qId: `${id}-b` }, qMeasures: [{ qLibraryId: "deleted" }] } },
+        ],
+      });
+    }
+    await put("apps/Sälj/src/objects/viz.json", { qProperty: { qInfo: { qId: "viz", qType: "masterobject" } } });
+    const { exitCode, findings } = await check();
+    expect(exitCode).toBe(0);
+    expect(findings.map((item) => [item.severity, item.message.match(/\((.*)\)/)?.[1]])).toEqual([
+      ["warning", "deleted"],
+      ["warning", "deleted"],
+    ]);
+  });
+
   it("reports only new problems with --since, and leaves the repository as it was", async () => {
     const git = (...args: string[]): string =>
       execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
@@ -96,6 +116,7 @@ describe("app checks", () => {
         encoding: "utf8",
       });
     await put("qlik cloud/Sälj.app.qvs", "SET vPassword = 'old-one';\n");
+    await put("apps/Sälj/src/objects/broken.json", "{");
     git("init", "-q");
     git("add", "-A");
     git("commit", "-qm", "base");
@@ -104,9 +125,13 @@ describe("app checks", () => {
     expect(await check("--since", "HEAD")).toMatchObject({ exitCode: 0, findings: [] });
 
     await put("apps/Sälj/src/measures.json", []);
+    await put("apps/Sälj/src/objects/broken-too.json", "{");
     const { exitCode, findings } = await check("--since", "HEAD");
     expect(exitCode).toBe(11);
-    expect(findings).toMatchObject([{ rule: "missing-master-item", file: "apps/Sälj/src/objects/s1.json" }]);
+    expect(findings.map((item) => [item.rule, item.severity]).sort()).toEqual([
+      ["invalid-json", "error"],
+      ["missing-master-item", "warning"],
+    ]);
     expect(git("worktree", "list").trim().split("\n")).toHaveLength(1);
     expect(JSON.parse((await check("--since", "nope")).stdout).error.code).toBe("GIT_FAILED");
   });
@@ -156,6 +181,13 @@ describe("secrets in load scripts", () => {
     "SET vPassword = 'abc123'; // qlik-forge-ignore",
     "WHERE PasswordStatus = 'Active';",
     "SET vPasswordField = 'Password';",
+    "WHERE Token = 'A1';",
+    "If(\"Token\" = 'A1', 1, 0) as HasToken",
+    "LET vUrl = 'https://example.com/?page=1&token=' & vToken & '&size=10';",
+    `LET vBody = '{"token":"' & vToken & '"}';`,
+    "// The password is stored in the data connection",
+    "SET vGetToken = Peek('Token', 0);",
+    "SET vUseToken = 1;",
   ])("accepts %s", (line) => {
     expect(findScriptSecrets(line)).toEqual([]);
   });
