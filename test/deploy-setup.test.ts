@@ -604,6 +604,7 @@ describe("the command", () => {
     expect(window.showInformationMessage).toHaveBeenCalledWith(
       expect.stringContaining("Opened a pull request"),
       "View Pull Request",
+      "View GitHub Secrets",
     );
     expect(changes(cli)).toEqual([]);
     await expect(access(join(root, GITHUB_DEPLOY_WORKFLOW_PATH))).rejects.toThrow();

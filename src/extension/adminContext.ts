@@ -6,17 +6,24 @@ import { askApiKey, freeContextName, run } from "./prompts";
 import type { Session } from "./session";
 
 const OPEN_FOLDER = "Open Another Folder";
-const WITHOUT_GITHUB = "Continue Without GitHub";
+export const WITHOUT_GITHUB = "Continue Without GitHub";
+
+/** Something that needs no admin, for the list of logins. */
+export interface OtherWay {
+  label: string;
+  detail: string;
+  run: () => Promise<void>;
+}
 
 /** Runs the task with the name of a context that can create OAuth clients in the active tenant. */
-export type AsAdmin = (title: string, task: (contextName: string) => Promise<void>, byHand?: () => Promise<void>) => Promise<void>;
+export type AsAdmin = (title: string, task: (contextName: string) => Promise<void>, others?: OtherWay[]) => Promise<void>;
 
 /**
  * Uses the active context when it is a tenant admin's. Otherwise it says so, and offers the ones on
  * this computer that are, before it asks for a key. The active context changes only if the task does it.
  */
 export function asAdmin(session: Session, refreshAll: () => Promise<void>): AsAdmin {
-  return async (title, task, byHand) => {
+  return async (title, task, others = []) => {
     const found = await run(session, "Checking your login", () => findAdminContexts(session.cli()));
     if (!found) {
       return;
@@ -25,23 +32,23 @@ export function asAdmin(session: Session, refreshAll: () => Promise<void>): AsAd
       await task(found.active);
       return;
     }
-    const choice = await chooseLogin(title, found, Boolean(byHand));
+    const choice = await chooseLogin(title, found, others);
     if (choice?.action === "use") {
       await task(choice.name);
-    } else if (choice?.action === "by-hand") {
-      await byHand?.();
+    } else if (choice?.action === "other") {
+      await choice.way.run();
     } else if (choice) {
       await withNewKey(session, refreshAll, title, found, task);
     }
   };
 }
 
-type LoginChoice = { action: "use"; name: string } | { action: "key" | "by-hand" };
+type LoginChoice = { action: "use"; name: string } | { action: "key" } | { action: "other"; way: OtherWay };
 
 async function chooseLogin(
   title: string,
   { active, host, admins, isClient }: AdminContexts,
-  canDoByHand: boolean,
+  others: OtherWay[],
 ): Promise<LoginChoice | undefined> {
   const items: Array<vscode.QuickPickItem & { choice: LoginChoice }> = [
     ...admins.map((name) => ({
@@ -54,15 +61,7 @@ async function chooseLogin(
       detail: `A tenant admin of ${host} creates one, and pastes it once`,
       choice: { action: "key" },
     },
-    ...(canDoByHand
-      ? [
-          {
-            label: "Set Up by Hand",
-            detail: "Writes the workflow file, and names the GitHub secrets that you add yourself",
-            choice: { action: "by-hand" as const },
-          },
-        ]
-      : []),
+    ...others.map((way) => ({ label: way.label, detail: way.detail, choice: { action: "other" as const, way } })),
   ];
   const picked = await vscode.window.showQuickPick(items, {
     title,

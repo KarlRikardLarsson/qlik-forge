@@ -1,7 +1,6 @@
 import { delimiter } from "node:path";
 import * as vscode from "vscode";
 import { writeLaunchers } from "../core/agents/launcher";
-import { testBrowserLogin } from "./browserLoginTest";
 import { AppChecks } from "./checks";
 import { registerCommands } from "./commands";
 import { disposeComparisons } from "./compare";
@@ -74,7 +73,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       }
     }),
     downloads,
-    vscode.commands.registerCommand("qlikForge.testBrowserLogin", () => testBrowserLogin(session)),
     vscode.commands.registerCommand("qlikForge.checkForUpdates", () => updates.checkNow()),
     vscode.workspace.onDidChangeWorkspaceFolders(() => void refreshAll()),
     // VS Code remembers which sections are open by view id. These ids are newer than 0.10.0,

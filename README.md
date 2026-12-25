@@ -59,8 +59,8 @@ A **team login** is an OAuth client that everyone who works on the apps shares, 
 A tenant admin sets it up once:
 
 1. Open the folder for this tenant's apps. If a tenant is connected, the next step offers it first, and needs no new key.
-2. Run **Create Both**, or **Create Context** and choose **Personal API Key** if you do not use GitHub. Enter the tenant's URL. The button above the key's box opens the tenant, where you [create the key](https://help.qlik.com/en-US/cloud-services/Subsystems/Hub/Content/Sense_Hub/Admin/mc-generate-api-keys.htm).
-3. Choose to create the team login. **Create Both** also lists the GitHub integration, which needs a github.com remote and the [GitHub CLI](https://cli.github.com). Then choose the spaces the team works in.
+2. Run **Create Both**, or **Create Context** and choose **Personal API Key** if you do not use GitHub. Create Both needs the [GitHub CLI](https://cli.github.com). It helps you sign in, and publishes the folder to a private repository if it is not on GitHub yet. Enter the tenant's URL. The button above the key's box opens the tenant, where you [create the key](https://help.qlik.com/en-US/cloud-services/Subsystems/Hub/Content/Sense_Hub/Admin/mc-generate-api-keys.htm).
+3. Choose the spaces the team works in.
 4. Confirm the list of changes. At the end, choose **Copy Team Login**, and save the line in the team's password manager. It holds a secret, so keep it out of chats and git.
 
 This computer then uses the team login. Your API key is only needed to change the setup, so you can delete it in Qlik Cloud when you are done. To do one part later, run **Create Team Login** from the Command Palette, or **Create GitHub Integration**. They use an admin's login that is still on this computer, or ask for a key.
@@ -91,7 +91,6 @@ Right-click an app in the list, or run a command from the Command Palette and pi
 | **Publish Sheet** | Publishes one sheet, or every unpublished sheet |
 | **Switch Tenant** | Switches to, adds, or removes a context. You can also click the tenant in the status bar. |
 | **Create Context**, **Create Both**, **Create Team Login** | See [Create a context](#create-a-context) |
-| **Test Browser Login (Preview)** | Tries a login in the browser instead of an API key, as a tenant admin. It registers a test app in the tenant, and otherwise only reads. |
 | **Set Up AI Agents** | See [AI agents](#ai-agents) |
 | **Create GitHub Integration** | See [Deploy with GitHub Actions](docs/deploy.md) |
 

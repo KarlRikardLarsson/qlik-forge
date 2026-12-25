@@ -1,7 +1,7 @@
 import * as vscode from "vscode";
 import { roleLabels, SHARED_CLIENT_NAME, type ClientSpace } from "../core/cloud/oauthClient";
 import { planTeamLogin, runTeamLogin, type TeamLoginPlan } from "../core/context/teamLogin";
-import { bullets } from "./deploySetup";
+import { bullets } from "./progress";
 import { run } from "./prompts";
 import type { Session } from "./session";
 
