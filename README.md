@@ -43,6 +43,7 @@ Use Qlik Code when you mainly edit script in the IDE. Use Qlik Forge when you ve
 - **Git guard** — skip or abort when the app folder or load script has uncommitted edits (`qlikForge.unbuild.requireCleanGit`, default `true`).
 - **Compare with Cloud** — list the measures, dimensions, objects, and load script that differ from the cloud app, and open a diff for each. Shows whether you or someone in the cloud changed each item.
 - **Safe Build** — list your changes, warn about cloud changes that would be overwritten, and ask before building. Only files with local changes are pushed. Then refuse leftover `script.qvs`, `script.txt`, `variables.json`, or `variable.json` under `apps/<App>/src/`, pre-flight `qlik app object properties` with data, `qlik app build --app <id> --no-reload`, then `qlik app ls --name "<id>"` to catch stray apps.
+- **Push Load Script** — compare `qlik cloud/<App name>.app.qvs` with the script in the cloud, ask, then replace it with `qlik app script set`. The app does not reload until you run **Reload App**.
 - **Test in Personal Sandbox (Build & Reload)** — create or reuse `[Sandbox] <App name>` in your personal space, push the load script plus measures, dimensions, and sheets, then reload. The sandbox app id stays in `.qlik-forge/manifest.json` and is never used by GitHub Actions deploy.
 - **Reload App** — `qlik reload create --appId <id>` with `qlik reload get` polling.
 - **Publish Sheet** — publish unpublished sheets after build.
@@ -115,7 +116,7 @@ Reload the window if the **Qlik Forge** view does not appear.
 3. Open the **Qlik Forge** activity bar view and run **Connect Tenant** from the Contexts `+` button, the empty-state button, or the Command Palette (`Qlik Forge: Connect Tenant`).
 4. Enter the tenant URL, confirm the context name, choose **Personal API Key** or **OAuth M2M Client**, and paste the secret into the masked input.
 5. After the connection toast, expand a space and run **Clean Unbuild** on an app, or **Download All Apps in Space**.
-6. Edit the unbuilt files, then **Safe Build**. Use **Reload App** only when the data model or script must run.
+6. Edit the unbuilt files, then **Safe Build**. If you changed the load script, run **Push Load Script**. Use **Reload App** only when the data model or script must run.
 7. Use **Update All Downloaded Apps** to refresh every app already in the workspace.
 
 Connect Tenant runs:
@@ -140,15 +141,16 @@ qlik-forge --help
 qlik-forge unbuild <app-id> --json
 qlik-forge inspect "apps/<App name>/src" --json
 qlik-forge build <app-id> --files "apps/<App name>/src/measures.json" --json
+qlik-forge push-script <app-id> --json
 qlik-forge reload <app-id> --wait --json
 qlik-forge sandbox <app-id-or-name> --json
 ```
 
 The bundled skill is `skills/qlik-forge/SKILL.md`. Copy it into Cursor, Claude Code, Codex, or herdr so agents follow `unbuild` → inspect/edit → `build --files` → `reload` only for script or data changes.
 
-`build` compares with the cloud app first and exits with `10` if it would overwrite changes you have not downloaded. Run `qlik-forge compare <app-id> --json` to see them, and pass `--force` to build anyway.
+`build` and `push-script` compare with the cloud app first and exit with `10` if they would overwrite changes you have not downloaded. Run `qlik-forge compare <app-id> --json` to see them, and pass `--force` to push anyway.
 
-Exit codes: `3` dirty git, `4` Access Denied, `5` stray app, `6` forbidden file, `7` unlicensed Data Products, `8` qlik-cli not found, `9` sandbox app is not in the personal space, `10` build would overwrite cloud changes.
+Exit codes: `3` dirty git, `4` Access Denied, `5` stray app, `6` forbidden file, `7` unlicensed Data Products, `8` qlik-cli not found, `9` sandbox app is not in the personal space, `10` build or push-script would overwrite cloud changes.
 
 ## Data Products
 
@@ -160,7 +162,7 @@ Download writes:
 - `README.md` when the product includes a readme
 - `documentation.md` from `qlik data-governance data-product export-documentation` when the product is activated and export is available
 
-Safe Build never passes `--config`, `--script`, `--variables`, `--connections`, `--app-properties`, or `--no-data`. It always passes `--no-reload`. The load script stays in `qlik cloud/` for Qlik Code and review.
+Safe Build never passes `--config`, `--script`, `--variables`, `--connections`, `--app-properties`, or `--no-data`. It always passes `--no-reload`. The load script stays in `qlik cloud/`. Only **Push Load Script**, the personal sandbox, and an opted-in deploy workflow send it to an app.
 
 ## Personal Sandbox (Build & Reload)
 
@@ -197,7 +199,7 @@ Publishing to a managed space is opt-in and runs only after a successful Safe Bu
 ```json
 {
   "version": 1,
-  "defaults": { "autoPublish": false },
+  "defaults": { "autoPublish": false, "deployScript": false },
   "apps": [
     {
       "appId": "dev-app-id",
@@ -205,6 +207,7 @@ Publishing to a managed space is opt-in and runs only after a successful Safe Bu
       "srcPath": "apps/Sales/src",
       "scriptPath": "qlik cloud/Sales.app.qvs",
       "autoPublish": true,
+      "deployScript": true,
       "publishedAppId": "published-app-id",
       "targetSpaceId": "managed-space-id"
     }
@@ -217,7 +220,8 @@ Publishing to a managed space is opt-in and runs only after a successful Safe Bu
 - When effective `autoPublish` is `true` and `publishedAppId` is set, the workflow runs `qlik app publish update <appId> --targetId <publishedAppId>`.
 - When effective `autoPublish` is `true` and only `targetSpaceId` is set, the workflow runs `qlik app publish create <appId> --spaceId <targetSpaceId>` for a first publish. After that, set `publishedAppId` so later merges republish the same managed-space app.
 - If `autoPublish` is `true` and neither `publishedAppId` nor `targetSpaceId` is set, the deploy step fails and names the missing manifest fields.
-- Clean Unbuild and Update All Apps preserve existing `defaults`, `autoPublish`, `publishedAppId`, `targetSpaceId`, `sandboxAppId`, and `sandboxAppName` values.
+- Load scripts are deployed only when `deployScript` is `true` for the app, or in `defaults` when the app does not set it. The workflow then runs `qlik app script set` for changed files under `qlik cloud/`. It does not reload the app, and it does not check whether the script changed in the cloud.
+- Clean Unbuild and Update All Apps preserve existing `defaults`, `autoPublish`, `deployScript`, `publishedAppId`, `targetSpaceId`, `sandboxAppId`, and `sandboxAppName` values.
 
 ## Settings
 
@@ -305,7 +309,7 @@ Vitest covers:
 - `qlik app unbuild` is still experimental in qlik-cli and omits bookmarks, media, and some personal content.
 - Connection passwords are not exported by qlik-cli; Qlik Forge still redacts leftover secret-like fields.
 - Sheet publish uses `qlik app object publish` and needs engine access to the app.
-- Safe Build updates objects, measures, and dimensions from `src/`. It does not pass the load script; keep that file in `qlik cloud/`.
+- Safe Build updates objects, measures, and dimensions from `src/`. It does not pass the load script; use Push Load Script for that.
 
 ## License
 

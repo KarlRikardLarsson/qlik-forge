@@ -114,7 +114,8 @@ ${envBlock}
           git diff -z --name-only --diff-filter=d "$BEFORE" "$AFTER" -- \\
             'apps/*/src/measures.json' \\
             'apps/*/src/dimensions.json' \\
-            'apps/*/src/objects/*.json' > /tmp/qlik-changed-files.txt
+            'apps/*/src/objects/*.json' \\
+            'qlik cloud/*.app.qvs' > /tmp/qlik-changed-files.txt
           python3 - <<'PY'
           import json
           import pathlib
@@ -126,8 +127,12 @@ ${envBlock}
               re.compile(r"^apps/([^/]+)/src/objects/[^/]+\\.json$"),
           ]
           apps = {}
+          scripts = []
           for raw in pathlib.Path("/tmp/qlik-changed-files.txt").read_text(encoding="utf-8").split("\\0"):
               path = raw
+              if path.endswith(".app.qvs"):
+                  scripts.append(path)
+                  continue
               for pattern in patterns:
                   match = pattern.match(path)
                   if not match:
@@ -141,7 +146,8 @@ ${envBlock}
                   else:
                       current["objects"].append(path)
           pathlib.Path("/tmp/qlik-changed-apps.json").write_text(json.dumps(list(apps.values())), encoding="utf-8")
-          print(f"Changed apps: {len(apps)}")
+          pathlib.Path("/tmp/qlik-changed-scripts.json").write_text(json.dumps(scripts), encoding="utf-8")
+          print(f"Changed apps: {len(apps)}. Changed load scripts: {len(scripts)}")
           PY
 
       - name: Resolve app ids
@@ -160,6 +166,7 @@ ${envBlock}
           changed = json.loads(pathlib.Path("/tmp/qlik-changed-apps.json").read_text(encoding="utf-8"))
           manifest_apps = []
           manifest_defaults_auto_publish = False
+          manifest_defaults_deploy_script = False
           manifest_path = pathlib.Path(".qlik-forge/manifest.json")
           if manifest_path.exists():
               manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -167,12 +174,31 @@ ${envBlock}
               defaults = manifest.get("defaults") or {}
               if isinstance(defaults.get("autoPublish"), bool):
                   manifest_defaults_auto_publish = defaults.get("autoPublish")
+              manifest_defaults_deploy_script = defaults.get("deployScript") is True
 
           bindings = []
           resource_map_path = pathlib.Path("resource-map.json")
           if resource_map_path.exists():
               resource_map = json.loads(resource_map_path.read_text(encoding="utf-8"))
               bindings = resource_map.get("bindings") or []
+
+          # Load scripts are opt-in, because a script push replaces the whole script.
+          script_by_app = {}
+          for path in json.loads(pathlib.Path("/tmp/qlik-changed-scripts.json").read_text(encoding="utf-8")):
+              entry = next((entry for entry in manifest_apps if same(entry.get("scriptPath"), path)), None)
+              deploy_script = (entry or {}).get("deployScript")
+              if not isinstance(deploy_script, bool):
+                  deploy_script = manifest_defaults_deploy_script
+              if not entry or not entry.get("appId"):
+                  print(f"Not deploying {path}: no app in .qlik-forge/manifest.json has this scriptPath.")
+                  continue
+              if not deploy_script:
+                  print(f"Not deploying {path}: deployScript is not true in .qlik-forge/manifest.json.")
+                  continue
+              script_by_app[entry["appId"]] = path
+              source = entry.get("srcPath") or f"apps/{entry.get('appName')}/src"
+              if not any(same(f"apps/{app['appName']}/src", source) for app in changed):
+                  changed.append({"appName": source.split("/")[1]})
 
           resolved = []
           missing = []
@@ -206,6 +232,7 @@ ${envBlock}
               resolved.append({
                   **app,
                   "appId": app_id,
+                  "scriptPath": script_by_app.get(app_id, ""),
                   "autoPublish": auto_publish,
                   "publishedAppId": (manifest_entry or {}).get("publishedAppId") or "",
                   "targetSpaceId": (manifest_entry or {}).get("targetSpaceId") or "",
@@ -267,7 +294,7 @@ ${authStep}
               auto_publish = "1" if app.get("autoPublish") else "0"
               published_app_id = app.get("publishedAppId") or ""
               target_space_id = app.get("targetSpaceId") or ""
-              print("\\x1f".join([app["appId"], app["appName"], ",".join(flags), objects_dir, auto_publish, published_app_id, target_space_id]))
+              print("\\x1f".join([app["appId"], app["appName"], ",".join(flags), objects_dir, app.get("scriptPath") or "", auto_publish, published_app_id, target_space_id]))
           PY
 
           if [ ! -s /tmp/qlik-deploy-plan.txt ]; then
@@ -279,7 +306,7 @@ ${authStep}
             grep -qiE 'access[[:space:]_-]*denied|access[[:space:]_-]*forbidden|permission[[:space:]_-]*denied|not authorized|unauthorized|you do not have access|insufficient privileges|\\b403\\b'
           }
 
-          while IFS=$'\\x1f' read -r -u 3 APP_ID APP_NAME FLAGS OBJECTS_DIR AUTO_PUBLISH PUBLISHED_APP_ID TARGET_SPACE_ID; do
+          while IFS=$'\\x1f' read -r -u 3 APP_ID APP_NAME FLAGS OBJECTS_DIR SCRIPT_PATH AUTO_PUBLISH PUBLISHED_APP_ID TARGET_SPACE_ID; do
             SRC="apps/\${APP_NAME}/src"
             echo "Safe Build \${APP_NAME} (\${APP_ID})"
 
@@ -331,6 +358,15 @@ ${authStep}
               fi
             fi
 
+            if [ -n "$SCRIPT_PATH" ]; then
+              if ! grep -q '[^[:space:]]' "$SCRIPT_PATH"; then
+                echo "Refusing to push an empty load script: $SCRIPT_PATH"
+                exit 1
+              fi
+              echo "Pushing load script $SCRIPT_PATH. It takes effect at the next reload."
+              ./qlik app script set "$SCRIPT_PATH" --app "$APP_ID"
+            fi
+
             BUILD_ARGS=(app build --app "$APP_ID" --no-reload)
             case ",$FLAGS," in
               *,objects,*) BUILD_ARGS+=(--objects "$OBJECTS_DIR/*.json") ;;
@@ -352,13 +388,15 @@ ${authStep}
 
             if [ "\${#BUILD_ARGS[@]}" -le 5 ]; then
               echo "No changed measures, dimensions, or objects to build for \${APP_NAME}."
-              continue
+              if [ -z "$SCRIPT_PATH" ]; then
+                continue
+              fi
+            else
+              (
+                cd "$SRC"
+                "$ROOT/qlik" "\${BUILD_ARGS[@]}"
+              )
             fi
-
-            (
-              cd "$SRC"
-              "$ROOT/qlik" "\${BUILD_ARGS[@]}"
-            )
 
             if ! STRAY_OUT="$(./qlik app ls --name "$APP_ID" --json --limit 100 2>&1)"; then
               printf '%s\\n' "$STRAY_OUT"
