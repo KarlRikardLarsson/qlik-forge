@@ -118,7 +118,7 @@ describe.skipIf(process.platform === "win32")("generated deploy workflow, execut
     temps.push(root);
     for (const [path, text] of Object.entries(files)) {
       await mkdir(join(root, path, ".."), { recursive: true });
-      await writeFile(join(root, path), text);
+      await writeFile(join(root, path), text, { mode: 0o755 });
     }
     const env = { ...process.env, GITHUB_OUTPUT: join(root, "out") };
     const options = { cwd: root, env, encoding: "utf8" } as const;
@@ -141,6 +141,16 @@ describe.skipIf(process.platform === "win32")("generated deploy workflow, execut
     expect(
       await runStep(json, { ...clean, "apps/Sales/src/objects/broken.json": "{" }),
     ).toMatch(/^failed .*broken\.json/s);
+  });
+
+  it("names the space role and the license when Qlik Cloud refuses an app", async () => {
+    const output = await runStep("Safe Build changed apps", {
+      "qlik-deploy-apps.json": JSON.stringify([{ appId: "app-1", appName: "Sales", measures: true }]),
+      qlik: "#!/bin/sh\necho '403 Forbidden' >&2\nexit 1\n",
+    });
+    expect(output).toMatch(/^failed .*403 Forbidden\nAccess Denied for app app-1\./s);
+    expect(output).toContain("It has the role Can edit");
+    expect(output).toContain("It has a Professional license");
   });
 
   it("resolves app ids from resource-map.json and fails when an app is unknown", async () => {

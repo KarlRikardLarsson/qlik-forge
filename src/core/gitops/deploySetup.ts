@@ -18,6 +18,7 @@ import { isAccessDeniedText } from "../parsers/access";
 import { asArray, asRecord, extractJsonPayload, readString } from "../parsers/json";
 import type { CliExecutor, CliResult } from "../types";
 import { deployClientSignIn, type DeployClientSession, type SignInDeployClient } from "./deployClient";
+import { findLicenseProblem } from "./deployLicense";
 import {
   defaultGitHubCli,
   readGitHubRepository,
@@ -168,6 +169,12 @@ export async function runDeploySetup(
       }
     }
     problems.push(...(await findClosedApps(session, plan, sleep)));
+
+    progress("Checking the client's license");
+    const license = await findLicenseProblem(pinned, session.subject, plan.clientName);
+    if (license) {
+      problems.push(license);
+    }
 
     progress(`Saving secrets in ${plan.repository.name}`);
     const values = [plan.tenantUrl, client.id, client.secret];

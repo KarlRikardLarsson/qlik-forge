@@ -320,6 +320,13 @@ ${authStep}
             grep -qiE 'access[[:space:]_-]*denied|access[[:space:]_-]*forbidden|permission[[:space:]_-]*denied|not authorized|unauthorized|you do not have access|insufficient privileges|\\b403\\b'
           }
 
+          explain_denied() {
+            echo "Access Denied for app \${APP_ID}. Aborting so qlik-cli cannot create an empty junk app."
+            echo "Check two things for the user that this workflow signs in as (for an OAuth client, the user with the client's name):"
+            echo "1. It has the role Can edit in the space of the app."
+            echo "2. It has a Professional license. A new user gets none when all licenses are in use. See Administration > Manage users in Qlik Cloud."
+          }
+
           while IFS=$'\\x1f' read -r -u 3 APP_ID APP_NAME FLAGS OBJECTS_DIR SCRIPT_PATH AUTO_PUBLISH PUBLISHED_APP_ID TARGET_SPACE_ID; do
             SRC="apps/\${APP_NAME}/src"
             echo "Safe Build \${APP_NAME} (\${APP_ID})"
@@ -327,7 +334,7 @@ ${authStep}
             if ! GET_OUT="$(./qlik app get "$APP_ID" --json 2>&1)"; then
               printf '%s\\n' "$GET_OUT"
               if printf '%s\\n' "$GET_OUT" | access_denied; then
-                echo "Access Denied for app \${APP_ID}. Aborting so qlik-cli cannot create an empty junk app."
+                explain_denied
               fi
               exit 1
             fi
@@ -335,13 +342,13 @@ ${authStep}
             if ! PROPS_OUT="$(./qlik app object properties appprops --app "$APP_ID" --json 2>&1)"; then
               if printf '%s\\n' "$PROPS_OUT" | access_denied; then
                 printf '%s\\n' "$PROPS_OUT"
-                echo "Access Denied for app \${APP_ID}. Aborting so qlik-cli cannot create an empty junk app."
+                explain_denied
                 exit 1
               fi
               if ! LIST_OUT="$(./qlik app object ls --app "$APP_ID" --json 2>&1)"; then
                 printf '%s\\n' "$LIST_OUT"
                 if printf '%s\\n' "$LIST_OUT" | access_denied; then
-                  echo "Access Denied for app \${APP_ID}. Aborting so qlik-cli cannot create an empty junk app."
+                  explain_denied
                 fi
                 exit 1
               fi
@@ -366,7 +373,7 @@ ${authStep}
               if ! PROPS_OUT="$(./qlik app object properties "$APPPROPS_ID" --app "$APP_ID" --json 2>&1)"; then
                 printf '%s\\n' "$PROPS_OUT"
                 if printf '%s\\n' "$PROPS_OUT" | access_denied; then
-                  echo "Access Denied for app \${APP_ID}. Aborting so qlik-cli cannot create an empty junk app."
+                  explain_denied
                 fi
                 exit 1
               fi
