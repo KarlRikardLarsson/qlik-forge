@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Fix **Test in Personal Sandbox** stopping with "could not be verified as a personal-space app". Qlik Cloud leaves out the space for apps in the personal space, so Qlik Forge now looks for the app in the list of personal apps. Apps in shared and managed spaces are still refused.
+- A failed sandbox attempt no longer leaves an extra `[Sandbox]` app behind each time. The next attempt reuses the app that was created.
+
 ## 0.11.0
 
 - Add **Set Up AI Agents** and `qlik-forge agents init`: add instructions, a description of the file format, and approval rules to an app repository, so that Claude Code, Cursor, Copilot, and Codex can work in it.

@@ -57,6 +57,7 @@ function sandboxCli(options: {
   appGetById?: Record<string, unknown>;
   spaceTypeById?: Record<string, string>;
   omitSpaceMetadata?: boolean;
+  personalAppIds?: string[];
   reloadGet?: string;
   log?: string;
 } = {}): FakeCli {
@@ -113,7 +114,8 @@ function sandboxCli(options: {
       return { stdout: '{"qInfo":{"qId":"appprops"}}' };
     }
     if (args[0] === "app" && args[1] === "ls") {
-      return { stdout: "[]" };
+      const ids = args.includes("personal") ? (options.personalAppIds ?? []) : [];
+      return { stdout: JSON.stringify(ids.map((id) => ({ resourceId: id, name: "[Sandbox] Sales" }))) };
     }
     if (args[0] === "reload" && args[1] === "create") {
       return { stdout: '{"id":"reload-1","status":"QUEUED","appId":"sandbox-1"}' };
@@ -215,7 +217,47 @@ describe("personal sandbox", () => {
     expect(cli.invocations().some((line) => line.startsWith("app build"))).toBe(false);
   });
 
-  it("aborts when qlik app get does not include personal-space metadata", async () => {
+  it("creates a sandbox when qlik app get has no space metadata", async () => {
+    const root = await sandboxWorkspace();
+    const cli = sandboxCli({ omitSpaceMetadata: true });
+
+    const result = await testInPersonalSandbox(cli, root, "app-1", { reload: false });
+
+    expect(result.created).toBe(true);
+    expect(cli.invocations().some((line) => line.startsWith("app build"))).toBe(true);
+  });
+
+  it("reuses a sandbox without space metadata when it is in the personal app list", async () => {
+    const root = await sandboxWorkspace({ sandboxAppId: "sandbox-1", sandboxAppName: "[Sandbox] Sales" });
+    const cli = sandboxCli({ omitSpaceMetadata: true, personalAppIds: ["other", "sandbox-1"] });
+
+    const result = await testInPersonalSandbox(cli, root, "app-1", { reload: false });
+
+    expect(result.reused).toBe(true);
+  });
+
+  it("reuses the created app after a failed first attempt", async () => {
+    const root = await sandboxWorkspace();
+    const failing = sandboxCli({ missingIds: ["sandbox-1"] });
+    await expect(testInPersonalSandbox(failing, root, "app-1")).rejects.toBeInstanceOf(SandboxSpaceError);
+    expect(failing.invocations().some((line) => line.startsWith("app script set"))).toBe(false);
+
+    const cli = sandboxCli({ omitSpaceMetadata: true, personalAppIds: ["sandbox-1"] });
+    const result = await testInPersonalSandbox(cli, root, "app-1", { reload: false });
+
+    expect(result.sandboxAppId).toBe("sandbox-1");
+    expect(cli.invocations().some((line) => line.startsWith("app create"))).toBe(false);
+  });
+
+  it("refuses a created app that is in a shared space", async () => {
+    const root = await sandboxWorkspace();
+    const cli = sandboxCli({ spaceById: { "sandbox-1": "shared-space-1" } });
+
+    await expect(testInPersonalSandbox(cli, root, "app-1")).rejects.toBeInstanceOf(SandboxSpaceError);
+    expect(cli.invocations().some((line) => line.startsWith("app script set"))).toBe(false);
+  });
+
+  it("aborts when an app without space metadata is not in the personal app list", async () => {
     const root = await sandboxWorkspace({ sandboxAppId: "sandbox-1", sandboxAppName: "[Sandbox] Sales" });
     const cli = sandboxCli({ omitSpaceMetadata: true });
 
