@@ -71,9 +71,9 @@ export function parseTeamLogin(text: string): { tenantUrl: string; clientId: str
   return { tenantUrl: normalizeTenantUrl(url), clientId, clientSecret };
 }
 
-/** Changes nothing. Fails when the active context is not a tenant admin's. */
-export async function planTeamLogin(cli: CliExecutor): Promise<TeamLoginPlan> {
-  const context = (await listContexts(cli)).find((entry) => entry.current);
+/** Changes nothing. Fails when the context, by default the active one, is not a tenant admin's. */
+export async function planTeamLogin(cli: CliExecutor, contextName?: string): Promise<TeamLoginPlan> {
+  const context = (await listContexts(cli)).find(({ name, current }) => (contextName ? name === contextName : current));
   const host = tenantHost(context);
   if (!context?.server || !host) {
     throw new QlikForgeError("NO_TENANT", "Connect to a Qlik Cloud tenant as an admin first.");

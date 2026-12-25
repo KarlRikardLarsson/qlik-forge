@@ -6,13 +6,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deployClientSignIn } from "../src/core/gitops/deployClient";
 import { findLicenseProblem } from "../src/core/gitops/deployLicense";
 import { NotTenantAdminError } from "../src/core/cloud/oauthClient";
-import { planDeploySetup, runDeploySetup, withCurrentClient } from "../src/core/gitops/deploySetup";
+import { planDeploySetup, runDeploySetup, withCurrentClient, WrongFolderError } from "../src/core/gitops/deploySetup";
 import { GitHubAccessError, parseGitHubRemote, type GitHubCli } from "../src/core/gitops/github";
 import { GITHUB_DEPLOY_WORKFLOW_PATH } from "../src/core/gitops/workflow";
 import { openWorkflowPullRequest } from "../src/core/gitops/workflowPullRequest";
 import { writeForgeManifest } from "../src/core/layout/manifest";
 import type { CliResult, DownloadedApp } from "../src/core/types";
 import { setUpGitHubDeploy } from "../src/extension/deploySetup";
+import type { AsAdmin } from "../src/extension/adminContext";
 import type { Session } from "../src/extension/session";
 import { contextTable, FakeCli } from "./helpers/fakeCli";
 
@@ -183,6 +184,27 @@ describe("planning the GitHub setup", () => {
     const plan = await planDeploySetup(tenantCli(), root, fakeGitHub().gh);
     expect(plan.spaces).toEqual([]);
     expect(plan.warnings.join()).toMatch(/Gone was not found.*Mine is in a personal space/);
+  });
+
+  it("stops in a folder of another tenant, before anything is created", async () => {
+    const secrets = ["QLIK_TENANT_URL", "QLIK_OAUTH_CLIENT_ID", "QLIK_OAUTH_CLIENT_SECRET"];
+    const plan = (variables: Record<string, string>, clients: unknown[] = []) => {
+      const cli = tenantCli({ clients } as Tenant);
+      return planDeploySetup(cli, root, fakeGitHub(secrets, undefined, variables).gh).finally(() =>
+        expect(changes(cli)).toEqual([]),
+      );
+    };
+    const shared = { clientId: "client-1", clientName: CLIENT, clientSecrets: [{ hint: "a" }] };
+    const own = { clientId: "client-2", clientName: "Qlik Forge deploy: acme/reports", clientSecrets: [] };
+    await expect(plan({ QLIK_OAUTH_SECRET_HINT: "elsewhere a" }, [shared])).rejects.toThrow(WrongFolderError);
+    await expect(plan({}, [shared])).rejects.toThrow("probably deploys to another tenant");
+    expect((await plan({ QLIK_OAUTH_SECRET_HINT: "client-1 a" }, [shared])).replacedSecrets).toEqual(["a"]);
+    expect((await plan({}, [own])).clientName).toBe(own.clientName);
+
+    await addApps({ appId: "gone", appName: "Gone" });
+    await expect(planDeploySetup(tenantCli(), root, fakeGitHub().gh)).rejects.toThrow("None of the apps");
+    await addApps({ tenant: "other.example" });
+    await expect(planDeploySetup(tenantCli(), root, fakeGitHub().gh)).rejects.toThrow("other.example");
   });
 
   it("stops when the person is not a tenant admin or has no GitHub access", async () => {
@@ -531,6 +553,7 @@ describe("the pull request with the workflow", () => {
 });
 
 describe("the command", () => {
+  const withAdmin: AsAdmin = (_title, task) => task("dev");
   const session = (cli: FakeCli) =>
     ({ cli: () => cli, isCliAvailable: async () => true, log: vi.fn(), showError: vi.fn() }) as unknown as Session;
 
@@ -540,7 +563,7 @@ describe("the command", () => {
     await mkdir(bin);
     await writeFile(
       join(bin, "gh"),
-      `#!/bin/sh\ncase "$*" in\n*actions/secrets*) echo '${JSON.stringify({ secrets: secrets.map((name) => ({ name })) })}' ;;\n*contents/*) echo 'HTTP 404' >&2; exit 1 ;;\n*git/ref/*) echo '{"object":{"sha":"base"}}' ;;\n*git/*) echo '{"sha":"abcdef0123","tree":{"sha":"tree"}}' ;;\n*pulls\\?*) echo '[]' ;;\n*pulls*) ${pulls} ;;\n*) echo '{"full_name":"acme/reports","default_branch":"main"}' ;;\nesac\n`,
+      `#!/bin/sh\ncase "$*" in\n*actions/variables*) echo '{"value":"client-1 old"}' ;;\n*actions/secrets*) echo '${JSON.stringify({ secrets: secrets.map((name) => ({ name })) })}' ;;\n*contents/*) echo 'HTTP 404' >&2; exit 1 ;;\n*git/ref/*) echo '{"object":{"sha":"base"}}' ;;\n*git/*) echo '{"sha":"abcdef0123","tree":{"sha":"tree"}}' ;;\n*pulls\\?*) echo '[]' ;;\n*pulls*) ${pulls} ;;\n*) echo '{"full_name":"acme/reports","default_branch":"main"}' ;;\nesac\n`,
       { mode: 0o755 },
     );
     vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
@@ -551,7 +574,7 @@ describe("the command", () => {
     await installGh();
     await addApps({});
     const cli = tenantCli();
-    await setUpGitHubDeploy(session(cli), root, "1.2.3", async () => true);
+    await setUpGitHubDeploy(session(cli), root, "1.2.3", async () => true, withAdmin);
     const [message, { modal, detail }] = window.showWarningMessage.mock.calls[0] as [
       string,
       { modal: boolean; detail: string },
@@ -574,7 +597,7 @@ describe("the command", () => {
     window.showWarningMessage.mockResolvedValueOnce("Update Workflow Only");
     window.showInformationMessage.mockResolvedValueOnce(undefined);
     const cli = tenantCli(connected);
-    await setUpGitHubDeploy(session(cli), root, "1.2.3", async () => true);
+    await setUpGitHubDeploy(session(cli), root, "1.2.3", async () => true, withAdmin);
     const detail = (window.showWarningMessage.mock.calls[0] as [string, { detail: string }])[1].detail;
     expect(detail).toContain(`Open a pull request that adds only ${GITHUB_DEPLOY_WORKFLOW_PATH}`);
     expect(window.showWarningMessage).toHaveBeenCalledTimes(1);
@@ -592,14 +615,14 @@ describe("the command", () => {
     window.showWarningMessage
       .mockResolvedValueOnce("Update Workflow Only")
       .mockResolvedValueOnce(undefined);
-    await setUpGitHubDeploy(session(tenantCli(connected)), root, "1.2.3", async () => true);
+    await setUpGitHubDeploy(session(tenantCli(connected)), root, "1.2.3", async () => true, withAdmin);
     await access(join(root, GITHUB_DEPLOY_WORKFLOW_PATH));
     expect(window.showWarningMessage.mock.calls[1]![0]).toContain("Commit and push it");
   });
 
   it("does nothing in the wrong tenant", async () => {
     const cli = tenantCli();
-    await setUpGitHubDeploy(session(cli), root, "1.2.3", async () => false);
+    await setUpGitHubDeploy(session(cli), root, "1.2.3", async () => false, withAdmin);
     expect(cli.calls).toEqual([]);
     expect(window.showWarningMessage).not.toHaveBeenCalled();
   });
@@ -608,7 +631,7 @@ describe("the command", () => {
     execFileSync("git", ["remote", "remove", "origin"], { cwd: root });
     window.showWarningMessage.mockResolvedValueOnce("Set Up by Hand");
     window.showQuickPick.mockResolvedValueOnce({ authMode: "api-key" });
-    await setUpGitHubDeploy(session(tenantCli()), root, "1.2.3", async () => true);
+    await setUpGitHubDeploy(session(tenantCli()), root, "1.2.3", async () => true, withAdmin);
     await access(join(root, GITHUB_DEPLOY_WORKFLOW_PATH));
     expect(window.showInformationMessage).toHaveBeenCalledWith(
       expect.stringContaining("Configure GitHub secrets: QLIK_TENANT_URL, QLIK_API_KEY"),

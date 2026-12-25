@@ -1,15 +1,16 @@
 import * as vscode from "vscode";
 import { NotTenantAdminError, roleLabels, SHARED_CLIENT_NAME, type ClientSpace } from "../core/cloud/oauthClient";
-import { findTenantMismatch } from "../core/context/mismatch";
 import { planTeamLogin, runTeamLogin, type TeamLoginPlan } from "../core/context/teamLogin";
 import {
   NO_APPS_WARNING,
   planDeploySetup,
   runDeploySetup,
   withCurrentClient,
+  WrongFolderError,
   type DeploySetupPlan,
 } from "../core/gitops/deploySetup";
 import { GitHubAccessError } from "../core/gitops/github";
+import { askForRightFolder } from "./adminContext";
 import {
   bullets,
   deployWarnings,
@@ -41,13 +42,15 @@ export async function offerTenantSetup(
   refreshAll: () => Promise<void>,
   forgeVersion: string,
   withGitHub: boolean,
+  /** The admin's context. The active one, when a new one was just connected. */
+  adminContext?: string,
 ): Promise<boolean> {
   let teamPlan: TeamLoginPlan;
-  let github: Choice["github"] | string | undefined;
+  let github: Choice["github"] | string | WrongFolderError | undefined;
   try {
     [teamPlan, github] = await withProgress("Checking what you can set up", async () => {
-      const plan = await planTeamLogin(session.cli());
-      return [plan, withGitHub ? await planGitHub(session, plan.tenantHost) : undefined] as const;
+      const plan = await planTeamLogin(session.cli(), adminContext);
+      return [plan, withGitHub ? await planGitHub(session, plan) : undefined] as const;
     });
   } catch (error) {
     if (withGitHub) {
@@ -59,7 +62,14 @@ export async function offerTenantSetup(
     return false;
   }
 
-  const choice = await (withGitHub ? choose(teamPlan, github) : chooseTeamLogin(teamPlan));
+  if (github instanceof WrongFolderError) {
+    if (!(await askForRightFolder(github.message, github.help, true))) {
+      return false;
+    }
+    github = undefined;
+  }
+
+  const choice = await (github ? choose(teamPlan, github) : chooseTeamLogin(teamPlan));
   if (!choice || !(await confirm(teamPlan, choice))) {
     return false;
   }
@@ -68,18 +78,20 @@ export async function offerTenantSetup(
 }
 
 /** The plan for the open folder, or why GitHub cannot be set up from here. */
-async function planGitHub(session: Session, host: string): Promise<{ plan: DeploySetupPlan; root: string } | string> {
+async function planGitHub(
+  session: Session,
+  { contextName }: TeamLoginPlan,
+): Promise<{ plan: DeploySetupPlan; root: string } | WrongFolderError | string> {
   const root = workspaceRoot();
   if (!root) {
     return "No folder is open.";
   }
   try {
-    const recorded = await findTenantMismatch(root, host);
-    if (recorded.length > 0) {
-      return `The apps in the open folder come from ${recorded.join(", ")}.`;
-    }
-    return { plan: await planDeploySetup(session.cli(), root), root };
+    return { plan: await planDeploySetup(session.cli(), root, undefined, contextName), root };
   } catch (error) {
+    if (error instanceof WrongFolderError) {
+      return error;
+    }
     const help = error instanceof GitHubAccessError ? githubHelp(error)?.text : undefined;
     return [errorText(error), help].filter(Boolean).join(" ");
   }
@@ -111,7 +123,7 @@ async function chooseTeamLogin(plan: TeamLoginPlan): Promise<Choice | undefined>
   return spaces && { team: { plan, spaces } };
 }
 
-async function choose(teamPlan: TeamLoginPlan, github: Choice["github"] | string | undefined): Promise<Choice | undefined> {
+async function choose(teamPlan: TeamLoginPlan, github: NonNullable<Choice["github"]> | string): Promise<Choice | undefined> {
   const { existingClient } = teamPlan;
   const items: Array<vscode.QuickPickItem & { part: "team" | "github" }> = [
     {
@@ -144,7 +156,7 @@ async function choose(teamPlan: TeamLoginPlan, github: Choice["github"] | string
   }
   const picked = await vscode.window.showQuickPick(items, {
     title: "Create Both",
-    placeHolder: "Choose what to set up, or press Escape to only connect",
+    placeHolder: "Choose what to set up, or press Escape to stop",
     canPickMany: true,
     ignoreFocusOut: true,
   });

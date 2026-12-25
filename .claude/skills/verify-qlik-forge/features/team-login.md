@@ -22,7 +22,7 @@ Preconditions: one admin context, `demo`, on a simulated tenant that answers OAu
 ```
 
 - **Create it for Development.** The last dialog does not show the secret, and `Tenant: 127-team` is active. `qlik-calls.log` has one `space assignment create`. See `ready.png`.
-- **Run it again as the bot.** The message says to switch to your own login.
+- **Run it again as the bot.** The list offers `demo`, the admin's login.
 - **Add It to More Spaces.** No new secret is created.
 - **Connect as a colleague.** Text that is not a team login is refused. The right line connects. See `colleague-connected.png`.
 - **Create Context without a login.** I Have None of These explains the two ways to get one (`no-login.png`).

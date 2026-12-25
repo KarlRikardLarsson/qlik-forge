@@ -4,6 +4,7 @@ import { NotTenantAdminError, roleLabels, SHARED_CLIENT_NAME } from "../core/clo
 import {
   planDeploySetup,
   runDeploySetup,
+  WrongFolderError,
   type DeploySetupPlan,
   type DeploySetupResult,
 } from "../core/gitops/deploySetup";
@@ -17,6 +18,7 @@ import {
 import { openWorkflowPullRequest, type WorkflowPullRequest } from "../core/gitops/workflowPullRequest";
 import { WorkflowExistsError, writeGitHubDeployWorkflow } from "../core/gitops/write";
 import { getGitStatusForPaths } from "../core/unbuild/gitCheck";
+import { askForRightFolder, type AsAdmin } from "./adminContext";
 import type { Session } from "./session";
 
 const MANUAL = "Set Up by Hand";
@@ -35,6 +37,7 @@ export async function setUpGitHubDeploy(
   root: string,
   forgeVersion: string,
   confirmTenant: () => Promise<boolean>,
+  withAdmin: AsAdmin,
 ): Promise<void> {
   if (!(await session.isCliAvailable())) {
     await offerManualSetup(session, root, forgeVersion, "qlik-cli is not installed.");
@@ -43,11 +46,23 @@ export async function setUpGitHubDeploy(
   if (!(await confirmTenant())) {
     return;
   }
+  await withAdmin(
+    "Create GitHub Integration",
+    (contextName) => connectRepository(session, root, forgeVersion, contextName),
+    () => writeWorkflowByHand(session, root, forgeVersion),
+  );
+}
 
+async function connectRepository(
+  session: Session,
+  root: string,
+  forgeVersion: string,
+  contextName: string,
+): Promise<void> {
   let plan: DeploySetupPlan;
   try {
     plan = await withProgress("Checking Qlik Cloud and GitHub", () =>
-      planDeploySetup(session.cli(), root),
+      planDeploySetup(session.cli(), root, undefined, contextName),
     );
   } catch (error) {
     await handleBlocked(session, root, forgeVersion, error);
@@ -234,6 +249,10 @@ async function handleBlocked(
 ): Promise<void> {
   if (error instanceof NotTenantAdminError || error instanceof GitHubAccessError) {
     await offerManualSetup(session, root, forgeVersion, error.message, githubHelp(error));
+    return;
+  }
+  if (error instanceof WrongFolderError) {
+    await askForRightFolder(error.message, error.help, false);
     return;
   }
   session.showError(error);

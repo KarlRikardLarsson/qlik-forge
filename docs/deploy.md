@@ -10,11 +10,13 @@ Run **Qlik Forge: Create GitHub Integration** from the Command Palette or the `.
 
 You need:
 
-- the Tenant Admin role in the tenant
+- the Tenant Admin role in the tenant. If the team login is active, the command offers an admin's login that is on this computer, or asks for a key
 - the [GitHub CLI](https://cli.github.com), signed in with `gh auth login` to an account that can manage secrets in the repository
 - a repository on github.com as the `origin` remote, with its top folder open
 
 If GitHub refuses the pull request, the command writes the workflow file to the open folder, so that you can commit and push it. The GitHub CLI needs the `workflow` permission to open it: `gh auth refresh -h github.com -s workflow`.
+
+The command stops before it creates anything when the folder or its repository seems to belong to another tenant: the apps were downloaded from another one, none of them are in this one, or the repository already has Qlik secrets that Qlik Forge did not create for this tenant. Open the right folder. To move a repository to another tenant on purpose, or to replace secrets that you added by hand, first delete its secrets that start with `QLIK_` on GitHub.
 
 If something else is missing, the command says what, and offers **Set Up by Hand**. That writes the workflow for **OAuth M2M Secrets** or an **API Key Secret**, and names the GitHub secrets to add.
 

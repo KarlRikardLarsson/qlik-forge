@@ -8,6 +8,7 @@ import { publishSheet, publishUnpublishedSheets } from "../core/build/safeBuild"
 import { listSpaces, useContext } from "../core/catalog";
 import { compareWithCloud } from "../core/compare/cloud";
 import { connectTenant, formatConnectedUser, removeContext } from "../core/context/connect";
+import { findTenantMismatch, tenantHost } from "../core/context/mismatch";
 import { listDataProducts } from "../core/dataProducts/catalog";
 import { downloadAllDataProducts, downloadDataProduct } from "../core/dataProducts/download";
 import { DirtyGitError } from "../core/errors";
@@ -15,6 +16,7 @@ import { resolveDownloadPaths } from "../core/layout/manifest";
 import { testInPersonalSandbox } from "../core/sandbox/personal";
 import type { QlikApp } from "../core/types";
 import { cleanUnbuild } from "../core/unbuild/pipeline";
+import { asAdmin, askForRightFolder } from "./adminContext";
 import { reviewChanges } from "./compare";
 import { readConfig } from "./config";
 import {
@@ -35,7 +37,7 @@ import {
   localRoot,
   workspaceRoot,
 } from "./paths";
-import { pick, pickCloudApp, pickLocalApp, pickTenant, promptConnectTenant, run, runBatch } from "./prompts";
+import { pick, pickCloudApp, pickLocalApp, pickTenant, pickTenantToSetUp, promptConnectTenant, run, runBatch } from "./prompts";
 import type { Session } from "./session";
 import { createTeamLogin } from "./teamLogin";
 import { offerTenantSetup } from "./tenantSetup";
@@ -59,6 +61,7 @@ export interface CommandHosts {
 export function registerCommands(context: vscode.ExtensionContext, { session, refreshAll }: CommandHosts): void {
   const { version: forgeVersion } = context.extension.packageJSON as { version: string };
   const inform = (message: string): void => void vscode.window.showInformationMessage(message);
+  const withAdmin = asAdmin(session, refreshAll);
   const confirmTenant = (appId?: string): Promise<boolean> => confirmFolderTenant(session, refreshAll, appId);
 
   /** The folder to download to, once the user agrees to use it with the active tenant. */
@@ -91,11 +94,42 @@ export function registerCommands(context: vscode.ExtensionContext, { session, re
     }
   };
 
-  /** Connects a tenant. An admin can then create the team login, and with `withGitHub` the GitHub integration. */
+  /** Works in the connected tenant or in another one. An admin can create the team login, and with `withGitHub` the GitHub integration. */
   const createContext = async (withGitHub: boolean): Promise<void> => {
     await session.loadContexts().catch(() => undefined);
     const title = withGitHub ? CREATE_BOTH : CREATE_CONTEXT;
-    const request = await promptConnectTenant(session.contexts(), title, withGitHub);
+    const active = session.tenant();
+    const tenant = active ? await pickTenantToSetUp(title, active) : "another";
+    if (!tenant) {
+      return;
+    }
+
+    let github = withGitHub;
+    /** Asks before anything is created when the open folder is another tenant's. */
+    const acceptTenant = async (host: string | undefined): Promise<boolean> => {
+      const root = workspaceRoot();
+      const recorded = github && root ? await findTenantMismatch(root, host) : [];
+      if (recorded.length === 0) {
+        return true;
+      }
+      github = false;
+      return askForRightFolder(`Its apps were downloaded from ${recorded.join(", ")}, not from ${host}.`, "", true);
+    };
+
+    if (tenant === "connected") {
+      if (await acceptTenant(tenantHost(active))) {
+        await withAdmin(title, async (contextName) => {
+          await (github
+            ? offerTenantSetup(session, refreshAll, forgeVersion, true, contextName)
+            : createTeamLogin(session, refreshAll, contextName));
+        });
+      }
+      return;
+    }
+
+    const request = await promptConnectTenant(session.contexts(), title, withGitHub, (url) =>
+      acceptTenant(tenantHost({ name: "", current: false, server: url })),
+    );
     if (!request) {
       return;
     }
@@ -108,7 +142,7 @@ export function registerCommands(context: vscode.ExtensionContext, { session, re
       session.log(message);
       // Only a person's own login can be an admin's.
       const setUp =
-        request.authMethod === "api-key" && (await offerTenantSetup(session, refreshAll, forgeVersion, withGitHub));
+        request.authMethod === "api-key" && (await offerTenantSetup(session, refreshAll, forgeVersion, github));
       if (!setUp && !(await warnWithoutSpaces(request.authMethod === "oauth", message))) {
         inform(message);
       }
@@ -289,7 +323,7 @@ export function registerCommands(context: vscode.ExtensionContext, { session, re
 
     createTeamLogin: async () => {
       if (await hasContext("The team login", CREATE_CONTEXT, "connectTenant")) {
-        await createTeamLogin(session, refreshAll);
+        await withAdmin("Create Team Login", (contextName) => createTeamLogin(session, refreshAll, contextName));
       }
     },
     generateGitHubDeployWorkflow: async () => {
@@ -301,7 +335,7 @@ export function registerCommands(context: vscode.ExtensionContext, { session, re
       if (!(await hasContext("The GitHub integration", CREATE_BOTH, "createContextAndGitHub"))) {
         return;
       }
-      await setUpGitHubDeploy(session, root, forgeVersion, confirmTenant);
+      await setUpGitHubDeploy(session, root, forgeVersion, () => confirmFolderTenant(session, refreshAll, undefined, false), withAdmin);
     },
     setUpAgents: async () => {
       const root = localRoot();
