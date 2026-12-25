@@ -277,6 +277,15 @@ export function licenseOverviewArgs(): string[] {
   return ["license", "overview", "--json"];
 }
 
+export function licenseAssignmentListArgs(): string[] {
+  return ["license", "assignment", "ls", "--json", "--limit", LIST_LIMIT];
+}
+
+/** Whether Qlik Cloud gives new users a license automatically. */
+export function licenseSettingsArgs(): string[] {
+  return ["license", "settings", "ls", "--json"];
+}
+
 export function dataProductListProbeArgs(): string[] {
   return ["data-governance", "data-product", "ls", "--json"];
 }
