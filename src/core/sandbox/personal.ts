@@ -55,7 +55,7 @@ export async function resolveSandboxApp(
 ): Promise<DownloadedApp> {
   const apps = await discoverDownloadedApps(workspaceRoot);
   const normalized = typeof selector === "string" ? selectorFromToken(selector) : selector;
-  const match = apps.find((app) => matchesSelector(workspaceRoot, app, normalized));
+  const match = findSandboxMatch(workspaceRoot, apps, normalized);
   if (!match) {
     throw new Error(
       "Could not resolve a downloaded app from .qlik-forge/manifest.json. Unbuild the app first, then retry Test in Personal Sandbox.",
@@ -278,26 +278,45 @@ function selectorFromToken(token: string): SandboxSelector {
   return { appId: token, appName: token, path: token };
 }
 
-function matchesSelector(workspaceRoot: string, app: DownloadedApp, selector: SandboxSelector): boolean {
-  if (selector.appId && (app.appId === selector.appId || app.sandboxAppId === selector.appId)) {
-    return true;
+function findSandboxMatch(
+  workspaceRoot: string,
+  apps: DownloadedApp[],
+  selector: SandboxSelector,
+): DownloadedApp | undefined {
+  const byId = apps.find(
+    (app) =>
+      selector.appId && (app.appId === selector.appId || app.sandboxAppId === selector.appId),
+  );
+  if (byId) {
+    return byId;
   }
-  if (selector.appName && (app.appName === selector.appName || app.sandboxAppName === selector.appName)) {
-    return true;
+  const byPath = apps.find((app) => matchesPath(workspaceRoot, app, selector.path));
+  if (byPath) {
+    return byPath;
   }
-  if (!selector.path) {
+  const byName = apps.filter(
+    (app) =>
+      selector.appName &&
+      (app.appName === selector.appName || app.sandboxAppName === selector.appName),
+  );
+  if (byName.length > 1) {
+    throw new Error(
+      `More than one downloaded app is named ${selector.appName}. Use the app id: ${byName.map((app) => app.appId).join(", ")}`,
+    );
+  }
+  return byName[0];
+}
+
+function matchesPath(workspaceRoot: string, app: DownloadedApp, path?: string): boolean {
+  if (!path) {
     return false;
   }
   const relative = toPosixPath(
-    selector.path.startsWith(workspaceRoot)
-      ? relativeWorkspacePath(workspaceRoot, selector.path)
-      : selector.path,
+    path.startsWith(workspaceRoot) ? relativeWorkspacePath(workspaceRoot, path) : path,
   ).replace(/^\.\//, "");
   return (
     relative === app.srcPath ||
     relative === app.scriptPath ||
-    relative === `apps/${app.appName}/src` ||
-    relative === `qlik cloud/${app.appName}.app.qvs` ||
     relative.endsWith(`/${app.srcPath}`) ||
     relative.endsWith(`/${app.scriptPath}`)
   );

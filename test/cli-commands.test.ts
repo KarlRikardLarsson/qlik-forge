@@ -13,6 +13,7 @@ import {
   assertNoDataFlagAbsent,
   assertSafeBuildArgs,
   automationGetArgs,
+  LIST_LIMIT,
   automationListArgs,
   containsNoDataFlag,
   reloadCreateArgs,
@@ -89,7 +90,7 @@ describe("CLI argument builders", () => {
 
   it("builds user and automation commands", () => {
     expect(userMeArgs()).toEqual(["user", "me", "--json"]);
-    expect(automationListArgs()).toEqual(["automation", "ls", "--json", "--limit", "100"]);
+    expect(automationListArgs()).toEqual(["automation", "ls", "--json", "--limit", LIST_LIMIT]);
     expect(automationGetArgs("auto-1")).toEqual(["automation", "get", "auto-1", "--json"]);
     expect(appListByNameArgs("app-1")).toEqual([
       "app",
@@ -98,7 +99,7 @@ describe("CLI argument builders", () => {
       "app-1",
       "--json",
       "--limit",
-      "100",
+      LIST_LIMIT,
     ]);
     expect(appPublishCreateArgs("app-1", "managed-1")).toEqual([
       "app",
@@ -126,7 +127,7 @@ describe("CLI argument builders", () => {
       "dataproduct",
       "--json",
       "--limit",
-      "100",
+      LIST_LIMIT,
     ]);
     expect(dataProductGetArgs("dp-1")).toEqual([
       "data-governance",

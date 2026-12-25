@@ -7,7 +7,7 @@ import { downloadAllAutomations, downloadAutomation } from "../src/core/automati
 import { parseAutomations } from "../src/core/parsers/automations";
 import { parseUserMe, isOauthBotSubject } from "../src/core/parsers/user";
 import { classifyPrivateSheet, sortPrivateSheets } from "../src/core/unbuild/privateSheets";
-import { discoverDownloadedApps } from "../src/core/layout/manifest";
+import { discoverDownloadedApps, readForgeManifest } from "../src/core/layout/manifest";
 import { sanitizeAppFolderName } from "../src/core/layout/paths";
 import { FakeCli } from "./helpers/fakeCli";
 
@@ -256,5 +256,27 @@ describe("batch app download", () => {
       requireCleanGit: false,
     });
     expect(summary.failed[0]?.reason).toMatch(/No app id/);
+  });
+
+  it("keeps apps with the same name in separate folders", async () => {
+    const root = await tempRoot();
+    const cli = new FakeCli((args) => ({
+      stdout: args[1] === "script" ? `// ${args[4]}\n` : "[]",
+    }));
+    const apps = [
+      { id: "dev-11111-x", name: "Sales" },
+      { id: "prod-2222-y", name: "Sales" },
+    ];
+    const options = { workspaceRoot: root, requireCleanGit: false };
+    await downloadAppBatch(cli, apps, options);
+    await downloadAppBatch(cli, [{ id: "dev-11111-x", name: "Sales renamed" }], options);
+
+    const manifest = await readForgeManifest(root);
+    expect(manifest.apps.map((app) => [app.appId, app.srcPath]).sort()).toEqual([
+      ["dev-11111-x", "apps/Sales/src"],
+      ["prod-2222-y", "apps/Sales (prod-222)/src"],
+    ]);
+    expect(await readFile(join(root, "qlik cloud", "Sales.app.qvs"), "utf8")).toContain("dev-11111-x");
+    expect(await discoverDownloadedApps(root)).toHaveLength(2);
   });
 });

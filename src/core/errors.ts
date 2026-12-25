@@ -46,6 +46,26 @@ export class DirtyGitError extends QlikForgeError {
   }
 }
 
+export class GitCheckError extends QlikForgeError {
+  constructor(targetPath: string, detail: string) {
+    super(
+      "GIT_CHECK_FAILED",
+      `Could not check ${targetPath} for uncommitted git changes: ${detail}. Fix git, or set qlikForge.unbuild.requireCleanGit to false.`,
+    );
+    this.name = "GitCheckError";
+  }
+}
+
+export class InvalidJsonError extends QlikForgeError {
+  readonly files: string[];
+
+  constructor(files: string[]) {
+    super("INVALID_JSON", `Refusing to build invalid JSON: ${files.join(", ")}`);
+    this.name = "InvalidJsonError";
+    this.files = files;
+  }
+}
+
 export class CliCommandError extends QlikForgeError {
   readonly resultMessage: string;
 

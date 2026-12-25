@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { stat } from "node:fs/promises";
 import { dirname } from "node:path";
 import { promisify } from "node:util";
-import { DirtyGitError } from "../errors";
+import { DirtyGitError, GitCheckError } from "../errors";
 import type { GitStatusResult } from "../types";
 
 const execFileAsync = promisify(execFile);
@@ -18,6 +18,7 @@ export const defaultGitRunner: GitRunner = async (args, cwd) => {
       cwd,
       timeout: 15000,
       windowsHide: true,
+      env: { ...process.env, LC_ALL: "C" },
     });
     return { stdout, stderr, exitCode: 0 };
   } catch (error) {
@@ -34,27 +35,7 @@ export async function getGitStatus(
   targetPath: string,
   git: GitRunner = defaultGitRunner,
 ): Promise<GitStatusResult> {
-  const cwd = await nearestExistingDirectory(targetPath);
-  const inside = await git(["rev-parse", "--is-inside-work-tree"], cwd);
-  if (inside.exitCode !== 0 || inside.stdout.trim() !== "true") {
-    return { isRepo: false, clean: true, entries: [] };
-  }
-
-  const status = await git(["status", "--porcelain", "--", targetPath], cwd);
-  if (status.exitCode !== 0) {
-    return { isRepo: true, clean: true, entries: [] };
-  }
-
-  const entries = status.stdout
-    .split(/\r?\n/)
-    .map((line) => line.trimEnd())
-    .filter((line) => line.length > 0);
-
-  return {
-    isRepo: true,
-    clean: entries.length === 0,
-    entries,
-  };
+  return getGitStatusForPaths([targetPath], git);
 }
 
 export async function assertCleanGit(
@@ -76,13 +57,16 @@ export async function getGitStatusForPaths(
 
   const cwd = await nearestExistingDirectory(paths[0] ?? ".");
   const inside = await git(["rev-parse", "--is-inside-work-tree"], cwd);
+  if (inside.exitCode !== 0 && !/not a git repository/i.test(inside.stderr)) {
+    return { isRepo: false, clean: false, entries: [], error: gitErrorDetail(inside) };
+  }
   if (inside.exitCode !== 0 || inside.stdout.trim() !== "true") {
     return { isRepo: false, clean: true, entries: [] };
   }
 
   const status = await git(["status", "--porcelain", "--", ...paths], cwd);
   if (status.exitCode !== 0) {
-    return { isRepo: true, clean: true, entries: [] };
+    return { isRepo: true, clean: false, entries: [], error: gitErrorDetail(status) };
   }
 
   const entries = status.stdout
@@ -106,10 +90,17 @@ export async function assertCleanGitPaths(
   if (!requireCleanGit) {
     return status;
   }
+  if (status.error) {
+    throw new GitCheckError(targetPaths[0] ?? ".", status.error);
+  }
   if (status.isRepo && !status.clean) {
     throw new DirtyGitError(targetPaths[0] ?? ".", status.entries);
   }
   return status;
+}
+
+function gitErrorDetail(result: { stderr: string; exitCode: number }): string {
+  return result.stderr.trim().split(/\r?\n/)[0] || `git exited with ${result.exitCode}`;
 }
 
 async function nearestExistingDirectory(targetPath: string): Promise<string> {

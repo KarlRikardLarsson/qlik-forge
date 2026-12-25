@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Safe Build never falls back to another app's folder. An app without local source must be downloaded first.
+- Give two apps with the same name separate folders, and match manifest entries by app id. The second app is written to `apps/<App name> (<short id>)/src`.
+- Refuse Safe Build when a measures, dimensions, bookmarks, or object file is not valid JSON.
+- Push only the object files passed to `qlik-forge build --files`, and only the changed ones in the generated deploy workflow.
+- Abort a download when git cannot report the state of the working tree, instead of treating it as clean.
+- List more than 100 spaces, apps, automations, and data products.
+- Generated deploy workflow: include app names with non-ASCII characters, publish correctly when only `targetSpaceId` is set, and find apps by their manifest `srcPath`. Run Generate GitHub Deploy Workflow again to update an existing workflow file.
+
 ## 0.8.0
 
 - Add Test in Personal Sandbox (Build & Reload): create or reuse `[Sandbox] <App name>` in the personal space, push script plus measures/dimensions/objects, and reload.

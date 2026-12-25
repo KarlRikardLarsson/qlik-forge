@@ -4,11 +4,11 @@ import { appScriptGetArgs, appUnbuildArgs, userMeArgs } from "../cli/commands";
 import { combinedOutput } from "../cli/runner";
 import { AccessDeniedError, CliCommandError } from "../errors";
 import {
+  CLI_PRIVATE_DIR,
   FORBIDDEN_SRC_FILES,
+  OTHER_PRIVATE_DIR,
   appScriptPath,
   appSrcPath,
-  cliPrivatePath,
-  otherPrivatePath,
   relativeWorkspacePath,
 } from "../layout/paths";
 import { upsertDownloadedApp } from "../layout/manifest";
@@ -143,13 +143,14 @@ interface ResolvedLayout {
 
 function resolveLayout(request: CleanUnbuildRequest): ResolvedLayout {
   if (request.workspaceRoot && request.appName) {
+    const srcDir = request.directory || appSrcPath(request.workspaceRoot, request.appName);
     return {
       workspaceRoot: request.workspaceRoot,
       appName: request.appName,
-      srcDir: request.directory || appSrcPath(request.workspaceRoot, request.appName),
+      srcDir,
       scriptPath: request.scriptPath ?? appScriptPath(request.workspaceRoot, request.appName),
-      otherPrivateDir: otherPrivatePath(request.workspaceRoot, request.appName),
-      cliPrivateDir: cliPrivatePath(request.workspaceRoot, request.appName),
+      otherPrivateDir: join(dirname(srcDir), OTHER_PRIVATE_DIR),
+      cliPrivateDir: join(dirname(srcDir), CLI_PRIVATE_DIR),
     };
   }
   return {
