@@ -1,0 +1,491 @@
+#!/usr/bin/env node
+// Drives the packaged extension and CLI against a simulated tenant. See ../SKILL.md.
+import assert from "node:assert/strict";
+import { execFile, execFileSync, spawn } from "node:child_process";
+import { createWriteStream, existsSync } from "node:fs";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { delimiter, dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import { DEMO, seed } from "./seed.mjs";
+
+const scripts = dirname(fileURLToPath(import.meta.url));
+const repo = resolve(scripts, "../../../..");
+const { values: options, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    vsix: { type: "string" },
+    evidence: { type: "string", default: join(tmpdir(), "verify-qlik-forge-evidence") },
+    latency: { type: "string", default: "150" },
+    keep: { type: "boolean", default: false },
+  },
+});
+const codeServer = process.env.CODE_SERVER ?? "code-server";
+const evidence = resolve(options.evidence);
+
+const journeys = { cli, browse, download, build, sandbox };
+const [action = "run", ...names] = positionals;
+if (action === "doctor") {
+  doctor();
+} else if (action === "run" && names.every((name) => name in journeys)) {
+  doctor();
+  if (!process.exitCode) {
+    await runAll(names.length > 0 ? names : Object.keys(journeys));
+  }
+} else {
+  console.error(`Usage: verify.mjs doctor | run [${Object.keys(journeys).join("] [")}] [--vsix file] [--latency ms] [--evidence dir] [--keep]`);
+  process.exitCode = 2;
+}
+
+function doctor() {
+  const check = (name, test) => {
+    try {
+      console.log(`ok    ${name}: ${test()}`);
+    } catch (error) {
+      console.log(`FAIL  ${name}: ${String(error.message).split("\n")[0]}`);
+      process.exitCode = 1;
+    }
+  };
+  check("node 20 or newer", () => (Number(process.versions.node.split(".")[0]) >= 20 ? process.version : assert.fail(process.version)));
+  check("code-server", () => execFileSync(codeServer, ["--version"], { encoding: "utf8" }).trim().split("\n").at(-1));
+  check("playwright and its browser", () => (existsSync(playwright().chromium.executablePath()) ? "found" : assert.fail("no browser")));
+  check("package", () => (options.vsix ? (existsSync(options.vsix) ? options.vsix : assert.fail("missing")) : "built from this checkout"));
+}
+
+/** Playwright is not a dependency of this repository, so a global install works too. */
+function playwright() {
+  const global = execFileSync("npm", ["root", "-g"], { encoding: "utf8" }).trim();
+  const require = createRequire(import.meta.url);
+  return require(require.resolve("playwright", { paths: [repo, global] }));
+}
+
+async function runAll(selected) {
+  await rm(evidence, { recursive: true, force: true });
+  await mkdir(evidence, { recursive: true });
+  let vsix = options.vsix && resolve(options.vsix);
+  if (!vsix) {
+    vsix = join(evidence, "qlik-forge.vsix");
+    execFileSync("npx", ["vsce", "package", "--no-dependencies", "-o", vsix], { cwd: repo, stdio: "inherit" });
+  }
+  // Each journey has its own editor, folder, and tenant, so they run side by side.
+  const results = await Promise.all(selected.map((name) => runJourney(name, vsix)));
+  await writeFile(join(evidence, "results.json"), JSON.stringify(results, null, 2));
+  for (const { name, passed, seconds, error, timings } of results) {
+    console.log(`${passed ? "PASS" : "FAIL"}  ${name}  ${seconds}s  ${JSON.stringify(timings)}${error ? `\n${error}` : ""}`);
+  }
+  console.log(`Evidence: ${evidence}`);
+  process.exitCode = results.every((result) => result.passed) ? 0 : 1;
+}
+
+async function runJourney(name, vsix) {
+  const started = Date.now();
+  const steps = [];
+  const timings = {};
+  const t = await open(name, vsix, steps, timings);
+  let error;
+  try {
+    await journeys[name](t);
+  } catch (failure) {
+    error = failure.stack;
+    await t.shot("failure").catch(() => undefined);
+  } finally {
+    await writeFile(join(t.evidence, "steps.txt"), `${steps.join("\n")}\n`);
+    await writeFile(join(t.evidence, "qlik-calls.log"), await readFile(join(t.sim, "calls.log"), "utf8").catch(() => ""));
+    await t.close();
+  }
+  return { name, passed: !error, seconds: (Date.now() - started) / 1000, timings, error };
+}
+
+/** A temporary home, workspace, and tenant, with the package installed the way a user installs it. */
+async function open(name, vsix, steps, timings) {
+  const root = await mkdtemp(join(tmpdir(), `verify-qlik-forge-${name}-`));
+  const t = {
+    root,
+    sim: join(root, "tenant"),
+    workspace: join(root, "work"),
+    evidence: join(evidence, name),
+  };
+  await mkdir(t.workspace, { recursive: true });
+  await mkdir(t.evidence, { recursive: true });
+  await seed(t.sim);
+  const env = {
+    ...process.env,
+    HOME: join(root, "home"),
+    QLIK_SIM_DIR: t.sim,
+    QLIK_SIM_LATENCY: options.latency,
+    PATH: `${scripts}${delimiter}${process.env.PATH}`,
+    GIT_CONFIG_COUNT: "2",
+    GIT_CONFIG_KEY_0: "user.name",
+    GIT_CONFIG_VALUE_0: "verify",
+    GIT_CONFIG_KEY_1: "user.email",
+    GIT_CONFIG_VALUE_1: "verify@example.com",
+  };
+  await mkdir(env.HOME, { recursive: true });
+  const git = (...args) => execFileSync("git", args, { cwd: t.workspace, env, encoding: "utf8" });
+  git("init", "-q");
+
+  t.step = (text) => steps.push(`${((Date.now() - begun) / 1000).toFixed(1)}s  ${text}`);
+  const begun = Date.now();
+  t.git = git;
+  t.commit = () => {
+    git("add", "-A");
+    git("commit", "-qm", "verify");
+  };
+  t.path = (file) => join(t.workspace, file);
+  t.read = (file) => readFile(t.path(file), "utf8");
+  t.edit = async (file, from, to) => {
+    const text = await t.read(file);
+    assert.ok(text.includes(from), `${file} does not contain ${from}`);
+    await writeFile(t.path(file), text.replace(from, to));
+    t.step(`edit ${file}: ${from} -> ${to}`);
+  };
+  const cloudFile = (id) => join(t.sim, DEMO, id, "content.json");
+  t.cloud = async (id) => JSON.parse(await readFile(cloudFile(id), "utf8"));
+  t.editCloud = async (id, change) => {
+    const content = await t.cloud(id);
+    change(content);
+    await writeFile(cloudFile(id), JSON.stringify(content));
+    t.step(`someone else edits ${id} in the cloud`);
+  };
+  t.calls = async () =>
+    (await readFile(join(t.sim, "calls.log"), "utf8").catch(() => ""))
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line).args.join(" "));
+  t.time = async (label, task) => {
+    const start = Date.now();
+    const result = await task();
+    timings[label] = Date.now() - start;
+    return result;
+  };
+  t.waitFor = waitFor;
+  t.close = async () => undefined;
+
+  const data = join(root, "code");
+  const extensions = join(root, "extensions");
+  const serverArgs = ["--user-data-dir", data, "--extensions-dir", extensions];
+  await mkdir(join(data, "User"), { recursive: true });
+  await writeFile(
+    join(data, "User", "settings.json"),
+    JSON.stringify({
+      "qlikForge.updates.enabled": false,
+      "workbench.startupEditor": "none",
+      "window.confirmBeforeClose": "never",
+      "telemetry.telemetryLevel": "off",
+    }),
+  );
+  await run(codeServer, [...serverArgs, "--install-extension", vsix], env);
+  const installed = (await readdir(extensions)).find((entry) => entry.startsWith("qlik-forge."));
+  const cliScript = join(extensions, installed, "dist", "cli.js");
+  t.cli = async (...args) => {
+    const result = await new Promise((done) => {
+      execFile(process.execPath, [cliScript, ...args], { cwd: t.workspace, env }, (error, stdout, stderr) =>
+        done({ code: error ? error.code : 0, stdout, stderr }),
+      );
+    });
+    t.step(`qlik-forge ${args.join(" ")} -> exit ${result.code}\n${result.stdout}${result.stderr}`);
+    return { ...result, json: args.includes("--json") ? JSON.parse(result.stdout) : undefined };
+  };
+  t.shot = async () => undefined;
+  let server;
+  let browser;
+  t.close = async () => {
+    await browser?.close();
+    if (server) {
+      process.kill(-server.pid, "SIGTERM");
+      await new Promise((done) => (server.exitCode === null && server.signalCode === null ? server.once("exit", done) : done()));
+    }
+    if (!options.keep) {
+      await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    }
+  };
+
+  /** Starts the editor on the workspace and opens the Qlik Forge view. */
+  t.launch = async () => {
+    const port = await freePort();
+    server = spawn(
+      codeServer,
+      [...serverArgs, "--auth", "none", "--bind-addr", `127.0.0.1:${port}`, "--disable-telemetry", "--disable-update-check", "--disable-workspace-trust", t.workspace],
+      { env, detached: true, stdio: ["ignore", "pipe", "pipe"] },
+    );
+    const log = createWriteStream(join(t.evidence, "server.log"));
+    server.stdout.pipe(log);
+    server.stderr.pipe(log);
+    await waitFor("the editor server", () => fetch(`http://127.0.0.1:${port}/healthz`).then((response) => response.ok, () => false));
+    browser = await playwright().chromium.launch();
+    const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+    page.setDefaultTimeout(30_000);
+    await page.goto(`http://127.0.0.1:${port}/?folder=${encodeURIComponent(t.workspace)}`);
+    drive(t, page);
+    await page.getByRole("tab", { name: "Qlik Forge" }).click();
+    t.step("open the Qlik Forge view");
+  };
+  return t;
+}
+
+/** The actions a user has in the editor, with the names that the user sees. */
+function drive(t, page) {
+  t.page = page;
+  const exact = (text) => new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`);
+  t.row = (name) => page.getByRole("treeitem", { name: exact(name) }).first();
+  t.shot = (name) => page.screenshot({ path: join(t.evidence, `${name}.png`) });
+  t.expand = async (name) => {
+    t.step(`expand ${name}`);
+    await t.row(name).click();
+    await waitFor(`${name} to open`, async () => (await t.row(name).getAttribute("aria-expanded")) === "true");
+  };
+  t.section = async (name) => {
+    t.step(`open the ${name} section`);
+    await page.getByRole("button", { name: `${name} Section` }).click();
+  };
+  t.button = async (row, name) => {
+    t.step(`${row}: button ${name}`);
+    await t.row(row).hover();
+    await t.row(row).getByRole("button", { name }).click();
+  };
+  t.menu = async (row, name) => {
+    t.step(`${row}: right-click, ${name}`);
+    await t.row(row).click({ button: "right" });
+    // The editor ignores a click that comes right after the menu opens, so choose with the keyboard.
+    const item = page.getByRole("menuitem", { name, exact: true });
+    await item.hover();
+    await page.keyboard.press("Enter");
+    await item.waitFor({ state: "detached" });
+  };
+  t.command = async (title) => {
+    t.step(`command palette: ${title}`);
+    await page.keyboard.press("F1");
+    await page.locator(".quick-input-widget input").fill(`>${title}`);
+    await page.locator(".quick-input-list [role=option]").filter({ hasText: title }).first().click();
+  };
+  t.pick = async (text) => {
+    t.step(`pick ${text}`);
+    await page.locator(".quick-input-list [role=option]").filter({ hasText: text }).first().click();
+  };
+  t.dialog = async (contains, button) => {
+    const dialog = page.locator(".monaco-dialog-box");
+    await dialog.waitFor();
+    const text = await dialog.innerText();
+    t.step(`dialog, choose ${button}:\n${text}`);
+    for (const part of [contains].flat()) {
+      assert.ok(text.includes(part), `The dialog does not say "${part}":\n${text}`);
+    }
+    await dialog.getByRole("button", { name: button, exact: true }).click();
+    await dialog.waitFor({ state: "detached" });
+  };
+  t.notice = async (text) => {
+    await page.locator(".notifications-toasts .notification-list-item-message").filter({ hasText: text }).first().waitFor();
+    t.step(`notification: ${text}`);
+  };
+}
+
+/** Commands for agents and CI, with the exit codes and JSON that they rely on. */
+async function cli(t) {
+  const help = await t.cli("--help");
+  assert.match(help.stdout, /^qlik-forge — /);
+  assert.equal((await t.cli("nonsense")).code, 2);
+  assert.deepEqual((await t.cli("contexts", "ls", "--json")).json.data.contexts.map((entry) => entry.name), ["demo", "other"]);
+
+  const space = await t.time("cli downloads a space with 3 apps", () => t.cli("unbuild-space", "s-dev", "--json"));
+  assert.equal(space.code, 0);
+  assert.equal(space.json.data.succeeded.length, 3);
+  const manifest = JSON.parse(await t.read(".qlik-forge/manifest.json"));
+  assert.deepEqual(manifest.apps.map((app) => app.srcPath).sort(), ["apps/Sales (app-sale)/src", "apps/Sales/src", "apps/Stock/src"]);
+  assert.ok(manifest.apps.every((app) => app.tenant === DEMO));
+  const first = manifest.apps.find((app) => app.srcPath === "apps/Sales/src");
+  assert.equal(first.appId, "app-sales", "the first app keeps the plain folder name");
+  for (const gone of ["script.qvs", "variables.json"]) {
+    assert.ok(!existsSync(t.path(`apps/Sales/src/${gone}`)), `${gone} must not stay in src`);
+  }
+  assert.ok(!(await t.read("apps/Sales/src/measures.json")).includes("modifiedDate"));
+  assert.ok(!(await t.read("apps/Sales/src/objects/sheet-1.json")).includes("secret-value"));
+  assert.match(await t.read("qlik cloud/Sales.app.qvs"), /^\/\/ Sales\nLOAD/);
+  t.commit();
+
+  assert.equal((await t.cli("update-all", "--json")).json.data.succeeded.length, 3);
+  assert.equal(t.git("status", "--porcelain"), "", "a second download of the same apps changes nothing");
+  assert.equal((await t.cli("format", "--json")).json.data.filesRewritten.length, 0);
+  assert.equal((await t.cli("check", "--json")).code, 0);
+  assert.equal((await t.cli("inspect", "apps/Sales", "--json")).json.data.sheets.length, 2);
+  assert.deepEqual((await t.cli("compare", "app-sales", "--json")).json.data.changes, []);
+
+  await t.edit("apps/Sales/src/measures.json", "Sum(Amount)", "Sum(Amount) * 2");
+  assert.equal((await t.cli("unbuild", "app-sales", "--json")).code, 3, "local edits stop a download");
+  const files = ["--files", "apps/Sales/src/measures.json", "--json"];
+  assert.equal((await t.cli("build", "app-sales", ...files)).code, 0);
+  assert.equal((await t.cloud("app-sales")).measures.find((item) => item.qInfo.qId === "m-1").qMeasure.qDef, "Sum(Amount) * 2");
+  await t.editCloud("app-sales", (content) => {
+    content.measures.find((item) => item.qInfo.qId === "m-1").qMeasure.qDef = "Sum(Theirs)";
+  });
+  await t.edit("apps/Sales/src/measures.json", "Sum(Amount) * 2", "Sum(Amount) * 3");
+  assert.equal((await t.cli("build", "app-sales", ...files)).code, 10, "cloud edits stop a build");
+  assert.match(JSON.stringify(await t.cloud("app-sales")), /Sum\(Theirs\)/);
+  assert.equal((await t.cli("build", "app-sales", ...files, "--force")).code, 0);
+
+  await t.edit("qlik cloud/Sales.app.qvs", "LOAD *", "LOAD Amount");
+  const script = await t.cli("push-script", "app-sales", "--json");
+  assert.equal(script.code, 12, "a script push needs approval");
+  assert.match(script.json.data.diff, /LOAD Amount/);
+  assert.ok(!(await t.cloud("app-sales")).script.includes("LOAD Amount"));
+  assert.equal((await t.cli("push-script", "app-sales", "--approved", "--json")).code, 0);
+  assert.match((await t.cloud("app-sales")).script, /LOAD Amount/);
+
+  assert.equal((await t.cli("reload", "app-sales", "--wait", "--json")).json.data.status, "SUCCEEDED");
+  assert.equal((await t.cli("sandbox", "app-sales", "--no-reload", "--json")).json.data.sandboxAppName, "[Sandbox] Sales");
+  assert.equal((await t.cli("automations", "pull", "--json")).json.data.succeeded.length, 2);
+  assert.equal((await t.cli("data-products", "pull", "--json")).json.data.succeeded.length, 1);
+  assert.match(await t.read("data-products/Sales Data/documentation.md"), /documentation/);
+  assert.equal((await t.cli("agents", "init", "--json")).code, 0);
+  assert.match(await t.read("AGENTS.md"), /qlik-forge/);
+
+  assert.equal((await t.cli("contexts", "use", "other")).code, 0);
+  assert.equal((await t.cli("build", "app-sales", ...files)).code, 13, "another tenant stops a build");
+  assert.equal((await t.cli("unbuild", "missing-app", "--json")).code, 1);
+}
+
+/** The list of spaces: order, counts, icons, and switching tenant. */
+async function browse(t) {
+  await t.launch();
+  await t.time("open the view until the spaces show", () => t.row("Development").waitFor());
+  const names = await t.page.getByRole("treeitem", { level: 1 }).evaluateAll((rows) => rows.map((row) => row.getAttribute("aria-label")));
+  const position = (name) => names.findIndex((label) => label?.startsWith(name));
+  assert.equal(position("Personal"), 0, names.join(" | "));
+  assert.ok(position("Development") < position("Raw Data") && position("Raw Data") < position("Production"), names.join(" | "));
+  assert.ok(position("Team 2") < position("Team 10"), names.join(" | "));
+  await t.expand("Development");
+  await t.row("Stock").waitFor();
+  await t.shot("spaces");
+  await t.section("Automations");
+  await t.row("Nightly").waitFor();
+  await t.shot("automations");
+
+  await t.command("Qlik Forge: Switch Tenant");
+  await t.pick("other");
+  await t.page.getByText("Tenant: other").waitFor();
+  assert.ok((await t.calls()).includes("context use other"));
+  await t.shot("other-tenant");
+}
+
+/** Download one app, see it marked as local, inspect it, and stop when files have local edits. */
+async function download(t) {
+  await t.launch();
+  await t.expand("Development");
+  await t.time("download one app", async () => {
+    await t.button("Stock", "Download App");
+    await t.notice("Downloaded Stock to");
+  });
+  await waitFor("the row to say local", async () => (await t.row("Stock").innerText()).includes("local"));
+  await t.shot("downloaded");
+  assert.ok(existsSync(t.path("apps/Stock/src/objects/sheet-1.json")));
+  t.commit();
+
+  await t.menu("Stock", "Open Inspector");
+  await t.page.getByRole("tab", { name: "Inspector: Stock" }).waitFor();
+  const inspector = t.page.frameLocator("iframe.webview.ready").frameLocator("#active-frame");
+  await inspector.getByText("Revenue").first().waitFor();
+  await t.shot("inspector");
+
+  await t.edit("apps/Stock/src/measures.json", "Sum(Amount)", "Sum(Mine)");
+  await t.menu("Stock", "Download App");
+  await t.notice("Uncommitted git changes");
+  assert.match(await t.read("apps/Stock/src/measures.json"), /Sum\(Mine\)/);
+
+  // Broken JSON shows as an error on the row and in the Problems panel.
+  await t.edit("apps/Stock/src/dimensions.json", "[", "");
+  await waitFor("the row to show the error", async () => (await t.row("Stock").innerText()).includes("1 error"));
+  await t.shot("app-check");
+}
+
+/** Safe Build and Push Load Script: name the tenant, warn about cloud edits, and change nothing before Yes. */
+async function build(t) {
+  assert.equal((await t.cli("unbuild", "app-sales", "--json")).code, 0);
+  t.commit();
+  await t.launch();
+  await t.expand("Development");
+  await waitFor("the row to say local", async () => (await t.row("Sales").innerText()).includes("local"));
+
+  await t.edit("apps/Sales/src/measures.json", "Sum(Amount)", "Sum(Amount) * 2");
+  await t.button("Sales", "Safe Build");
+  await t.dialog(["Safe Build Sales to demo?", "Revenue"], "Cancel");
+  assert.ok(!(await t.calls()).some((call) => call.startsWith("app build")), "Cancel must not build");
+  await t.button("Sales", "Safe Build");
+  await t.time("build after the confirmation", async () => {
+    await t.dialog("Safe Build Sales to demo?", "Build");
+    await t.notice("Built Sales in demo");
+  });
+  assert.match(JSON.stringify(await t.cloud("app-sales")), /Sum\(Amount\) \* 2/);
+  await t.shot("built");
+
+  await t.editCloud("app-sales", (content) => {
+    content.objects["sheet-1"].qProperty.qMetaDef.title = "Theirs";
+  });
+  await t.edit("apps/Sales/src/objects/sheet-1.json", "Sales overview", "Mine");
+  await t.button("Sales", "Safe Build");
+  await t.dialog("Changed in the cloud since your last download", "Cancel");
+  assert.match(JSON.stringify(await t.cloud("app-sales")), /Theirs/);
+
+  await t.edit("qlik cloud/Sales.app.qvs", "LOAD *", "LOAD Amount");
+  await t.menu("Sales", "Push Load Script");
+  await t.dialog("Push the load script to Sales in demo?", "Push");
+  await t.notice("Pushed the load script");
+  assert.match((await t.cloud("app-sales")).script, /LOAD Amount/);
+
+  // The folder belongs to demo, so another tenant gets a question first.
+  await t.cli("contexts", "use", "other");
+  await t.button("Sales", "Safe Build");
+  await t.dialog(["This folder belongs to another tenant", DEMO], "Cancel");
+  await t.shot("after-tenant-warning");
+}
+
+/** Build and reload a personal copy, then a reload that fails. */
+async function sandbox(t) {
+  assert.equal((await t.cli("unbuild", "app-stock", "--json")).code, 0);
+  t.commit();
+  await t.launch();
+  await t.expand("Development");
+  await waitFor("the row to say local", async () => (await t.row("Stock").innerText()).includes("local"));
+  await t.menu("Stock", "Test in Personal Sandbox (Build & Reload)");
+  await t.notice("Sandbox [Sandbox] Stock reloaded (SUCCEEDED)");
+  await t.shot("sandbox");
+  const { sandboxAppId } = JSON.parse(await t.read(".qlik-forge/manifest.json")).apps[0];
+  assert.match((await t.cloud(sandboxAppId)).script, /^\/\/ Stock/);
+  assert.equal(Object.keys((await t.cloud(sandboxAppId)).objects).length, 2);
+
+  await t.editCloud("app-stock", (content) => {
+    content.script = "FAIL_RELOAD";
+  });
+  await t.menu("Stock", "Reload App");
+  await t.page.getByRole("button", { name: "Show Log" }).click();
+  await t.page.getByText("FAIL_RELOAD is not a statement").first().waitFor();
+  await t.shot("failed-reload-log");
+}
+
+async function waitFor(what, test, timeout = 30_000) {
+  const end = Date.now() + timeout;
+  while (!(await test())) {
+    if (Date.now() > end) {
+      throw new Error(`Timed out waiting for ${what}`);
+    }
+    await new Promise((done) => setTimeout(done, 100));
+  }
+}
+
+function run(file, args, env) {
+  return new Promise((done, fail) => {
+    execFile(file, args, { env }, (error, stdout, stderr) => (error ? fail(new Error(`${error.message}\n${stderr}`)) : done(stdout)));
+  });
+}
+
+function freePort() {
+  return new Promise((done, fail) => {
+    const probe = createServer();
+    probe.once("error", fail);
+    probe.listen(0, "127.0.0.1", () => {
+      const { port } = probe.address();
+      probe.close(() => done(port));
+    });
+  });
+}

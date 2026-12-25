@@ -1,0 +1,165 @@
+#!/usr/bin/env node
+// Stands in for qlik-cli and its tenants. All state is in QLIK_SIM_DIR, and every call is added to calls.log there.
+// Commands that would reach Qlik Cloud wait QLIK_SIM_LATENCY milliseconds first.
+const fs = require("node:fs");
+const path = require("node:path");
+
+const dir = process.env.QLIK_SIM_DIR;
+if (!dir) fail("QLIK_SIM_DIR is not set");
+const argv = process.argv.slice(2);
+const flag = (name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
+const readJson = (file, fallback) =>
+  fs.existsSync(path.join(dir, file)) ? JSON.parse(fs.readFileSync(path.join(dir, file), "utf8")) : fallback;
+const writeJson = (file, value) => {
+  fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+  fs.writeFileSync(path.join(dir, file), JSON.stringify(value, null, 2));
+};
+const print = (value) => console.log(typeof value === "string" ? value : JSON.stringify(value));
+function fail(message) {
+  console.error(message);
+  process.exit(1);
+}
+
+const started = Date.now();
+process.on("exit", (code) => {
+  fs.appendFileSync(path.join(dir, "calls.log"), `${JSON.stringify({ args: argv, started, ended: Date.now(), code })}\n`);
+});
+
+const local = ["version", "context"].includes(argv[0]);
+setTimeout(run, local ? 0 : Number(process.env.QLIK_SIM_LATENCY ?? 0));
+
+function run() {
+  const contexts = readJson("contexts.json", []);
+  if (argv[0] === "version") return print("version: 4.1.0-simulated");
+  if (argv[0] === "context") return context(contexts);
+
+  const tenant = contexts.find((entry) => entry.current);
+  if (!tenant) fail("No active context");
+  const at = (file) => path.join(new URL(tenant.server).host, file);
+  const spaces = readJson(at("spaces.json"), []);
+  const apps = readJson(at("apps.json"), []);
+  const text = argv.join(" ");
+  const starts = (prefix) => text === prefix || text.startsWith(`${prefix} `);
+
+  if (starts("user me")) return print({ id: "user-1", subject: "auth0|user-1", name: "Demo User" });
+  if (starts("space ls")) return print(spaces);
+  if (starts("license overview")) return print({ product: "Qlik Cloud Analytics Premium" });
+  if (starts("item ls")) return print({ data: [{ resourceId: "dp-1", name: "Sales Data", resourceType: "dataproduct" }] });
+  if (starts("raw get data-governance") || starts("data-governance data-product ls")) return fail("404 not found");
+  if (starts("data-governance data-product get")) {
+    return print({ id: "dp-1", name: "Sales Data", readMe: "# Sales Data", activated: true, datasetIds: ["ds-1"] });
+  }
+  if (starts("data-governance data-product export-documentation")) return print("# Sales Data documentation");
+  if (starts("automation ls")) {
+    return print([
+      { id: "au-1", name: "Nightly", state: "available" },
+      { id: "au-2", name: "Weekly", state: "available" },
+    ]);
+  }
+  if (starts("automation get")) return print({ id: argv[2], name: argv[2] === "au-1" ? "Nightly" : "Weekly", updatedAt: "now" });
+
+  if (starts("app ls")) {
+    const space = flag("--spaceId");
+    const name = flag("--name");
+    const listed = apps
+      .filter((app) => !space || (app.spaceId ?? "personal") === space)
+      .filter((app) => !name || app.name === name);
+    return print(listed.map((app) => ({ resourceId: app.id, name: app.name, spaceId: app.spaceId, resourceType: "app" })));
+  }
+  if (starts("app create")) {
+    const app = { id: `new-${apps.length + 1}`, name: flag("--attributes-name") };
+    writeJson(at("apps.json"), [...apps, app]);
+    writeJson(at(`${app.id}/content.json`), { measures: [], dimensions: [], objects: {}, script: "" });
+    return print({ attributes: app });
+  }
+  if (starts("reload create")) {
+    const id = `reload-${Date.now()}`;
+    writeJson(at(`reloads/${id}.json`), { id, appId: flag("--appId"), polls: 0 });
+    return print({ id, appId: flag("--appId"), status: "QUEUED" });
+  }
+  if (starts("reload get")) {
+    const reload = readJson(at(`reloads/${argv[2]}.json`));
+    writeJson(at(`reloads/${reload.id}.json`), { ...reload, polls: reload.polls + 1 });
+    const broken = readJson(at(`${reload.appId}/content.json`)).script.includes("FAIL_RELOAD");
+    const status = reload.polls === 0 ? "RELOADING" : broken ? "FAILED" : "SUCCEEDED";
+    return print({ id: reload.id, appId: reload.appId, status, log: "short summary" });
+  }
+  if (starts("raw get")) return print("Started loading data\nError: FAIL_RELOAD is not a statement");
+
+  // Everything below works on one app.
+  const id = starts("app get") ? argv[2] : flag("--app");
+  const app = apps.find((entry) => entry.id === id);
+  if (!app) fail(`404 not found: ${text}`);
+  if (app.denied) fail("403 Forbidden: access denied");
+  const file = at(`${id}/content.json`);
+  const content = readJson(file);
+  if (starts("app get")) return print({ attributes: { id, name: app.name, spaceId: app.spaceId } });
+  if (starts("app object properties")) return print({ qInfo: { qId: argv[3], qType: "appprops" } });
+  if (starts("app object ls")) {
+    return print(
+      Object.values(content.objects).map(({ qProperty, published = false }) => ({
+        qId: qProperty.qInfo.qId,
+        qType: qProperty.qInfo.qType,
+        qMeta: { published },
+      })),
+    );
+  }
+  if (starts("app object publish")) {
+    content.objects[argv[3]].published = true;
+    return writeJson(file, content);
+  }
+  if (starts("app script get")) return print(content.script);
+  if (starts("app script set")) {
+    content.script = fs.readFileSync(argv[3], "utf8");
+    return writeJson(file, content);
+  }
+  if (starts("app unbuild")) return unbuild(app.name, content, flag("--dir"));
+  if (starts("app build")) {
+    build(content);
+    return writeJson(file, content);
+  }
+  fail(`unknown command: ${text}`);
+}
+
+function context(contexts) {
+  const [, action, name] = argv;
+  if (action === "ls") return print(contexts);
+  if (action === "get") return print(contexts.find((entry) => entry.current)?.name ?? "");
+  if (action === "create") {
+    return writeJson("contexts.json", [...contexts, { name, server: flag("--server"), current: false }]);
+  }
+  if (!contexts.some((entry) => entry.name === name)) fail(`context ${name} not found`);
+  if (action === "rm") return writeJson("contexts.json", contexts.filter((entry) => entry.name !== name));
+  return writeJson("contexts.json", contexts.map((entry) => ({ ...entry, current: entry.name === name })));
+}
+
+function unbuild(title, content, target) {
+  const write = (name, value) => fs.writeFileSync(path.join(target, name), JSON.stringify(value));
+  fs.mkdirSync(path.join(target, "objects"), { recursive: true });
+  fs.writeFileSync(path.join(target, "config.yml"), "app: true\nmodifiedDate: now\n");
+  fs.writeFileSync(path.join(target, "script.qvs"), content.script);
+  write("app-properties.json", { qTitle: title, modifiedDate: "now" });
+  write("variables.json", [{ name: "vSecret" }]);
+  write("measures.json", content.measures);
+  write("dimensions.json", content.dimensions);
+  for (const [name, { published: _published, ...object }] of Object.entries(content.objects)) {
+    write(`objects/${name}.json`, object);
+  }
+}
+
+function build(content) {
+  if (!argv.includes("--no-reload")) fail("the simulated tenant expects --no-reload");
+  const read = (name) => JSON.parse(fs.readFileSync(name, "utf8"));
+  const merge = (list, items) => [
+    ...list.filter((old) => !items.some((item) => item.qInfo.qId === old.qInfo.qId)),
+    ...items,
+  ];
+  if (flag("--measures")) content.measures = merge(content.measures, read(flag("--measures")));
+  if (flag("--dimensions")) content.dimensions = merge(content.dimensions, read(flag("--dimensions")));
+  const objects = flag("--objects");
+  if (objects) {
+    const folder = path.dirname(objects);
+    const files = objects.includes("*") ? fs.readdirSync(folder).map((name) => path.join(folder, name)) : [objects];
+    for (const object of files.map(read)) content.objects[object.qProperty.qInfo.qId] = object;
+  }
+}
