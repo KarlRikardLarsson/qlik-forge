@@ -49,4 +49,5 @@ Exit codes:
   10 build or push-script would overwrite cloud changes
   11 check found errors
   12 a person must approve the change first
+  13 the folder was downloaded from another tenant than the active one
 `;

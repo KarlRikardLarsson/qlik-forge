@@ -9,7 +9,7 @@ export class DataProductItem extends vscode.TreeItem {
   constructor(readonly product: QlikDataProduct) {
     super(product.name, vscode.TreeItemCollapsibleState.None);
     this.contextValue = "dataProduct";
-    this.description = product.activated === false ? "inactive" : product.id;
+    this.description = product.activated === false ? "inactive" : "";
     this.tooltip = [product.name, product.id, product.description].filter(Boolean).join("\n");
     this.iconPath = new vscode.ThemeIcon("package");
   }
