@@ -137,6 +137,8 @@ export async function promptConnectTenant(
   contexts: QlikContext[],
   title: string,
   adminOnly: boolean,
+  /** Says whether to go on with this tenant, before the person enters a key. */
+  acceptTenant: (tenantUrl: string) => Promise<boolean>,
 ): Promise<ConnectTenantRequest | undefined> {
   const ask = (
     prompt: string,
@@ -190,6 +192,9 @@ export async function promptConnectTenant(
     return undefined;
   }
   const tenantUrl = normalizeTenantUrl(url);
+  if (!(await acceptTenant(tenantUrl))) {
+    return undefined;
+  }
   const names = contexts.map((context) => context.name);
   const suggested = defaultContextNameFromTenantUrl(tenantUrl);
   // Only a name that is taken needs an answer.
@@ -202,7 +207,7 @@ export async function promptConnectTenant(
               throw new Error(`You already have a context named ${value.trim()}.`);
             }
           },
-          { value: `${suggested}-2` },
+          { value: freeContextName(tenantUrl, contexts) },
         )
       )?.trim()
     : suggested;
@@ -272,8 +277,42 @@ async function explainFirstLogin(): Promise<"api-key" | undefined> {
   return choice === useKey ? "api-key" : undefined;
 }
 
+/** A name for a new context, after the tenant. */
+export function freeContextName(tenantUrl: string, contexts: QlikContext[]): string {
+  const base = defaultContextNameFromTenantUrl(tenantUrl);
+  for (let next = 1; ; next += 1) {
+    const name = next === 1 ? base : `${base}-${next}`;
+    if (!contexts.some((context) => context.name === name)) {
+      return name;
+    }
+  }
+}
+
+/** The connected tenant, or another one. Undefined when the user stops. */
+export async function pickTenantToSetUp(
+  title: string,
+  { name, server }: QlikContext,
+): Promise<"connected" | "another" | undefined> {
+  const picked = await vscode.window.showQuickPick(
+    [
+      {
+        label: `Use the Connected Tenant (${name})`,
+        detail: [server, "Uses the login that you already have"].filter(Boolean).join(" · "),
+        choice: "connected" as const,
+      },
+      {
+        label: "Connect Another Tenant",
+        detail: "Asks for the tenant and how to sign in",
+        choice: "another" as const,
+      },
+    ],
+    { title, placeHolder: "Choose the tenant", ignoreFocusOut: true },
+  );
+  return picked?.choice;
+}
+
 /** Asks for an API key, with a button that opens the tenant to create one. */
-function askApiKey(title: string, tenantUrl: string): Promise<string | undefined> {
+export function askApiKey(title: string, tenantUrl: string): Promise<string | undefined> {
   const input = vscode.window.createInputBox();
   input.title = title;
   input.prompt =

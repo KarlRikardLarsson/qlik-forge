@@ -27,7 +27,7 @@ const { values: options, positionals } = parseArgs({
 const codeServer = process.env.CODE_SERVER ?? "code-server";
 const evidence = resolve(options.evidence);
 
-const journeys = { cli, browse, setup, team, download, build, sandbox };
+const journeys = { cli, browse, setup, connected, team, download, build, sandbox };
 const [action = "run", ...names] = positionals;
 if (action === "doctor") {
   doctor();
@@ -479,6 +479,82 @@ async function setup(t) {
   await t.dialog("The team login is ready", "Copy Team Login");
 }
 
+/** With a tenant connected, no key is asked for, and a folder of another tenant is left alone. */
+async function connected(t) {
+  const tenant = await signInServer(t);
+  const contexts = join(t.sim, "contexts.json");
+  const other = join(t.sim, "other.eu.qlikcloud.com");
+  await writeFile(join(t.sim, "github.json"), "{}");
+  t.git("remote", "add", "origin", "https://github.com/acme/reports.git");
+  await t.launch();
+  await t.row("Development").waitFor();
+  const list = t.page.locator(".quick-input-list");
+  const dialog = t.page.locator(".monaco-dialog-box");
+  const changed = async () => (await t.calls()).filter((call) => / (create|rm) /.test(call));
+  const github = async () => JSON.parse(await readFile(join(t.sim, "github.json"), "utf8"));
+
+  await t.command("Qlik Forge: Create Both");
+  await list.getByText("Connect Another Tenant").waitFor();
+  await t.shot("choose-tenant");
+  await t.pick("Use the Connected Tenant (demo)");
+  await list.getByText("GitHub integration for acme/reports").waitFor();
+  await t.page.keyboard.press("Enter");
+  await list.getByText("Development").click();
+  await t.page.keyboard.press("Enter");
+  await t.dialog("Create the trusted OAuth client", "Set Up");
+  await t.dialog(["as 127-team", "acme/reports is connected"], "Copy Team Login");
+  assert.ok(!(await t.calls()).some((call) => call.includes("--api-key")), "no key was needed");
+
+  // The team login is active now, and it cannot create clients. The admin's context still can.
+  await t.page.getByText("Tenant: 127-team").waitFor();
+  await t.command("Qlik Forge: Create GitHub Integration");
+  await list.getByText("Use demo").waitFor();
+  await t.shot("not-an-admin");
+  await t.pick("Use demo");
+  await t.dialog("This repository is already set up", "Cancel");
+  await t.page.getByText("Tenant: 127-team").waitFor();
+
+  // Without one, a key is used for the setup only.
+  await writeFile(contexts, JSON.stringify(JSON.parse(await readFile(contexts, "utf8")).filter(({ name }) => name !== "demo")));
+  await t.command("Qlik Forge: Create GitHub Integration");
+  await t.pick("Use an API Key");
+  await t.page.getByText("To create one, open the tenant").waitFor();
+  await t.type("admin-key");
+  await t.dialog("This repository is already set up", "Cancel");
+  await waitFor("the team login to be active again", async () => (await t.calls()).at(-1) && JSON.parse(await readFile(contexts, "utf8")).find(({ current }) => current)?.name === "127-team");
+
+  // The repository has the secrets of another tenant's client.
+  await writeFile(join(t.sim, "github.json"), JSON.stringify({ ...(await github()), variables: { QLIK_OAUTH_SECRET_HINT: "elsewhere s1" } }));
+  const before = [await changed(), await github()];
+  await t.command("Qlik Forge: Create GitHub Integration");
+  await t.pick("Use 127");
+  await dialog.waitFor();
+  await t.shot("wrong-repository");
+  await t.dialog(["This folder belongs to another tenant", "acme/reports already has Qlik secrets", "delete its secrets"], "Cancel");
+  await t.command("Qlik Forge: Create Both");
+  await t.pick("Use the Connected Tenant (127-team)");
+  await t.pick("Use 127");
+  await t.dialog("acme/reports already has Qlik secrets", "Continue Without GitHub");
+  await list.getByText("Create One More Secret for the Team Login").waitFor();
+  assert.ok(!(await list.innerText()).includes("GitHub"));
+  await t.page.keyboard.press("Escape");
+
+  // The folder's apps come from this tenant, and the person connects a new one.
+  assert.equal((await t.cli("unbuild", "app-stock", "--json")).code, 0);
+  await t.command("Qlik Forge: Create Both");
+  await t.pick("Connect Another Tenant");
+  await t.page.getByText("You need to be a tenant admin").waitFor();
+  await t.type("https://new.eu.qlikcloud.com");
+  await dialog.waitFor();
+  await t.shot("wrong-folder");
+  await t.dialog(["This folder belongs to another tenant", new URL(tenant).host, "not from new.eu.qlikcloud.com"], "Cancel");
+  await writeFile(contexts, JSON.stringify([{ name: "other", server: "https://other.eu.qlikcloud.com", current: true }]));
+  await t.command("Qlik Forge: Create GitHub Integration");
+  await t.dialog("This folder belongs to another tenant", "Cancel");
+  assert.ok(!existsSync(join(other, "clients.json")), "nothing was created in the other tenant");
+  assert.deepEqual([(await changed()).filter((call) => !call.startsWith("app ")), await github()], before);
+}
+
 /** An admin creates the login that the team shares, and a colleague connects with it. */
 async function team(t) {
   const tenant = await signInServer(t);
@@ -504,12 +580,9 @@ async function team(t) {
   assert.ok(calls.some((call) => call.startsWith("space assignment create --spaceId s-dev") && call.includes("bot-1")));
   assert.equal(calls.filter((call) => call.startsWith("space assignment create")).length, 1, "only the chosen space");
 
-  // The bot user is no admin, so the command says to switch back.
+  // The bot user is no admin, so the command offers the login that is.
   await t.command("Qlik Forge: Create Team Login");
-  await t.notice("switch to your own login first");
-
-  await t.cli("contexts", "use", "demo");
-  await t.command("Qlik Forge: Create Team Login");
+  await t.pick("Use demo");
   await t.pick("Add It to More Spaces");
   await chooseSpace("Production");
   await t.dialog("Production: Can view and Can publish", "Add");

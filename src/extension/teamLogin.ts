@@ -17,8 +17,12 @@ export const HOW_TO_SHARE = [
  * Lets a tenant admin create the login that the team shares. It creates access to a tenant,
  * so a person confirms it in a dialog, and the qlik-forge command line does not offer it.
  */
-export async function createTeamLogin(session: Session, refreshAll: () => Promise<void>): Promise<void> {
-  const plan = await run(session, "Checking Qlik Cloud", () => planTeamLogin(session.cli()));
+export async function createTeamLogin(
+  session: Session,
+  refreshAll: () => Promise<void>,
+  adminContext: string,
+): Promise<void> {
+  const plan = await run(session, "Checking Qlik Cloud", () => planTeamLogin(session.cli(), adminContext));
   if (!plan) {
     return;
   }
