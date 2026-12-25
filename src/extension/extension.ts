@@ -2,10 +2,11 @@ import * as vscode from "vscode";
 import { registerCommands } from "./commands";
 import { disposeComparisons } from "./compare";
 import { Session } from "./session";
+import { DownloadsWatcher } from "./downloadsWatcher";
+import { TenantStatus } from "./tenantStatus";
 import { AutomationsProvider } from "./views/automationsProvider";
 import { ContextsProvider } from "./views/contextsProvider";
 import { DataProductsProvider, refreshDataProductsCapability } from "./views/dataProductsProvider";
-import { LocalFilesProvider } from "./views/localFilesProvider";
 import { SpacesAppsProvider } from "./views/spacesAppsProvider";
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
@@ -13,28 +14,56 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const session = new Session(output);
   const contextsProvider = new ContextsProvider(session);
   const spacesAppsProvider = new SpacesAppsProvider(session);
-  const localFilesProvider = new LocalFilesProvider();
   const automationsProvider = new AutomationsProvider(session);
   const dataProductsProvider = new DataProductsProvider(session);
 
+  const spacesView = vscode.window.createTreeView("qlikForge.spacesApps", {
+    treeDataProvider: spacesAppsProvider,
+  });
+  const tenantStatus = new TenantStatus(session, spacesView);
+
+  const downloads = new DownloadsWatcher(() => {
+    spacesAppsProvider.refreshDownloaded();
+    void tenantStatus.update();
+  });
+
   const refreshAll = async (): Promise<void> => {
+    downloads.update();
     await session.refreshCliState();
-    await refreshDataProductsCapability(session);
+    await session.loadContexts().catch((error: unknown) => session.showError(error));
+    await tenantStatus.update();
     contextsProvider.refresh();
     spacesAppsProvider.refresh();
-    localFilesProvider.refresh();
     automationsProvider.refresh();
+    await refreshDataProductsCapability(session);
     dataProductsProvider.refresh();
+  };
+
+  /** Another window or a terminal may have switched the active context. */
+  const checkTenant = async (): Promise<void> => {
+    const before = session.tenant()?.name;
+    await session.loadContexts().catch(() => undefined);
+    if (session.tenant()?.name !== before) {
+      await refreshAll();
+    }
   };
 
   context.subscriptions.push(
     output,
-    vscode.window.registerTreeDataProvider("qlikForge.contexts", contextsProvider),
-    vscode.window.registerTreeDataProvider("qlikForge.spacesApps", spacesAppsProvider),
-    localFilesProvider,
-    vscode.window.registerTreeDataProvider("qlikForge.localFiles", localFilesProvider),
-    vscode.window.registerTreeDataProvider("qlikForge.automations", automationsProvider),
-    vscode.window.registerTreeDataProvider("qlikForge.dataProducts", dataProductsProvider),
+    // VS Code remembers which sections are open by view id. These ids are newer than 0.10.0,
+    // where the sections started open, so that they start collapsed for everyone.
+    vscode.window.registerTreeDataProvider("qlikForge.contextList", contextsProvider),
+    spacesView,
+    tenantStatus,
+    vscode.window.onDidChangeWindowState((state) => {
+      if (state.focused) {
+        void checkTenant();
+      }
+    }),
+    downloads,
+    vscode.workspace.onDidChangeWorkspaceFolders(() => void refreshAll()),
+    vscode.window.registerTreeDataProvider("qlikForge.automationList", automationsProvider),
+    vscode.window.registerTreeDataProvider("qlikForge.dataProductList", dataProductsProvider),
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (event.affectsConfiguration("qlikForge")) {
         void refreshAll();

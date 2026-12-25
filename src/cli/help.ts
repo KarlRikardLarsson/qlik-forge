@@ -41,4 +41,5 @@ Exit codes:
   8  qlik-cli not found
   9  sandboxAppId is not in the personal space
   10 build or push-script would overwrite cloud changes
+  13 the folder was downloaded from another tenant than the active one
 `;

@@ -8,7 +8,7 @@ export class AutomationItem extends vscode.TreeItem {
   constructor(readonly automation: QlikAutomation) {
     super(automation.name, vscode.TreeItemCollapsibleState.None);
     this.contextValue = "automation";
-    this.description = automation.state ?? automation.id;
+    this.description = automation.state === "available" ? "" : automation.state;
     this.tooltip = [automation.name, automation.id, automation.state].filter(Boolean).join("\n");
     this.iconPath = new vscode.ThemeIcon("zap");
   }
@@ -29,7 +29,7 @@ export class AutomationsProvider implements vscode.TreeDataProvider<AutomationIt
   }
 
   async getChildren(): Promise<AutomationItem[]> {
-    if (!(await this.session.isCliAvailable())) {
+    if (!(await this.session.isCliAvailable()) || this.session.contexts().length === 0) {
       await vscode.commands.executeCommand("setContext", "qlikForge.noAutomations", false);
       return [];
     }
