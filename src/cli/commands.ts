@@ -142,7 +142,7 @@ async function runUnbuild({ parsed, cli, git, workspaceRoot }: Context): Promise
       directory: result.directory,
       scriptPath: result.scriptPath,
       staleObjectsRemoved: result.staleObjectsRemoved,
-      privateSheetMoves: result.privateSheetMoves,
+      leftOutSheets: result.leftOutSheets,
     },
   };
 }

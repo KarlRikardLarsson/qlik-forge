@@ -3,7 +3,7 @@ export const EXPECTED_JOURNEYS = [
   "browse",
   "setup",
   "connected",
-  "team",
+  "yourself",
   "download",
   "build",
   "sandbox",

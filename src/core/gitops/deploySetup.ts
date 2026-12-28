@@ -41,13 +41,15 @@ export interface DeploySetupPlan {
   tenantHost: string;
   repository: GitHubRepository;
   clientName: string;
-  /** Set when an earlier run, or Create Team Login, created the client. */
+  /** Set when an earlier setup created the client. */
   existingClient?: OauthClient;
   /** The secrets that only this repository uses. They are deleted once GitHub has a new one. */
   replacedSecrets: string[];
   /** The client that this repository had before it moved to the shared one. */
   previousClient?: string;
   spaces: ClientSpace[];
+  /** The spaces to choose from. Only when no apps are downloaded, because the apps decide otherwise. */
+  choices: ClientSpace[];
   /** Apps the client must be able to open. */
   apps: Array<{ id: string; name: string }>;
   warnings: string[];
@@ -90,8 +92,7 @@ class DeploySetupError extends QlikForgeError {
 /** The Actions variable that says which of the shared client's secrets belongs to the repository. */
 const SECRET_HINT_VARIABLE = "QLIK_OAUTH_SECRET_HINT";
 
-/** Not a problem when the client is added to the team's spaces in the same go. */
-export const NO_APPS_WARNING =
+const NO_APPS_WARNING =
   "No apps are downloaded to this folder yet, so the client gets no access to any space. Run this again after you download apps.";
 
 /** The folder or its repository belongs to another tenant. Nothing was changed. */
@@ -146,12 +147,18 @@ export async function planDeploySetup(
     repository,
     ...client,
     spaces: access.spaces,
+    choices: access.choices,
     apps: access.apps,
     warnings: access.warnings,
   };
 }
 
-/** The same plan with the client that the tenant has now, for when Create Team Login ran in between. */
+/** The plan with the spaces that the person chose, for a folder without apps. */
+export function withSpaces(plan: DeploySetupPlan, spaces: ClientSpace[]): DeploySetupPlan {
+  return { ...plan, spaces, warnings: plan.warnings.filter((warning) => warning !== NO_APPS_WARNING || spaces.length === 0) };
+}
+
+/** The same plan with the client that the tenant has now, for another attempt after a failed one. */
 export async function withCurrentClient(
   cli: CliExecutor,
   plan: DeploySetupPlan,
@@ -284,12 +291,19 @@ export async function runDeploySetup(
 async function planAccess(
   cli: CliExecutor,
   root: string,
-): Promise<Pick<DeploySetupPlan, "spaces" | "apps" | "warnings"> & { noneFound: boolean }> {
+): Promise<Pick<DeploySetupPlan, "spaces" | "choices" | "apps" | "warnings"> & { noneFound: boolean }> {
   const { defaults } = await readForgeManifest(root);
   const local = (await discoverDownloadedApps(root)).filter((app) => app.appId);
   if (local.length === 0) {
+    const roles: Record<string, string[]> = {
+      shared: defaults.deployScript ? ["producer", "codeveloper"] : ["producer"],
+      managed: ["publisher"],
+    };
     return {
       spaces: [],
+      choices: (await listSpaces(cli)).flatMap(({ id, name, type }) =>
+        roles[type.toLowerCase()] ? [{ id, name, roles: roles[type.toLowerCase()]! }] : [],
+      ),
       apps: [],
       warnings: [NO_APPS_WARNING],
       noneFound: false,
@@ -349,6 +363,7 @@ async function planAccess(
   }
   return {
     spaces: [...granted.values()],
+    choices: [],
     apps,
     warnings,
     noneFound: !local.some(({ appId }) => cloudApps.has(appId)),

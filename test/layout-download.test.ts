@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -6,7 +6,6 @@ import { downloadAppBatch, updateAllDownloadedApps } from "../src/core/batch/app
 import { downloadAllAutomations, downloadAutomation } from "../src/core/automations/download";
 import { parseAutomations } from "../src/core/parsers/automations";
 import { parseUserMe, isOauthBotSubject } from "../src/core/parsers/user";
-import { classifyPrivateSheet, sortPrivateSheets } from "../src/core/unbuild/privateSheets";
 import { discoverDownloadedApps, readForgeManifest } from "../src/core/layout/manifest";
 import { sanitizeAppFolderName } from "../src/core/layout/paths";
 import { FakeCli } from "./helpers/fakeCli";
@@ -37,66 +36,6 @@ describe("layout helpers", () => {
     expect(isOauthBotSubject("qlikbot\\client-1")).toBe(true);
     expect(isOauthBotSubject("qlikbot\\ client-1")).toBe(true);
     expect(isOauthBotSubject("directory\\person")).toBe(false);
-  });
-
-  it("classifies private sheets by owner and auth type", () => {
-    const other = {
-      qInfo: { qType: "sheet" },
-      qMeta: { published: false, owner: { id: "other-user" } },
-    };
-    const own = {
-      qInfo: { qType: "sheet" },
-      qMeta: { published: false, owner: { id: "user-1" } },
-    };
-    const published = {
-      qInfo: { qType: "sheet" },
-      qMeta: { published: true, owner: { id: "other-user" } },
-    };
-    const apiUser = { id: "user-1", subject: "directory\\person" };
-    const bot = { id: "bot-1", subject: "qlikbot\\client-1" };
-
-    expect(classifyPrivateSheet(published, apiUser)).toBe("src");
-    expect(classifyPrivateSheet(other, apiUser)).toBe("other-private");
-    expect(classifyPrivateSheet(own, apiUser)).toBe("src");
-    expect(classifyPrivateSheet({ ...own, qMeta: { published: false, owner: { id: "bot-1" } } }, bot)).toBe(
-      "cli-private",
-    );
-  });
-
-  it("moves private sheets into the matching folders", async () => {
-    const root = await tempRoot();
-    const objectsDir = join(root, "objects");
-    const otherDir = join(root, "other-private");
-    const cliDir = join(root, "cli-private");
-    await mkdir(objectsDir, { recursive: true });
-    await mkdir(cliDir);
-    await writeFile(
-      join(objectsDir, "sheet-other.json"),
-      JSON.stringify({
-        qInfo: { qType: "sheet" },
-        qMeta: { published: false, owner: { id: "other-user" } },
-      }),
-    );
-    await writeFile(
-      join(objectsDir, "sheet-own.json"),
-      JSON.stringify({
-        qInfo: { qType: "sheet" },
-        qMeta: { published: false, owner: { id: "user-1" } },
-      }),
-    );
-
-    const moves = await sortPrivateSheets({
-      objectsDir,
-      otherPrivateDir: otherDir,
-      cliPrivateDir: cliDir,
-      user: { id: "user-1", subject: "directory\\person" },
-    });
-
-    expect(moves).toEqual([{ fileName: "sheet-other.json", destination: "other-private" }]);
-    expect(await readFile(join(otherDir, "sheet-other.json"), "utf8")).toContain("other-user");
-    expect(await readFile(join(objectsDir, "sheet-own.json"), "utf8")).toContain("user-1");
-    // The empty folder an earlier download left is gone.
-    await expect(readdir(cliDir)).rejects.toThrow("ENOENT");
   });
 });
 

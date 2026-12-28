@@ -170,6 +170,10 @@ export function appObjectListArgs(appId: string): string[] {
   return ["app", "object", "ls", "--app", appId, "--no-data", "--json"];
 }
 
+export function appObjectLayoutArgs(objectId: string, appId: string): string[] {
+  return ["app", "object", "layout", objectId, "--app", appId, "--no-data", "--json"];
+}
+
 export function appObjectListWithDataArgs(appId: string): string[] {
   const args = ["app", "object", "ls", "--app", appId, "--json"];
   assertNoDataFlagAbsent(args);

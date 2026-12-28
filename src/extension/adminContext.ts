@@ -1,10 +1,12 @@
 import * as vscode from "vscode";
 import { useContext } from "../core/catalog";
 import { connectTenant } from "../core/context/connect";
-import { findAdminContexts, type AdminContexts } from "../core/context/adminContext";
-import { askApiKey, freeContextName, run } from "./prompts";
+import { findAdminContexts, findPersonalContexts, type AdminContexts } from "../core/context/adminContext";
+import { AS_YOURSELF, askApiKey, freeContextName, run } from "./prompts";
 import type { Session } from "./session";
 
+/** Not a possible name of a context. */
+const NEW_KEY = "";
 const OPEN_FOLDER = "Open Another Folder";
 export const WITHOUT_GITHUB = "Continue Without GitHub";
 
@@ -65,7 +67,7 @@ async function chooseLogin(
   ];
   const picked = await vscode.window.showQuickPick(items, {
     title,
-    placeHolder: `${active} is ${isClient ? "a team login" : "not a tenant admin's login"}, so it cannot create OAuth clients`,
+    placeHolder: `${active} is ${isClient ? "an OAuth client's login" : "not a tenant admin's login"}, so it cannot create OAuth clients`,
     ignoreFocusOut: true,
   });
   return picked?.choice;
@@ -96,6 +98,66 @@ async function withNewKey(
     await run(session, `Switching back to ${active}`, () => useContext(session.cli(), active));
   }
   await refreshAll();
+}
+
+/**
+ * True when the active login is a person's, also after this switched to one. Uses a login for the same
+ * tenant that is on this computer, or asks for the person's own API key.
+ */
+export async function connectAsYourself(
+  session: Session,
+  refreshAll: () => Promise<void>,
+  /** Says why, before anything changes. False to stop. */
+  explain: () => Promise<boolean> = () => Promise.resolve(true),
+): Promise<boolean> {
+  const login = await run(session, "Checking your login", () => findPersonalContexts(session.cli()));
+  if (!login) {
+    return false;
+  }
+  if (!login.isClient) {
+    return true;
+  }
+  if (!(await explain())) {
+    return false;
+  }
+  const name = login.personal.length > 0 ? await choosePersonal(login.personal) : NEW_KEY;
+  if (name === undefined) {
+    return false;
+  }
+  if (name !== NEW_KEY) {
+    const switched = await run(session, `Switching to ${name}`, () => useContext(session.cli(), name).then(() => true));
+    await refreshAll();
+    return switched === true;
+  }
+  const apiKey = await askApiKey(AS_YOURSELF, login.server);
+  if (!apiKey) {
+    return false;
+  }
+  await session.loadContexts().catch(() => undefined);
+  const request = {
+    name: freeContextName(login.server, session.contexts()),
+    tenantUrl: login.server,
+    authMethod: "api-key" as const,
+    apiKey,
+  };
+  const connected = await run(session, `Connecting ${request.name}`, () => connectTenant(session.cli(), request));
+  if (!connected) {
+    // A key that does not work must not leave the person without a login.
+    await useContext(session.cli(), login.name).catch(() => undefined);
+  }
+  await refreshAll();
+  return connected !== undefined;
+}
+
+async function choosePersonal(names: string[]): Promise<string | undefined> {
+  const picked = await vscode.window.showQuickPick(
+    [
+      ...names.map((name) => ({ label: `Use ${name}`, detail: "Your own login, already on this computer", name })),
+      { label: "Use an API Key", detail: "Create one in your profile in Qlik Cloud, and paste it once", name: NEW_KEY },
+    ],
+    { title: AS_YOURSELF, placeHolder: "Choose your own login", ignoreFocusOut: true },
+  );
+  return picked?.name;
 }
 
 /** Nothing was created. True when the person goes on without GitHub. */

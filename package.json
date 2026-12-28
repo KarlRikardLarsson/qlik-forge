@@ -2,7 +2,7 @@
   "name": "qlik-forge",
   "displayName": "Qlik Forge",
   "description": "A modern, git- and AI-agent-friendly VS Code / Cursor extension that wraps qlik-cli for unbuild, safe build, reload, automations, data products, and app inspection.",
-  "version": "0.18.0",
+  "version": "0.19.0",
   "publisher": "qlik-forge",
   "icon": "media/icon.png",
   "license": "MIT",
@@ -39,7 +39,6 @@
     "onCommand:qlikForge.refresh",
     "onCommand:qlikForge.connectTenant",
     "onCommand:qlikForge.createContextAndGitHub",
-    "onCommand:qlikForge.createTeamLogin",
     "onCommand:qlikForge.generateGitHubDeployWorkflow",
     "onCommand:qlikForge.openInspector",
     "onCommand:qlikForge.testPersonalSandbox",
@@ -83,7 +82,7 @@
     "viewsWelcome": [
       {
         "view": "qlikForge.spacesApps",
-        "contents": "Create a context to connect a Qlik Cloud tenant and see its spaces and apps.\n[Create Context](command:qlikForge.connectTenant)\nLet a GitHub repository deploy its apps when you merge to main.\n[Create GitHub Integration](command:qlikForge.generateGitHubDeployWorkflow)\nNew tenant? A tenant admin can do both in one go.\n[Create Both](command:qlikForge.createContextAndGitHub)",
+        "contents": "Create a context to connect a Qlik Cloud tenant and see its spaces and apps.\n[Create Context](command:qlikForge.connectTenant)\nLet a GitHub repository deploy its apps when you merge to main.\n[Create GitHub Integration](command:qlikForge.generateGitHubDeployWorkflow)\nNew tenant? A tenant admin can do both in one go, with one API key.\n[Create Both](command:qlikForge.createContextAndGitHub)",
         "when": "!qlikForge.cliMissing && qlikForge.noContexts"
       },
       {
@@ -158,12 +157,6 @@
         "title": "Update All Downloaded Apps",
         "category": "Qlik Forge",
         "icon": "$(cloud-download)"
-      },
-      {
-        "command": "qlikForge.createTeamLogin",
-        "title": "Create Team Login",
-        "category": "Qlik Forge",
-        "icon": "$(organization)"
       },
       {
         "command": "qlikForge.generateGitHubDeployWorkflow",
@@ -522,7 +515,7 @@
         "qlikForge.build.publishSheets": {
           "type": "boolean",
           "default": false,
-          "description": "After a successful Safe Build, publish unpublished sheets so they are visible beyond the CLI user."
+          "description": "After a successful Safe Build, make the sheets in it public, so that everyone in the space sees them. Your other private sheets stay private."
         }
       }
     }

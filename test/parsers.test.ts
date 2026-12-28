@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 import { isAccessDeniedResult, isAccessDeniedText } from "../src/core/parsers/access";
 import { parseAppId, parseAppSpaceMetadata, parseApps } from "../src/core/parsers/apps";
 import { parseContexts } from "../src/core/parsers/contexts";
-import { parseAppObjects, unpublishedSheets } from "../src/core/parsers/objects";
 import { parseReloadRecord } from "../src/core/parsers/reload";
 import { parseSpaces } from "../src/core/parsers/spaces";
 
@@ -88,17 +87,6 @@ describe("reload and object parsers", () => {
       id: "reload-001",
       status: "QUEUED",
     });
-  });
-
-  it("finds unpublished sheets", () => {
-    const objects = parseAppObjects(
-      JSON.stringify([
-        { qId: "sheet-1", qType: "sheet", qMeta: { title: "Draft", published: false } },
-        { qId: "sheet-2", qType: "sheet", qMeta: { title: "Live", published: true } },
-        { qId: "kpi-1", qType: "kpi", title: "KPI" },
-      ]),
-    );
-    expect(unpublishedSheets(objects).map((item) => item.id)).toEqual(["sheet-1"]);
   });
 });
 

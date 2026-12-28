@@ -1,3 +1,5 @@
+import type { LeftOutSheet } from "./unbuild/privateSheets";
+
 export interface CliResult {
   stdout: string;
   stderr: string;
@@ -90,6 +92,8 @@ export interface BatchItemResult {
   id?: string;
   status: BatchItemStatus;
   reason?: string;
+  /** For a downloaded app: the sheets that are not in the files because they are private. */
+  leftOutSheets?: LeftOutSheet[];
 }
 
 export interface BatchSummary {

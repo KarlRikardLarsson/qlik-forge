@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.19.0
+
+- You now work as yourself, and the shared OAuth client is only for GitHub. **Create Both** connects you with your own API key, and uses the same key once to create the client that goes to GitHub Secrets. **Create Context** only connects you. **Create GitHub Integration** leaves your own login as it is.
+- **Test in Personal Sandbox** works in your own personal space. If you still use the login that the team shared, it offers **Connect as Yourself** instead of a sandbox that nobody can open. **Switch Tenant** offers it too. A sandbox that belongs to the shared login or to a colleague is left alone, and you get your own.
+- **Create Team Login** is gone, and so is Team Login in Create Context. A team login that is already on a computer keeps working.
+- Fix: private sheets stay out of downloads, and so out of git, Safe Build, and deploys. The download names the ones it left out. Before, they were downloaded like any other sheet, because qlik-cli does not mark them in the files. A private sheet that is already in your files stays: delete its file to take it out. The folders `other-private` and `cli-private` are gone.
+- Fix: **Publish Sheet** lists the private sheets and publishes the ones you choose. Before, leaving the box empty published every sheet of yours. The setting `qlikForge.build.publishSheets` now only publishes sheets that are in the build.
+- When no apps are downloaded yet, Create GitHub Integration asks which spaces GitHub deploys to. If the GitHub part fails, **Try GitHub Again** continues with the same client.
+
 ## 0.18.0
 
 - Fix deploys from GitHub that failed with "Could not open app ... with data" for apps without an app properties object. When an app really does not open, the log now shows what qlik-cli says. Get the fix with **Create GitHub Integration** and **Update Workflow Only**, and merge the pull request.

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deployClientSignIn } from "../src/core/gitops/deployClient";
 import { findLicenseProblem } from "../src/core/gitops/deployLicense";
 import { NotTenantAdminError } from "../src/core/cloud/oauthClient";
-import { planDeploySetup, runDeploySetup, withCurrentClient, WrongFolderError } from "../src/core/gitops/deploySetup";
+import { planDeploySetup, runDeploySetup, withCurrentClient, withSpaces, WrongFolderError } from "../src/core/gitops/deploySetup";
 import { GitHubAccessError, parseGitHubRemote, type GitHubCli } from "../src/core/gitops/github";
 import { GITHUB_DEPLOY_WORKFLOW_PATH } from "../src/core/gitops/workflow";
 import { openWorkflowPullRequest } from "../src/core/gitops/workflowPullRequest";
@@ -177,6 +177,17 @@ describe("planning the GitHub setup", () => {
     expect((await planDeploySetup(cli, root, fakeGitHub().gh)).spaces).toMatchObject([
       { roles: ["producer", "codeveloper"] },
     ]);
+  });
+
+  it("lets the person choose spaces when no apps are downloaded yet", async () => {
+    const plan = await planDeploySetup(tenantCli(), root, fakeGitHub().gh);
+    expect(plan.choices).toEqual([
+      { id: "shared", name: "Sales dev", roles: ["producer"] },
+      { id: "managed", name: "Sales prod", roles: ["publisher"] },
+    ]);
+    expect(plan.warnings).toHaveLength(1);
+    expect(withSpaces(plan, [])).toMatchObject({ spaces: [], warnings: plan.warnings });
+    expect(withSpaces(plan, plan.choices.slice(0, 1))).toMatchObject({ spaces: [{ id: "shared" }], warnings: [] });
   });
 
   it("warns about apps that GitHub cannot deploy", async () => {

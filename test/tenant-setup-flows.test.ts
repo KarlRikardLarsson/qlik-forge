@@ -14,7 +14,8 @@ const mocks = vi.hoisted(() => {
   const infoQueue: Array<string | undefined> = [];
   const errorQueue: Array<string | undefined> = [];
   const createInputBoxValues: Array<string | undefined> = [];
-  const clipboardWrites: string[] = [];
+  const createQuickPickItems: Array<Array<{ label: string; name?: string; asYourself?: boolean }>> = [];
+  const createQuickPickSelections: Array<number | undefined> = [];
   const openedExternals: string[] = [];
   const executedCommands: Array<{ id: string; args: unknown[] }> = [];
   const openedDocs: string[] = [];
@@ -30,20 +31,20 @@ const mocks = vi.hoisted(() => {
     infoQueue,
     errorQueue,
     createInputBoxValues,
-    clipboardWrites,
+    createQuickPickItems,
+    createQuickPickSelections,
     openedExternals,
     executedCommands,
     openedDocs,
     workspaceFolders,
     next,
-    planTeamLogin: vi.fn(),
-    runTeamLogin: vi.fn(),
     planDeploySetup: vi.fn(),
     runDeploySetup: vi.fn(),
     withCurrentClient: vi.fn(),
     readGitHubRepository: vi.fn(),
     openWorkflowPullRequest: vi.fn(),
     findAdminContexts: vi.fn(),
+    findPersonalContexts: vi.fn(),
     showQuickPick: vi.fn(async (items: unknown) => {
       const resolved = await items;
       const choice = next(quickPickQueue);
@@ -71,6 +72,37 @@ const mocks = vi.hoisted(() => {
     showWarningMessage: vi.fn(async () => next(warningQueue)),
     showInformationMessage: vi.fn(async () => next(infoQueue)),
     showErrorMessage: vi.fn(async () => next(errorQueue)),
+    createQuickPick: vi.fn(() => {
+      let acceptHandler: (() => void) | undefined;
+      let hideHandler: (() => void) | undefined;
+      const picker = {
+        title: "",
+        placeholder: "",
+        matchOnDetail: false,
+        items: [] as Array<{ label: string; name?: string; asYourself?: boolean }>,
+        selectedItems: [] as Array<{ label: string; name?: string; asYourself?: boolean }>,
+        onDidAccept: vi.fn((cb: () => void) => {
+          acceptHandler = cb;
+        }),
+        onDidTriggerItemButton: vi.fn(),
+        onDidHide: vi.fn((cb: () => void) => {
+          hideHandler = cb;
+        }),
+        show: vi.fn(() => {
+          createQuickPickItems.push([...picker.items]);
+          const index = next(createQuickPickSelections);
+          if (index === undefined) {
+            hideHandler?.();
+          } else {
+            picker.selectedItems = [picker.items[index]!];
+            acceptHandler?.();
+          }
+        }),
+        hide: vi.fn(() => hideHandler?.()),
+        dispose: vi.fn(),
+      };
+      return picker;
+    }),
     createInputBox: vi.fn(() => {
       let acceptHandler: (() => void) | undefined;
       let hideHandler: (() => void) | undefined;
@@ -123,11 +155,6 @@ vi.mock("vscode", () => ({
   Range: class {},
   ConfigurationTarget: { Global: 1 },
   env: {
-    clipboard: {
-      writeText: vi.fn(async (text: string) => {
-        mocks.clipboardWrites.push(text);
-      }),
-    },
     openExternal: vi.fn(async (uri: { toString: () => string }) => {
       mocks.openedExternals.push(uri.toString());
       return true;
@@ -153,6 +180,7 @@ vi.mock("vscode", () => ({
     showWarningMessage: mocks.showWarningMessage,
     showInformationMessage: mocks.showInformationMessage,
     showErrorMessage: mocks.showErrorMessage,
+    createQuickPick: mocks.createQuickPick,
     createInputBox: mocks.createInputBox,
     withProgress: mocks.withProgress,
     showTextDocument: vi.fn(async (doc: { fsPath: string }) => {
@@ -168,15 +196,6 @@ vi.mock("vscode", () => ({
     textDocuments: [],
   },
 }));
-
-vi.mock("../src/core/context/teamLogin", async (importOriginal) => {
-  const actual = await importOriginal<Record<string, unknown>>();
-  return {
-    ...actual,
-    planTeamLogin: mocks.planTeamLogin,
-    runTeamLogin: mocks.runTeamLogin,
-  };
-});
 
 vi.mock("../src/core/gitops/deploySetup", async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
@@ -209,28 +228,18 @@ vi.mock("../src/core/context/adminContext", async (importOriginal) => {
   return {
     ...actual,
     findAdminContexts: mocks.findAdminContexts,
+    findPersonalContexts: mocks.findPersonalContexts,
   };
 });
 
 import { NotTenantAdminError, SHARED_CLIENT_NAME } from "../src/core/cloud/oauthClient";
-import { NO_APPS_WARNING, type DeploySetupPlan } from "../src/core/gitops/deploySetup";
+import type { DeploySetupPlan } from "../src/core/gitops/deploySetup";
 import { GitHubAccessError } from "../src/core/gitops/github";
-import type { TeamLoginPlan } from "../src/core/context/teamLogin";
-import { asAdmin } from "../src/extension/adminContext";
+import { asAdmin, connectAsYourself } from "../src/extension/adminContext";
 import { registerCommands } from "../src/extension/commands";
-import {
-  deployWarnings,
-  describeClient,
-  gitHubSteps,
-  publishWorkflow,
-  secretsPage,
-  setUpGitHubDeploy,
-  VIEW_PULL_REQUEST,
-} from "../src/extension/deploySetup";
-import { freeContextName, pickTenantToSetUp, promptConnectTenant } from "../src/extension/prompts";
+import { connectRepository, setUpGitHubDeploy } from "../src/extension/deploySetup";
+import { freeContextName, pickTenant, pickTenantToSetUp, promptConnectTenant } from "../src/extension/prompts";
 import type { Session } from "../src/extension/session";
-import { COPY_LOGIN } from "../src/extension/teamLogin";
-import { offerTenantSetup } from "../src/extension/tenantSetup";
 
 const TENANT_URL = "https://acme.eu.qlikcloud.com";
 const TENANT_HOST = "acme.eu.qlikcloud.com";
@@ -264,17 +273,8 @@ function createSession(options: {
   };
 }
 
-function sampleTeamPlan(overrides: Partial<TeamLoginPlan> = {}): TeamLoginPlan {
-  return {
-    contextName: "acme",
-    tenantUrl: TENANT_URL,
-    tenantHost: TENANT_HOST,
-    spaces: [{ id: "s1", name: "Sales", roles: ["producer", "codeveloper"] }],
-    ...overrides,
-  };
-}
-
 function sampleDeployPlan(overrides: Partial<DeploySetupPlan> = {}): DeploySetupPlan {
+  const space = { id: "s1", name: "Sales", roles: ["producer"] };
   return {
     contextName: "acme",
     tenantUrl: TENANT_URL,
@@ -282,7 +282,8 @@ function sampleDeployPlan(overrides: Partial<DeploySetupPlan> = {}): DeploySetup
     repository: { name: "acme/qlik-apps", defaultBranch: "main", secretNames: [] },
     clientName: SHARED_CLIENT_NAME,
     replacedSecrets: [],
-    spaces: [{ id: "s1", name: "Sales", roles: ["producer"] }],
+    spaces: [space],
+    choices: [space],
     apps: [{ id: "app-1", name: "Sales" }],
     warnings: [],
     ...overrides,
@@ -298,7 +299,8 @@ beforeEach(() => {
   mocks.infoQueue.length = 0;
   mocks.errorQueue.length = 0;
   mocks.createInputBoxValues.length = 0;
-  mocks.clipboardWrites.length = 0;
+  mocks.createQuickPickItems.length = 0;
+  mocks.createQuickPickSelections.length = 0;
   mocks.openedExternals.length = 0;
   mocks.executedCommands.length = 0;
   mocks.openedDocs.length = 0;
@@ -329,14 +331,23 @@ describe("connect and create prompts", () => {
     expect(await pickTenantToSetUp("Create Both", active)).toBeUndefined();
   });
 
-  it("parses a pasted team login and replaces an existing team context for the same tenant", async () => {
-    mocks.quickPickQueue.push(0); // Team Login
-    mocks.inputBoxQueue.push(`${TENANT_URL} client-1 secret-1`);
-    const existing: QlikContext[] = [{ name: "acme-team", current: true, server: TENANT_URL }];
-    const result = await promptConnectTenant(existing, "Create Context", false, async () => true);
-    expect(result).toEqual({
-      name: "acme-team",
-      replace: true,
+  it("connects with Personal API Key or Client ID and Secret", async () => {
+    mocks.quickPickQueue.push(0); // Personal API Key
+    mocks.inputBoxQueue.push(TENANT_URL);
+    mocks.createInputBoxValues.push("fresh-key");
+    const apiKeyResult = await promptConnectTenant([], "Create Context", false, async () => true);
+    expect(apiKeyResult).toEqual({
+      name: "acme",
+      tenantUrl: TENANT_URL,
+      authMethod: "api-key",
+      apiKey: "fresh-key",
+    });
+
+    mocks.quickPickQueue.push(1); // Client ID and Secret
+    mocks.inputBoxQueue.push(TENANT_URL, "client-1", "secret-1");
+    const oauthResult = await promptConnectTenant([], "Create Context", false, async () => true);
+    expect(oauthResult).toEqual({
+      name: "acme",
       tenantUrl: TENANT_URL,
       authMethod: "oauth",
       clientId: "client-1",
@@ -369,22 +380,15 @@ describe("connect and create prompts", () => {
     });
   });
 
-  it("guides users without credentials into the API key path", async () => {
-    mocks.quickPickQueue.push(3); // I Have None of These
-    mocks.infoQueue.push("Use an API Key");
-    mocks.inputBoxQueue.push(TENANT_URL);
-    mocks.createInputBoxValues.push("fresh-key");
-    const result = await promptConnectTenant([], "Create Context", false, async () => true);
-    expect(result).toEqual({
-      name: "acme",
-      tenantUrl: TENANT_URL,
-      authMethod: "api-key",
-      apiKey: "fresh-key",
-    });
+  it("offers Connect as Yourself in the tenant picker when a legacy -team context is active", async () => {
+    mocks.createQuickPickSelections.push(1); // Connect as Yourself...
+    const choice = await pickTenant([{ name: "acme-team", current: true, server: TENANT_URL }]);
+    expect(choice).toEqual({ action: "as-yourself" });
+    expect(mocks.createQuickPickItems[0]?.map((item) => item.label)).toContain("$(account) Connect as Yourself...");
   });
 });
 
-describe("asAdmin flow", () => {
+describe("asAdmin and connectAsYourself flows", () => {
   it("runs directly with the active context when it is already a tenant admin", async () => {
     const { session } = createSession();
     mocks.findAdminContexts.mockResolvedValue({
@@ -394,14 +398,14 @@ describe("asAdmin flow", () => {
       isClient: false,
     });
     const used: string[] = [];
-    await asAdmin(session, async () => undefined)("Create Team Login", async (ctx) => {
+    await asAdmin(session, async () => undefined)("Create GitHub Integration", async (ctx) => {
       used.push(ctx);
     });
     expect(used).toEqual(["acme"]);
     expect(mocks.showQuickPick).not.toHaveBeenCalled();
   });
 
-  it("lets a team-login user pick an existing admin context without asking for a new key", async () => {
+  it("lets a client-login user pick an existing admin context without asking for a new key", async () => {
     const { session } = createSession();
     mocks.findAdminContexts.mockResolvedValue({
       active: "acme-team",
@@ -411,7 +415,7 @@ describe("asAdmin flow", () => {
     });
     mocks.quickPickQueue.push(0); // Use acme-admin
     const used: string[] = [];
-    await asAdmin(session, async () => undefined)("Create Team Login", async (ctx) => {
+    await asAdmin(session, async () => undefined)("Create GitHub Integration", async (ctx) => {
       used.push(ctx);
     });
     expect(used).toEqual(["acme-admin"]);
@@ -439,7 +443,7 @@ describe("asAdmin flow", () => {
 
     const ranWith: string[] = [];
     const refreshAll = vi.fn(async () => undefined);
-    await asAdmin(session, refreshAll)("Create Team Login", async (ctx) => {
+    await asAdmin(session, refreshAll)("Create GitHub Integration", async (ctx) => {
       ranWith.push(ctx);
       setContexts([
         { name: "acme-team", current: false, server: TENANT_URL },
@@ -451,101 +455,78 @@ describe("asAdmin flow", () => {
     expect(cli.invocations()).toContain("context use acme-team");
     expect(refreshAll).toHaveBeenCalledTimes(1);
   });
+
+  it("switches a client login to an existing personal context in connectAsYourself", async () => {
+    const cli = new FakeCli(() => ({ stdout: "ok" }));
+    const { session } = createSession({ cli });
+    mocks.findPersonalContexts.mockResolvedValue({
+      name: "acme-team",
+      server: TENANT_URL,
+      isClient: true,
+      personal: ["acme"],
+    });
+    mocks.quickPickQueue.push(0); // Use acme
+    const refreshAll = vi.fn(async () => undefined);
+
+    expect(await connectAsYourself(session, refreshAll)).toBe(true);
+    expect(cli.invocations()).toContain("context use acme");
+    expect(refreshAll).toHaveBeenCalledTimes(1);
+  });
 });
 
-describe("offerTenantSetup (Create Context / Create Both)", () => {
-  it("silently returns false for non-admins in Create Context, but shows a modal error in Create Both", async () => {
-    const { session } = createSession();
-    mocks.planTeamLogin.mockRejectedValue(new NotTenantAdminError(TENANT_HOST));
-
-    expect(await offerTenantSetup(session, async () => undefined, "0.18.0", "not-offered")).toBe(false);
-    expect(mocks.showErrorMessage).not.toHaveBeenCalled();
-
-    expect(await offerTenantSetup(session, async () => undefined, "0.18.0", "included")).toBe(false);
-    expect(mocks.showErrorMessage).toHaveBeenCalledWith(
-      "The setup stopped.",
-      expect.objectContaining({ modal: true }),
-    );
-  });
-
-  it("runs team login and GitHub setup together, then supports copying the login and opening the PR", async () => {
+describe("connectRepository and deploySetup flows", () => {
+  it("picks spaces, confirms plan with warnings, runs setup, and opens PR and secrets links", async () => {
     const root = await mkdtemp(join(tmpdir(), "qlik-forge-setup-flow-"));
     temps.push(root);
-    mocks.workspaceFolders.push({ name: "apps", uri: { fsPath: root } });
 
     const { session } = createSession();
-    const teamPlan = sampleTeamPlan();
-    const deployPlan = sampleDeployPlan({ warnings: [NO_APPS_WARNING] });
-    mocks.planTeamLogin.mockResolvedValue(teamPlan);
-    mocks.planDeploySetup.mockResolvedValue(deployPlan);
-    mocks.withCurrentClient.mockResolvedValue(deployPlan);
-    mocks.runTeamLogin.mockResolvedValue({
-      login: `${TENANT_URL} client-1 secret-1`,
-      contextName: "acme-team",
-      problems: [],
+    const deployPlan = sampleDeployPlan({
+      repository: {
+        name: "acme/qlik-apps",
+        defaultBranch: "develop",
+        secretNames: ["QLIK_TENANT_URL"],
+      },
+      warnings: ["No downloaded apps in this folder yet."],
     });
+    mocks.planDeploySetup.mockResolvedValue(deployPlan);
     mocks.runDeploySetup.mockResolvedValue({ clientId: "client-1", problems: [] });
     mocks.openWorkflowPullRequest.mockResolvedValue({
       status: "opened",
       url: "https://github.com/acme/qlik-apps/pull/1",
     });
 
-    mocks.quickPickQueue.push(
-      (items: unknown[]) => items, // pickSpaces selects Sales
-    );
-    mocks.warningQueue.push("Set Up"); // confirm dialog
-    mocks.infoQueue.push(COPY_LOGIN, VIEW_PULL_REQUEST, undefined); // result dialog buttons
+    mocks.quickPickQueue.push((items: unknown[]) => items); // pickSpaces selects Sales
+    mocks.warningQueue.push("Set Up", "View Pull Request", "View GitHub Secrets", undefined);
 
-    const refreshAll = vi.fn(async () => undefined);
-    const done = await offerTenantSetup(session, refreshAll, "0.18.0", "included");
+    const done = await connectRepository(
+      session,
+      root,
+      "0.19.0",
+      "acme",
+      "You are connected as yourself, with acme.",
+    );
 
     expect(done).toBe(true);
-    expect(mocks.runTeamLogin).toHaveBeenCalledTimes(1);
     expect(mocks.runDeploySetup).toHaveBeenCalledTimes(1);
-    expect(mocks.clipboardWrites).toEqual([`${TENANT_URL} client-1 secret-1`]);
-    expect(mocks.openedExternals).toEqual(["https://github.com/acme/qlik-apps/pull/1"]);
-    expect(refreshAll).toHaveBeenCalledTimes(1);
+    const confirmCall = mocks.showWarningMessage.mock.calls[0] as unknown[];
+    const confirmOpts = confirmCall[1] as { detail: string };
+    expect(confirmOpts.detail).toContain(`Create the trusted OAuth client "${SHARED_CLIENT_NAME}"`);
+    expect(confirmOpts.detail).toContain("This replaces QLIK_TENANT_URL.");
+    expect(confirmOpts.detail).toContain("the default branch is develop");
+    expect(mocks.openedExternals).toEqual([
+      "https://github.com/acme/qlik-apps/pull/1",
+      "https://github.com/acme/qlik-apps/settings/secrets/actions",
+    ]);
   });
 
-  it("stops before GitHub setup when team login creation fails in Create Both", async () => {
-    const root = await mkdtemp(join(tmpdir(), "qlik-forge-setup-fail-"));
-    temps.push(root);
-    mocks.workspaceFolders.push({ name: "apps", uri: { fsPath: root } });
-
-    const { session } = createSession();
-    mocks.planTeamLogin.mockResolvedValue(sampleTeamPlan());
-    mocks.planDeploySetup.mockResolvedValue(sampleDeployPlan());
-    mocks.runTeamLogin.mockRejectedValue(new Error("OAuth client limit reached"));
-    mocks.quickPickQueue.push((items: unknown[]) => items);
-    mocks.warningQueue.push("Set Up");
-
-    await offerTenantSetup(session, async () => undefined, "0.18.0", "included");
-
-    expect(mocks.runDeploySetup).not.toHaveBeenCalled();
-    expect(mocks.showErrorMessage).toHaveBeenCalledWith(
-      "The setup stopped.",
-      expect.objectContaining({
-        modal: true,
-        detail: expect.stringContaining("GitHub integration: not started"),
-      }),
-    );
-  });
-
-  it("offers to retry GitHub setup when GitHub fails after team login succeeded", async () => {
+  it("offers to retry GitHub setup when runDeploySetup fails", async () => {
     const root = await mkdtemp(join(tmpdir(), "qlik-forge-setup-retry-"));
     temps.push(root);
-    mocks.workspaceFolders.push({ name: "apps", uri: { fsPath: root } });
 
     const { session } = createSession();
     const deployPlan = sampleDeployPlan();
-    mocks.planTeamLogin.mockResolvedValue(sampleTeamPlan());
     mocks.planDeploySetup.mockResolvedValue(deployPlan);
     mocks.withCurrentClient.mockResolvedValue(deployPlan);
-    mocks.runTeamLogin.mockResolvedValue({
-      login: `${TENANT_URL} client-1 secret-1`,
-      contextName: "acme-team",
-      problems: [],
-    });
     mocks.runDeploySetup
       .mockRejectedValueOnce(new Error("transient GitHub error"))
       .mockResolvedValueOnce({ clientId: "client-1", problems: [] });
@@ -555,52 +536,44 @@ describe("offerTenantSetup (Create Context / Create Both)", () => {
     });
 
     mocks.quickPickQueue.push((items: unknown[]) => items);
-    mocks.warningQueue.push("Set Up", "Try GitHub Again");
+    mocks.warningQueue.push("Set Up");
+    mocks.errorQueue.push("Try GitHub Again");
     mocks.infoQueue.push(undefined);
 
-    await offerTenantSetup(session, async () => undefined, "0.18.0", "included");
+    const done = await connectRepository(session, root, "0.19.0", "acme", "Connected.");
 
+    expect(done).toBe(true);
     expect(mocks.runDeploySetup).toHaveBeenCalledTimes(2);
-  });
-});
-
-describe("deploySetup helpers and fallback behavior", () => {
-  it("formats client descriptions, GitHub steps, default-branch warnings, and secrets URL", () => {
-    const plan = sampleDeployPlan({
-      repository: {
-        name: "acme/qlik-apps",
-        defaultBranch: "develop",
-        secretNames: ["QLIK_TENANT_URL"],
-      },
-    });
-    expect(describeClient(plan)).toContain(`Create the trusted OAuth client "${SHARED_CLIENT_NAME}"`);
-    expect(describeClient({ ...plan, existingClient: { id: "c1", name: SHARED_CLIENT_NAME, secretHints: ["h1"] }, replacedSecrets: ["h1"] }))
-      .toContain("GitHub's old secret stops working");
-    expect(gitHubSteps(plan, SHARED_CLIENT_NAME)[0]).toContain("This replaces QLIK_TENANT_URL.");
-    expect(deployWarnings(plan).join("\n")).toContain("the default branch is develop");
-    expect(secretsPage(plan)).toBe("https://github.com/acme/qlik-apps/settings/secrets/actions");
+    expect(mocks.withCurrentClient).toHaveBeenCalledTimes(1);
   });
 
   it("writes the workflow file locally when opening a pull request fails", async () => {
     const root = await mkdtemp(join(tmpdir(), "qlik-forge-wf-fallback-"));
     temps.push(root);
+
+    const { session } = createSession();
+    mocks.planDeploySetup.mockResolvedValue(sampleDeployPlan({ choices: [] }));
+    mocks.runDeploySetup.mockResolvedValue({ clientId: "client-1", problems: [] });
     mocks.openWorkflowPullRequest.mockRejectedValue(new Error("HTTP 403 workflow scope missing"));
 
-    const result = await publishWorkflow(sampleDeployPlan(), root, "0.18.0");
+    mocks.warningQueue.push("Set Up", undefined);
 
-    expect(result.url).toBeUndefined();
-    expect(result.problems).toEqual(["HTTP 403 workflow scope missing"]);
-    expect(result.text).toContain("Wrote .github/workflows/qlik-deploy.yml to this folder");
+    await connectRepository(session, root, "0.19.0", "acme");
+
+    const resultCall = mocks.showWarningMessage.mock.calls[1] as unknown[];
+    const resultOpts = resultCall[1] as { detail: string };
+    expect(resultOpts.detail).toContain("Wrote .github/workflows/qlik-deploy.yml to this folder");
+    expect(resultOpts.detail).toContain("HTTP 403 workflow scope missing");
     expect(await readFile(join(root, ".github/workflows/qlik-deploy.yml"), "utf8")).toContain("name: Qlik Deploy");
   });
 
-  it("offers manual setup when qlik-cli is unavailable", async () => {
+  it("offers manual setup when qlik-cli is unavailable or user is not a tenant admin", async () => {
     const root = await mkdtemp(join(tmpdir(), "qlik-forge-manual-"));
     temps.push(root);
-    const { session } = createSession({ cliAvailable: false });
+    const { session: noCliSession } = createSession({ cliAvailable: false });
     mocks.warningQueue.push(undefined); // cancel manual setup
 
-    await setUpGitHubDeploy(session, root, "0.18.0", async () => true, vi.fn());
+    await setUpGitHubDeploy(noCliSession, root, "0.19.0", async () => true, vi.fn());
 
     expect(mocks.showWarningMessage).toHaveBeenCalledWith(
       "Qlik Forge cannot set this up automatically.",
@@ -610,13 +583,26 @@ describe("deploySetup helpers and fallback behavior", () => {
       }),
       "Set Up by Hand",
     );
+
+    vi.clearAllMocks();
+    const { session } = createSession();
+    mocks.planDeploySetup.mockRejectedValue(new NotTenantAdminError(TENANT_HOST));
+    mocks.warningQueue.push(undefined);
+
+    await connectRepository(session, root, "0.19.0", "acme");
+
+    expect(mocks.showWarningMessage).toHaveBeenCalledWith(
+      "Qlik Forge cannot set this up automatically.",
+      expect.objectContaining({ modal: true }),
+      "Set Up by Hand",
+    );
   });
 });
 
 describe("command entry points for Create Context, Create Both, and Create GitHub Integration", () => {
   function register(session: Session) {
     const context = {
-      extension: { packageJSON: { version: "0.18.0" } },
+      extension: { packageJSON: { version: "0.19.0" } },
       subscriptions: [] as Array<{ dispose(): void }>,
     } as unknown as vscode.ExtensionContext;
     const refreshAll = vi.fn(async () => undefined);
@@ -637,20 +623,78 @@ describe("command entry points for Create Context, Create Both, and Create GitHu
 
     expect(mocks.readGitHubRepository).toHaveBeenCalledWith(root);
     expect(mocks.showInputBox).not.toHaveBeenCalled();
-    expect(mocks.planTeamLogin).not.toHaveBeenCalled();
+    expect(mocks.planDeploySetup).not.toHaveBeenCalled();
   });
 
-  it("offers Create Context when Create Team Login is run with no connected contexts", async () => {
+  it("runs Create Both end to end for a new tenant", async () => {
+    const root = await mkdtemp(join(tmpdir(), "qlik-forge-cmd-both-ok-"));
+    temps.push(root);
+    mocks.workspaceFolders.push({ name: "apps", uri: { fsPath: root } });
+    mocks.readGitHubRepository.mockResolvedValue({
+      name: "acme/qlik-apps",
+      defaultBranch: "main",
+      secretNames: [],
+    });
+
+    const cli = new FakeCli((args) => {
+      if (args[0] === "user" && args[1] === "me") {
+        return { stdout: JSON.stringify({ id: "u1", name: "Ada", subject: "dir\\ada" }) };
+      }
+      return { stdout: "ok" };
+    });
+    const { session, setContexts } = createSession({ cli, contexts: [] });
+    const origLoadContexts = session.loadContexts;
+    session.loadContexts = async () => {
+      await origLoadContexts();
+    };
+    const origConnect = cli.run.bind(cli);
+    cli.run = async (args, opts) => {
+      const result = await origConnect(args, opts);
+      if (args[0] === "context" && args[1] === "use") {
+        setContexts([{ name: "acme", current: true, server: TENANT_URL }]);
+      }
+      return result;
+    };
+
+    mocks.findAdminContexts.mockResolvedValue({
+      active: "acme",
+      host: TENANT_HOST,
+      admins: ["acme"],
+      isClient: false,
+    });
+    mocks.planDeploySetup.mockResolvedValue(sampleDeployPlan({ choices: [] }));
+    mocks.runDeploySetup.mockResolvedValue({ clientId: "client-1", problems: [] });
+    mocks.openWorkflowPullRequest.mockResolvedValue({
+      status: "opened",
+      url: "https://github.com/acme/qlik-apps/pull/10",
+    });
+
+    mocks.inputBoxQueue.push(TENANT_URL);
+    mocks.createInputBoxValues.push("admin-api-key");
+    mocks.warningQueue.push("Set Up");
+    mocks.infoQueue.push(undefined);
+
+    register(session);
+    await mocks.registered.get("qlikForge.createContextAndGitHub")!();
+
+    expect(mocks.runDeploySetup).toHaveBeenCalledTimes(1);
+    expect(mocks.openWorkflowPullRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers Create Both when Create GitHub Integration is run with no connected contexts", async () => {
+    const root = await mkdtemp(join(tmpdir(), "qlik-forge-cmd-gh-no-ctx-"));
+    temps.push(root);
+    mocks.workspaceFolders.push({ name: "apps", uri: { fsPath: root } });
     const { session } = createSession({ contexts: [] });
     register(session);
     mocks.infoQueue.push(undefined); // cancel
 
-    await mocks.registered.get("qlikForge.createTeamLogin")!();
+    await mocks.registered.get("qlikForge.generateGitHubDeployWorkflow")!();
 
     expect(mocks.showInformationMessage).toHaveBeenCalledWith(
-      "The team login needs a context first.",
+      "The GitHub integration needs a context first.",
       expect.objectContaining({ modal: true }),
-      "Create Context",
+      "Create Both",
     );
   });
 
@@ -669,8 +713,8 @@ describe("command entry points for Create Context, Create Both, and Create GitHu
     });
     const { session } = createSession({ cli, contexts: [] });
     register(session);
-    mocks.quickPickQueue.push(0); // Team Login
-    mocks.inputBoxQueue.push(`${TENANT_URL} c1 secret-1`);
+    mocks.quickPickQueue.push(1); // Client ID and Secret
+    mocks.inputBoxQueue.push(TENANT_URL, "c1", "secret-1");
 
     await mocks.registered.get("qlikForge.connectTenant")!();
 

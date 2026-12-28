@@ -36,10 +36,10 @@ Reload the window if the **Qlik Forge** view does not appear.
 
 ## Get started
 
-You need [qlik-cli](https://qlik.dev/toolkits/qlik-cli/) and a team login or a personal API key for your Qlik Cloud tenant.
+You need [qlik-cli](https://qlik.dev/toolkits/qlik-cli/) and an API key of your own for your Qlik Cloud tenant.
 
 1. Open a folder, preferably a git repository, and click the **Qlik Forge** icon in the activity bar.
-2. Click **Create Context**. Paste a team login, or use a client ID and secret or an API key. See [Create a context](#create-a-context).
+2. Click **Create Context**. Enter the tenant's URL and paste your API key. See [Create a context](#create-a-context).
 3. Expand a space and click **Download App** on an app.
 4. Edit the files, then click **Safe Build** on the app. You see your changes and confirm them before anything is sent.
 5. If you changed the load script, right-click the app and choose **Push Load Script**, then **Reload App**.
@@ -50,29 +50,23 @@ A context is a connected Qlik Cloud tenant. qlik-cli stores it on your computer.
 
 | Command | What it does |
 | --- | --- |
-| **Create Context** | Connects a tenant with a team login, a client ID and secret, or an API key. A tenant admin can create the team login at the same time. |
+| **Create Context** | Connects a tenant as yourself, with your API key |
 | **Create GitHub Integration** | Lets the open folder's GitHub repository deploy its apps when you merge to `main`. See [Deploy with GitHub Actions](docs/deploy.md). |
-| **Create Both** | Both in one go, for a tenant admin |
+| **Create Both** | Both in one go, with one API key, for a tenant admin |
 
-A **team login** is an OAuth client that everyone who works on the apps shares, and that the [GitHub deploy](docs/deploy.md) uses too. It connects as a bot user and not as you, so your own private sheets do not end up in the download.
+You work as **yourself**, so your sandboxes land in your own personal space, and Qlik Cloud shows your changes as yours. Everyone on the team connects with a key of their own.
 
-A tenant admin sets it up once:
+Paste the key when Qlik Forge asks for it. The button above the box opens the tenant, where you [create the key](https://help.qlik.com/en-US/cloud-services/Subsystems/Hub/Content/Sense_Hub/Admin/mc-generate-api-keys.htm). If your profile has no API keys, ask a tenant admin to let you create them.
 
-1. Open the folder for this tenant's apps. If a tenant is connected, the next step offers it first, and needs no new key.
-2. Run **Create Both**, or **Create Context** and choose **Personal API Key** if you do not use GitHub. Create Both needs the [GitHub CLI](https://cli.github.com). It helps you sign in, and publishes the folder to a private repository if it is not on GitHub yet. Enter the tenant's URL. The button above the key's box opens the tenant, where you [create the key](https://help.qlik.com/en-US/cloud-services/Subsystems/Hub/Content/Sense_Hub/Admin/mc-generate-api-keys.htm).
-3. Choose the spaces the team works in.
-4. Confirm the list of changes. At the end, choose **Copy Team Login**, and save the line in the team's password manager. It holds a secret, so keep it out of chats and git.
+**GitHub** uses an OAuth client of its own, named `Qlik Forge`, that only lives in GitHub Secrets. A tenant admin sets it up once for each repository:
 
-This computer then uses the team login. Your API key is only needed to change the setup, so you can delete it in Qlik Cloud when you are done. To do one part later, run **Create Team Login** from the Command Palette, or **Create GitHub Integration**. They use an admin's login that is still on this computer, or ask for a key.
+1. Open the folder for this tenant's apps.
+2. Run **Create Both**, or **Create GitHub Integration** if you are connected already. It needs the [GitHub CLI](https://cli.github.com). It helps you sign in, and publishes the folder to a private repository if it is not on GitHub yet.
+3. Choose the spaces that GitHub deploys to, if no apps are downloaded yet. Otherwise the apps decide.
+4. Confirm the list of changes, and merge the pull request at the end.
 
-Everyone else runs **Create Context**, chooses **Team Login**, and pastes the line.
-
-- The team login only sees the spaces it was added to. To add more, an admin runs **Create Team Login** again.
-- It takes one Professional license, however many people use it.
-- Qlik Cloud shows changes as made by the bot user, not by the person.
-- **Test in Personal Sandbox** builds and reloads, but nobody can open the sandbox of a bot user. Use your own API key to look at it.
-- To use a client you already have, run **Create Context** and choose **Client ID and Secret**. It must allow machine-to-machine (M2M). If it sees no spaces, add its user to them in Qlik Cloud, and check that it has a license.
-- When someone leaves the team, create a new secret, share it, and delete the old one in Qlik Cloud under **Administration > OAuth**. Qlik Cloud allows five secrets for each client.
+- **From an earlier version:** if the status bar shows a tenant that ends with `-team`, you use the login that the team shared. Click it and choose **Connect as Yourself**. **Test in Personal Sandbox** offers the same. The shared login keeps working until an admin deletes its secret in Qlik Cloud under **Administration > OAuth**. Keep the secret that GitHub uses. The repository variable `QLIK_OAUTH_SECRET_HINT` names it.
+- For a computer that nobody works on, run **Create Context** and choose **Client ID and Secret**. The client must allow machine-to-machine (M2M). If it sees no spaces, add its user to them in Qlik Cloud, and check that it has a license.
 
 ## What you can do
 
@@ -88,9 +82,9 @@ Right-click an app in the list, or run a command from the Command Palette and pi
 | **Test in Personal Sandbox** | Builds and reloads a personal copy named `[Sandbox] <App name>`. The real app is not touched. |
 | **Reload App** | Reloads the app. If it fails, **Show Log** opens the full script log. |
 | **Open Inspector** | A searchable overview of the script, sheets, fields, and master items |
-| **Publish Sheet** | Publishes one sheet, or every unpublished sheet |
+| **Publish Sheet** | Lists the app's private sheets, and makes the ones you choose public |
 | **Switch Tenant** | Switches to, adds, or removes a context. You can also click the tenant in the status bar. |
-| **Create Context**, **Create Both**, **Create Team Login** | See [Create a context](#create-a-context) |
+| **Create Context**, **Create Both** | See [Create a context](#create-a-context) |
 | **Set Up AI Agents** | See [AI agents](#ai-agents) |
 | **Create GitHub Integration** | See [Deploy with GitHub Actions](docs/deploy.md) |
 
@@ -103,6 +97,7 @@ Apps marked **local** are downloaded to the open folder. Apps in managed spaces 
 - Each download records its tenant. If another tenant is active, Qlik Forge asks before it changes anything.
 - Before it builds, Qlik Forge checks that you can open the app, because qlik-cli otherwise creates an empty app.
 - Safe Build never sends the load script, variables, or connections, and never reloads the app.
+- Your private sheets stay out of the files. See [Private sheets](#private-sheets).
 - Passwords and tokens in downloaded JSON and YAML are blanked. Variables are not downloaded.
 - API keys and secrets are never shown or logged.
 
@@ -110,8 +105,6 @@ Apps marked **local** are downloaded to the open folder. Apps in managed spaces 
 
 ```
 apps/<App name>/src/                 unbuild output (no script, no variables)
-apps/<App name>/other-private/       another user's private sheets, only when there are any
-apps/<App name>/cli-private/         OAuth client's private sheets, only when there are any
 qlik cloud/<App name>.app.qvs        load script
 automations/<Automation name>.json   downloaded automations
 data-products/<Data Product Name>/   product.json, optional README.md and documentation.md
@@ -121,6 +114,13 @@ resource-map.json                    read if present; never rewritten
 ```
 
 If two apps share a name, the second one downloaded is written to `apps/<App name> (<short id>)/src/` and `qlik cloud/<App name> (<short id>).app.qvs`. An app keeps its folder if it is renamed in Qlik Cloud.
+
+### Private sheets
+
+A download leaves out sheets that are not public, and names them. They are then not in git, not in a Safe Build, and not in a deploy. To include one, publish it with **Publish Sheet** and download the app again.
+
+- A private sheet that is already in the files stays there, such as a new sheet that you built from a file. To take one out that an earlier version downloaded, delete its file and commit. The next downloads leave it out.
+- An app in your personal space keeps all its sheets.
 
 Compare with Cloud uses the baseline to tell your changes from changes made in the cloud. It also treats the version in your latest git commit as known, so deploys from GitHub Actions are not reported as someone else's changes. An app downloaded before this feature existed has no baseline until you download or build it again, so some differences may be reported as cloud changes.
 
@@ -188,7 +188,7 @@ Exit codes: `3` dirty git, `4` Access Denied, `5` stray app, `6` forbidden file,
 | `qlikForge.cliPath` | `qlik` | Path to qlik-cli, if it is not on `PATH` |
 | `qlikForge.unbuild.directory` | empty | Folder for downloads. Empty uses the open folder. |
 | `qlikForge.unbuild.requireCleanGit` | `true` | Stop a download that would replace changes that are not in git |
-| `qlikForge.build.publishSheets` | `false` | Publish unpublished sheets after a Safe Build |
+| `qlikForge.build.publishSheets` | `false` | Make the sheets in a Safe Build public. Your other private sheets stay private. |
 | `qlikForge.checks.enabled` | `true` | Show [app checks](#app-checks) in the Problems panel |
 | `qlikForge.updates.enabled` | `true` | Check for a new version once a day |
 
@@ -200,7 +200,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 - `qlik app unbuild` is experimental in qlik-cli, and leaves out bookmarks, media, and some personal content.
 - Safe Build updates objects, measures, and dimensions. Use Push Load Script for the script.
-- Create Context needs a team login, an API key, or an OAuth client. There is no sign-in through the browser.
+- Create Context needs an API key or an OAuth client. There is no sign-in through the browser.
 
 ## License
 

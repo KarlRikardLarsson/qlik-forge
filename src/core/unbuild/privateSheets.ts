@@ -1,143 +1,69 @@
-import { mkdir, readdir, readFile, rename, rm, rmdir } from "node:fs/promises";
+import { readdir, readFile, rm, rmdir } from "node:fs/promises";
 import { join } from "node:path";
-import { asRecord, readBoolean, readString } from "../parsers/json";
-import { isOauthBotSubject } from "../parsers/user";
-import type { QlikUser } from "../types";
+import { readPublicState } from "../build/sheets";
+import { mapParallel, PARALLEL_FILES } from "../parallel";
+import { asRecord, readString } from "../parsers/json";
+import type { CliExecutor } from "../types";
 
-export type PrivateSheetDestination = "src" | "other-private" | "cli-private";
+/** Each check opens the app, and Qlik Cloud limits how many sessions one user can have open. */
+const PARALLEL_CHECKS = 4;
 
-export interface PrivateSheetMove {
-  fileName: string;
-  destination: PrivateSheetDestination;
+/** A sheet that is in the app but not in the files. */
+export interface LeftOutSheet {
+  id: string;
+  title: string;
+  /** "unknown" when Qlik Cloud did not tell whether the sheet is public. */
+  reason: "private" | "unknown";
 }
 
-export function classifyPrivateSheet(
-  document: unknown,
-  user: QlikUser | undefined,
-): PrivateSheetDestination {
-  if (!isPrivateSheet(document)) {
-    return "src";
-  }
-  if (!user) {
-    return "other-private";
-  }
-  if (!ownerMatchesUser(document, user)) {
-    return "other-private";
-  }
-  if (isOauthBotSubject(user.subject)) {
-    return "cli-private";
-  }
-  return "src";
+interface SheetFile {
+  path: string;
+  id: string;
+  title: string;
 }
 
-/** Moves private sheets out of the source. Each folder exists only while it holds a sheet. */
-export async function sortPrivateSheets(options: {
-  objectsDir: string;
-  otherPrivateDir: string;
-  cliPrivateDir: string;
-  user: QlikUser | undefined;
-}): Promise<PrivateSheetMove[]> {
-  await clearDirectory(options.otherPrivateDir);
-  await clearDirectory(options.cliPrivateDir);
+/** The ids of the sheets in the folder. */
+export async function readSheetIds(objectsDir: string): Promise<Set<string>> {
+  return new Set((await readSheets(objectsDir)).map(({ id }) => id));
+}
 
-  const moves: PrivateSheetMove[] = [];
-  let entries;
-  try {
-    entries = await readdir(options.objectsDir, { withFileTypes: true });
-  } catch {
-    return moves;
-  }
-
-  for (const entry of entries) {
-    if (!entry.isFile() || !entry.name.toLowerCase().endsWith(".json")) {
-      continue;
+/**
+ * Deletes the files of private sheets that this download brought. A sheet that was in the files
+ * before stays, because someone put it there, such as a new sheet that is not public yet.
+ */
+export async function leaveOutPrivateSheets(
+  cli: CliExecutor,
+  appId: string,
+  objectsDir: string,
+  inFilesBefore: ReadonlySet<string>,
+): Promise<LeftOutSheet[]> {
+  const added = (await readSheets(objectsDir)).filter(({ id }) => !inFilesBefore.has(id));
+  const results = await mapParallel(added, PARALLEL_CHECKS, async ({ path, id, title }) => {
+    const isPublic = await readPublicState(cli, appId, id);
+    if (isPublic) {
+      return undefined;
     }
-    const filePath = join(options.objectsDir, entry.name);
-    let document: unknown;
-    try {
-      document = JSON.parse(await readFile(filePath, "utf8")) as unknown;
-    } catch {
-      continue;
-    }
-    const destination = classifyPrivateSheet(document, options.user);
-    if (destination === "src") {
-      continue;
-    }
-    const targetDir =
-      destination === "cli-private" ? options.cliPrivateDir : options.otherPrivateDir;
-    await mkdir(targetDir, { recursive: true });
-    await rename(filePath, join(targetDir, entry.name));
-    moves.push({ fileName: entry.name, destination });
-  }
-
-  return moves;
+    await rm(path);
+    return { id, title, reason: isPublic === false ? ("private" as const) : ("unknown" as const) };
+  });
+  return results.filter((sheet) => sheet !== undefined);
 }
 
-function isPrivateSheet(document: unknown): boolean {
-  const record = unwrap(document);
-  if (!record || !isSheet(record, document)) {
-    return false;
-  }
-  const meta = sheetMeta(record);
-  return readBoolean(meta, ["published"]) === false;
+/** One sentence for the person who downloads. Empty when nothing was left out. */
+export function describeLeftOut(sheets: LeftOutSheet[]): string {
+  const names = (reason: LeftOutSheet["reason"]): string[] =>
+    sheets.filter((sheet) => sheet.reason === reason).map(({ title }) => title);
+  const [isPrivate, unknown] = [names("private"), names("unknown")];
+  return [
+    ...(isPrivate.length > 0 ? [`Left out ${count(isPrivate.length, "private sheet")}: ${isPrivate.join(", ")}.`] : []),
+    ...(unknown.length > 0
+      ? [`Left out ${count(unknown.length, "sheet")} that Qlik Cloud did not say is public: ${unknown.join(", ")}. Download the app again to retry.`]
+      : []),
+  ].join(" ");
 }
 
-function ownerMatchesUser(document: unknown, user: QlikUser): boolean {
-  const record = unwrap(document);
-  const meta = sheetMeta(record);
-  const owner = meta?.owner ?? meta?.ownerId ?? record?.owner;
-  const ownerRecord = asRecord(owner);
-  const ownerId =
-    readString(ownerRecord, ["id", "userId"]) ??
-    (typeof owner === "string" ? owner : undefined) ??
-    readString(meta, ["ownerId"]);
-  const ownerDirectory = readString(ownerRecord, ["userDirectory", "directory"]);
-  const ownerUserId = readString(ownerRecord, ["userId"]);
-  const ownerSubject =
-    ownerDirectory && ownerUserId ? `${ownerDirectory}\\${ownerUserId}` : undefined;
-
-  const candidates = [ownerId, ownerUserId, ownerSubject]
-    .filter((value): value is string => Boolean(value))
-    .map(normalizeIdentity);
-  const userIds = [user.id, user.subject, subjectTail(user.subject)]
-    .filter((value): value is string => Boolean(value))
-    .map(normalizeIdentity);
-
-  return candidates.some((candidate) => userIds.includes(candidate));
-}
-
-function isSheet(record: Record<string, unknown>, document: unknown): boolean {
-  const info = asRecord(record.qInfo);
-  const type = readString(info, ["qType"]) ?? readString(record, ["qType", "type"]);
-  if (type?.toLowerCase() === "sheet") {
-    return true;
-  }
-  const root = asRecord(document);
-  const fileHint = readString(root, ["qType"]);
-  return fileHint?.toLowerCase() === "sheet";
-}
-
-function sheetMeta(record: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
-  return asRecord(record?.qMeta) ?? asRecord(record?.qMetaDef);
-}
-
-function unwrap(document: unknown): Record<string, unknown> | undefined {
-  const record = asRecord(document);
-  return asRecord(record?.qProperty) ?? record;
-}
-
-function normalizeIdentity(value: string): string {
-  return value.replace(/\//g, "\\").replace(/\\+/g, "\\").trim().toLowerCase();
-}
-
-function subjectTail(subject: string): string | undefined {
-  const normalized = subject.replace(/\//g, "\\");
-  const index = normalized.lastIndexOf("\\");
-  return index >= 0 ? normalized.slice(index + 1) : undefined;
-}
-
-/** Deletes the files, and the folder itself unless it has subfolders. */
-async function clearDirectory(directory: string): Promise<void> {
+/** Deletes a folder that earlier versions kept private sheets in, unless it has subfolders. */
+export async function removePrivateFolder(directory: string): Promise<void> {
   let entries;
   try {
     entries = await readdir(directory, { withFileTypes: true });
@@ -152,4 +78,37 @@ async function clearDirectory(directory: string): Promise<void> {
   if (entries.every((entry) => entry.isFile())) {
     await rmdir(directory);
   }
+}
+
+async function readSheets(objectsDir: string): Promise<SheetFile[]> {
+  const names = (await readdir(objectsDir).catch(() => [] as string[])).filter((name) =>
+    name.toLowerCase().endsWith(".json"),
+  );
+  const sheets = await mapParallel(names, PARALLEL_FILES, async (name) => {
+    const path = join(objectsDir, name);
+    const sheet = parseSheet(await readFile(path, "utf8"));
+    return sheet && { path, ...sheet };
+  });
+  return sheets.filter((sheet) => sheet !== undefined);
+}
+
+/** The id and title when the text is a sheet's file. */
+export function parseSheet(text: string): { id: string; title: string } | undefined {
+  let root;
+  try {
+    root = asRecord(JSON.parse(text));
+  } catch {
+    return undefined;
+  }
+  const properties = asRecord(root?.qProperty) ?? root;
+  const info = asRecord(properties?.qInfo);
+  const id = readString(info, ["qId"]);
+  if (!id || readString(info, ["qType"])?.toLowerCase() !== "sheet") {
+    return undefined;
+  }
+  return { id, title: readString(asRecord(properties?.qMetaDef), ["title"]) ?? id };
+}
+
+function count(number: number, noun: string): string {
+  return `${number} ${noun}${number === 1 ? "" : "s"}`;
 }

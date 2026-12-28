@@ -8,9 +8,9 @@ import type {
   BatchSummary,
   CliExecutor,
   QlikApp,
-  QlikUser,
 } from "../types";
-import { cleanUnbuild, fetchCurrentUser } from "../unbuild/pipeline";
+import { cleanUnbuild } from "../unbuild/pipeline";
+import { describeLeftOut } from "../unbuild/privateSheets";
 import type { GitRunner } from "../unbuild/gitCheck";
 
 /** Qlik Cloud limits how many sessions one user can have open, so this stays low. */
@@ -65,21 +65,18 @@ export async function downloadAppBatch(
   options: AppBatchOptions,
 ): Promise<BatchSummary> {
   const summary: BatchSummary = { succeeded: [], skipped: [], failed: [] };
-  const [user, targets] = await Promise.all([
-    fetchCurrentUser(cli),
-    planDownloads(options.workspaceRoot, apps),
-  ]);
+  const targets = await planDownloads(options.workspaceRoot, apps);
 
   const results = await mapParallel(targets, PARALLEL_DOWNLOADS, ({ app, paths }, index) => {
     options.onProgress?.(app.name, index, apps.length);
-    return downloadOneApp(cli, app, paths, options, user);
+    return downloadOneApp(cli, app, paths, options);
   });
   for (const [index, first] of results.entries()) {
     let result = first;
     if (first.status === "failed") {
       // Qlik Cloud can refuse a download only because others were running.
       const { app, paths } = targets[index]!;
-      const again = await downloadOneApp(cli, app, paths, options, user);
+      const again = await downloadOneApp(cli, app, paths, options);
       // The first try can leave files behind that make the folder look edited.
       result = again.status === "skipped" ? first : again;
     }
@@ -111,10 +108,9 @@ async function downloadOneApp(
   app: QlikApp,
   paths: AppPaths,
   options: AppBatchOptions,
-  user: QlikUser | undefined,
 ): Promise<BatchItemResult> {
   try {
-    await cleanUnbuild(
+    const { leftOutSheets } = await cleanUnbuild(
       cli,
       {
         appId: app.id,
@@ -124,11 +120,10 @@ async function downloadOneApp(
         directory: paths.srcDir,
         scriptPath: paths.scriptPath,
         requireCleanGit: options.requireCleanGit,
-        user,
       },
       options.git,
     );
-    return { name: app.name, id: app.id, status: "succeeded" };
+    return { name: app.name, id: app.id, status: "succeeded", ...(leftOutSheets.length > 0 ? { leftOutSheets } : {}) };
   } catch (error) {
     if (error instanceof DirtyGitError) {
       return {
@@ -151,6 +146,11 @@ export function formatBatchSummary(title: string, summary: BatchSummary): string
   const lines = [
     `${title}: ${summary.succeeded.length} succeeded, ${summary.skipped.length} skipped, ${summary.failed.length} failed`,
   ];
+  for (const { name, leftOutSheets = [] } of summary.succeeded) {
+    if (leftOutSheets.length > 0) {
+      lines.push(`${name}: ${describeLeftOut(leftOutSheets)}`);
+    }
+  }
   for (const item of summary.skipped) {
     lines.push(`skipped ${item.name}: ${item.reason ?? "skipped"}`);
   }

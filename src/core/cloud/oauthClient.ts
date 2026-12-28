@@ -13,7 +13,7 @@ import { isAccessDeniedText } from "../parsers/access";
 import { asArray, asRecord, extractJsonPayload, readString } from "../parsers/json";
 import type { CliExecutor, CliResult } from "../types";
 
-/** One client for each tenant. The team and the GitHub deploys use it, each with a secret of its own. */
+/** One client for each tenant. Its repositories share it, each with a secret of its own. */
 export const SHARED_CLIENT_NAME = "Qlik Forge";
 
 /** Qlik Cloud's limit for one client. */
@@ -98,7 +98,7 @@ export async function issueSecret(
   const result = await cli.run(
     existing
       ? oauthClientSecretCreateArgs(existing.id)
-      : oauthClientCreateArgs(name, "Created by Qlik Forge. The team and GitHub Actions use it to work with apps."),
+      : oauthClientCreateArgs(name, "Created by Qlik Forge. GitHub Actions uses it to deploy apps."),
   );
   assertAdminResult(command, result, host);
 

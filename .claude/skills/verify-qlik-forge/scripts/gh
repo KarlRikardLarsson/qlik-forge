@@ -19,7 +19,12 @@ if (!fs.existsSync(file)) {
 }
 const state = { secrets: {}, variables: {}, pulls: [], ...JSON.parse(fs.readFileSync(file, "utf8")) };
 const print = (value) => console.log(JSON.stringify(value));
-const save = () => fs.writeFileSync(file, JSON.stringify(state, null, 2));
+// The journeys read the file while this runs, so it is replaced in one step.
+const save = () => {
+  const next = `${file}.${process.pid}`;
+  fs.writeFileSync(next, JSON.stringify(state, null, 2));
+  fs.renameSync(next, file);
+};
 const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 const missing = () => {
   console.error("gh: Not Found (HTTP 404)");

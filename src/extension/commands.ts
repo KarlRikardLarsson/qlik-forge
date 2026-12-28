@@ -4,10 +4,10 @@ import { listAutomations } from "../core/automations/catalog";
 import { downloadAllAutomations, downloadAutomation } from "../core/automations/download";
 import { downloadAppsInSpace, updateAllDownloadedApps } from "../core/batch/apps";
 import { reloadApp } from "../core/build/reload";
-import { publishSheet, publishUnpublishedSheets } from "../core/build/safeBuild";
+import { listPrivateSheets, publishSheets } from "../core/build/sheets";
 import { listSpaces, useContext } from "../core/catalog";
 import { compareWithCloud } from "../core/compare/cloud";
-import { connectTenant, formatConnectedUser, removeContext } from "../core/context/connect";
+import { connectTenant, formatConnectedUser, removeContext, type ConnectTenantRequest } from "../core/context/connect";
 import { findTenantMismatch, tenantHost } from "../core/context/mismatch";
 import { listDataProducts } from "../core/dataProducts/catalog";
 import { downloadAllDataProducts, downloadDataProduct } from "../core/dataProducts/download";
@@ -17,18 +17,19 @@ import { resolveDownloadPaths } from "../core/layout/manifest";
 import { testInPersonalSandbox } from "../core/sandbox/personal";
 import type { QlikApp } from "../core/types";
 import { cleanUnbuild } from "../core/unbuild/pipeline";
-import { asAdmin, askForRightFolder, WITHOUT_GITHUB } from "./adminContext";
+import { describeLeftOut } from "../core/unbuild/privateSheets";
+import { asAdmin, askForRightFolder, connectAsYourself, WITHOUT_GITHUB } from "./adminContext";
 import { reviewChanges } from "./compare";
 import { readConfig } from "./config";
 import {
   confirmAndBuild,
-  confirmBotSandbox,
   confirmAndPushScript,
   confirmFolderTenant,
+  personalLoginForSandbox,
   tenantName,
   type PushTarget,
 } from "./confirm";
-import { setUpGitHubDeploy } from "./deploySetup";
+import { connectRepository, setUpGitHubDeploy } from "./deploySetup";
 import { withGitHub as withGitHubAccess } from "./gitHubAccess";
 import { InspectorPanel } from "./inspector/panel";
 import {
@@ -41,8 +42,6 @@ import {
 } from "./paths";
 import { pick, pickCloudApp, pickLocalApp, pickTenant, pickTenantToSetUp, promptConnectTenant, run, runBatch } from "./prompts";
 import type { Session } from "./session";
-import { createTeamLogin } from "./teamLogin";
-import { offerTenantSetup, type GitHubPart } from "./tenantSetup";
 import type { AutomationItem } from "./views/automationsProvider";
 import type { DataProductItem } from "./views/dataProductsProvider";
 import type { AppItem, SpaceItem } from "./views/spacesAppsProvider";
@@ -96,55 +95,18 @@ export function registerCommands(context: vscode.ExtensionContext, { session, re
     }
   };
 
-  /** Works in the connected tenant or in another one. An admin can create the team login, and with `withGitHub` the GitHub integration. */
-  const createContext = async (withGitHub: boolean): Promise<void> => {
+  /** Connects a tenant. The person says how to sign in. */
+  const createContext = async (): Promise<void> => {
     await session.loadContexts().catch(() => undefined);
-    const title = withGitHub ? CREATE_BOTH : CREATE_CONTEXT;
-    let github: GitHubPart = withGitHub ? "included" : "not-offered";
-    if (withGitHub) {
-      // First, so that nothing is created before GitHub is ready.
-      const ready = await withGitHubAccess(session, workspaceRoot(), WITHOUT_GITHUB, (root) => readGitHubRepository(root)).catch(
-        (error: unknown) => session.showError(error),
-      );
-      if (!ready) {
-        return;
-      }
-      github = ready === "skipped" ? "skipped" : "included";
+    const request = await promptConnectTenant(session.contexts(), CREATE_CONTEXT, false, () => Promise.resolve(true));
+    const message = request && (await connect(request));
+    if (message && !(await warnWithoutSpaces(request.authMethod === "oauth", message))) {
+      inform(message);
     }
-    const active = session.tenant();
-    const tenant = active ? await pickTenantToSetUp(title, active) : "another";
-    if (!tenant) {
-      return;
-    }
+  };
 
-    /** Asks before anything is created when the open folder is another tenant's. */
-    const acceptTenant = async (host: string | undefined): Promise<boolean> => {
-      const root = workspaceRoot();
-      const recorded = github === "included" && root ? await findTenantMismatch(root, host) : [];
-      if (recorded.length === 0) {
-        return true;
-      }
-      github = "skipped";
-      return askForRightFolder(`Its apps were downloaded from ${recorded.join(", ")}, not from ${host}.`, "", true);
-    };
-
-    if (tenant === "connected") {
-      if (await acceptTenant(tenantHost(active))) {
-        await withAdmin(title, async (contextName) => {
-          await (withGitHub
-            ? offerTenantSetup(session, refreshAll, forgeVersion, github, contextName)
-            : createTeamLogin(session, refreshAll, contextName));
-        });
-      }
-      return;
-    }
-
-    const request = await promptConnectTenant(session.contexts(), title, withGitHub, (url) =>
-      acceptTenant(tenantHost({ name: "", current: false, server: url })),
-    );
-    if (!request) {
-      return;
-    }
+  /** What to tell the person, or undefined after an error. */
+  const connect = async (request: ConnectTenantRequest): Promise<string | undefined> => {
     const message = await run(session, `Connecting ${request.name}`, async () => {
       const { name, user } = await connectTenant(session.cli(), request);
       return `Connected ${name} as ${formatConnectedUser(user)}`;
@@ -152,12 +114,62 @@ export function registerCommands(context: vscode.ExtensionContext, { session, re
     await refreshAll();
     if (message) {
       session.log(message);
-      // Only a person's own login can be an admin's.
-      const setUp =
-        request.authMethod === "api-key" && (await offerTenantSetup(session, refreshAll, forgeVersion, github));
-      if (!setUp && !(await warnWithoutSpaces(request.authMethod === "oauth", message))) {
-        inform(message);
+    }
+    return message;
+  };
+
+  /** Connects the person as themselves, and gives the open folder's repository a client of its own to deploy with. */
+  const createBoth = async (): Promise<void> => {
+    await session.loadContexts().catch(() => undefined);
+    // First, so that nothing is created before GitHub is ready.
+    const ready = await withGitHubAccess(session, workspaceRoot(), WITHOUT_GITHUB, (root) => readGitHubRepository(root)).catch(
+      (error: unknown) => session.showError(error),
+    );
+    if (!ready) {
+      return;
+    }
+    let includesGitHub = ready !== "skipped";
+    /** Asks before anything is created when the open folder is another tenant's. */
+    const acceptTenant = async (host: string | undefined): Promise<boolean> => {
+      const root = workspaceRoot();
+      const recorded = includesGitHub && root ? await findTenantMismatch(root, host) : [];
+      if (recorded.length === 0) {
+        return true;
       }
+      includesGitHub = false;
+      return askForRightFolder(`Its apps were downloaded from ${recorded.join(", ")}, not from ${host}.`, "", true);
+    };
+
+    const active = session.tenant();
+    const tenant = active ? await pickTenantToSetUp(CREATE_BOTH, active) : "another";
+    if (tenant === "connected") {
+      if (!(await acceptTenant(tenantHost(active))) || !(await connectAsYourself(session, refreshAll))) {
+        return;
+      }
+    } else {
+      const request =
+        tenant &&
+        (await promptConnectTenant(session.contexts(), CREATE_BOTH, true, (url) =>
+          acceptTenant(tenantHost({ name: "", current: false, server: url })),
+        ));
+      if (!request || !(await connect(request))) {
+        return;
+      }
+    }
+
+    const name = session.tenant()?.name ?? "";
+    const connected = `You are connected as yourself, with ${name}. Your sandboxes land in your own personal space.`;
+    let isShown = false;
+    if (includesGitHub) {
+      await withAdmin(CREATE_BOTH, async (contextName) => {
+        isShown = await connectRepository(session, workspaceRoot(), forgeVersion, contextName, connected);
+      });
+    }
+    if (!isShown) {
+      await vscode.window.showWarningMessage(`${name} is connected, but GitHub is not.`, {
+        modal: true,
+        detail: `${connected}\n\nNothing deploys from GitHub yet. Run Create GitHub Integration when you want it.`,
+      });
     }
   };
 
@@ -188,8 +200,8 @@ export function registerCommands(context: vscode.ExtensionContext, { session, re
         modal: true,
         detail:
           button === CREATE_BOTH
-            ? "No Qlik Cloud tenant is connected on this computer. Create Both connects one and creates the GitHub integration in one go. You need to be a tenant admin."
-            : "No Qlik Cloud tenant is connected on this computer. Create Context connects one, and lets a tenant admin create the team login too.",
+            ? "No Qlik Cloud tenant is connected on this computer. Create Both connects one as yourself, and creates the GitHub integration in one go. You need to be a tenant admin."
+            : "No Qlik Cloud tenant is connected on this computer. Create Context connects one.",
       },
       button,
     );
@@ -241,7 +253,7 @@ export function registerCommands(context: vscode.ExtensionContext, { session, re
     await run(session, `Download app: ${app.name}`, async () => {
       try {
         const paths = await resolveDownloadPaths(root, { appId: app.id, appName: app.name });
-        const { directory, scriptPath } = await cleanUnbuild(session.cli(), {
+        const { directory, scriptPath, leftOutSheets } = await cleanUnbuild(session.cli(), {
           appId: app.id,
           appName: app.name,
           spaceId: app.spaceId,
@@ -251,10 +263,14 @@ export function registerCommands(context: vscode.ExtensionContext, { session, re
           requireCleanGit,
         });
         session.log(`Unbuilt ${app.name} to ${directory} and wrote ${scriptPath ?? "no script"}`);
+        const leftOut = describeLeftOut(leftOutSheets);
+        if (leftOut) {
+          session.log(leftOut);
+        }
         inform(
           managed
             ? `Downloaded the published copy of ${app.name} to ${directory}. To change the app, edit the development app and publish it again.`
-            : `Downloaded ${app.name} to ${directory}`,
+            : [`Downloaded ${app.name} to ${directory}`, leftOut].filter(Boolean).join(". "),
         );
       } catch (error) {
         if (!(error instanceof DirtyGitError)) {
@@ -326,18 +342,14 @@ export function registerCommands(context: vscode.ExtensionContext, { session, re
       }
       if (choice.action === "connect") {
         await vscode.commands.executeCommand("qlikForge.connectTenant");
-        return;
-      }
-      await (choice.action === "remove" ? remove(choice.name) : switchTo(choice.name));
-    },
-    connectTenant: () => createContext(false),
-    createContextAndGitHub: () => createContext(true),
-
-    createTeamLogin: async () => {
-      if (await hasContext("The team login", CREATE_CONTEXT, "connectTenant")) {
-        await withAdmin("Create Team Login", (contextName) => createTeamLogin(session, refreshAll, contextName));
+      } else if (choice.action === "as-yourself") {
+        await connectAsYourself(session, refreshAll);
+      } else {
+        await (choice.action === "remove" ? remove(choice.name) : switchTo(choice.name));
       }
     },
+    connectTenant: createContext,
+    createContextAndGitHub: createBoth,
     generateGitHubDeployWorkflow: async () => {
       const root = workspaceRoot();
       if (!root) {
@@ -419,7 +431,7 @@ export function registerCommands(context: vscode.ExtensionContext, { session, re
     testPersonalSandbox: async (source?: AppSource) => {
       const app = await localApp("Test in Personal Sandbox", source);
       const root = app && (await downloadRoot(app.id));
-      if (!root || !(await confirmBotSandbox(session))) {
+      if (!root || !(await personalLoginForSandbox(session, refreshAll))) {
         return;
       }
       const result = await run(session, "Test in Personal Sandbox", (report) =>
@@ -450,24 +462,24 @@ export function registerCommands(context: vscode.ExtensionContext, { session, re
       if (!app || !(await confirmTenant(app.id))) {
         return;
       }
-      const sheetId = (
-        await vscode.window.showInputBox({
-          title: "Publish sheet",
-          prompt: "Sheet object id. Leave empty to publish every unpublished sheet.",
-        })
-      )?.trim();
-      if (sheetId === undefined) {
+      const sheets = await run(session, `Checking the sheets of ${app.name}`, () => listPrivateSheets(session.cli(), app.id));
+      if (!sheets) {
         return;
       }
-      await run(session, `Publishing sheets for ${app.name}`, async () => {
-        if (sheetId) {
-          await publishSheet(session.cli(), app.id, sheetId);
-          inform(`Published sheet ${sheetId}`);
-          return;
-        }
-        const published = await publishUnpublishedSheets(session.cli(), app.id);
-        inform(published.length ? `Published ${published.length} sheet(s)` : "No unpublished sheets found");
-      });
+      if (sheets.length === 0) {
+        inform(`${app.name} has no private sheets that you can publish`);
+        return;
+      }
+      const picked = await vscode.window.showQuickPick(
+        sheets.map(({ id, title }) => ({ label: title, description: id, id })),
+        { title: "Publish Sheet", placeHolder: "Choose the sheets that everyone in the space can see", canPickMany: true },
+      );
+      if (picked && picked.length > 0) {
+        await run(session, `Publishing sheets for ${app.name}`, async () => {
+          await publishSheets(session.cli(), app.id, picked.map(({ id }) => id));
+          inform(`Published ${picked.map(({ label }) => label).join(", ")}`);
+        });
+      }
     },
 
     showProblems: async (item?: AppItem) => {

@@ -1,6 +1,5 @@
 import * as vscode from "vscode";
 import { useContext } from "../core/catalog";
-import { userMeArgs } from "../core/cli/commands";
 import {
   buildAndRecord,
   compareScriptWithCloud,
@@ -13,12 +12,12 @@ import {
   type ItemChange,
 } from "../core/compare/cloud";
 import { findTenantMismatch, tenantHost } from "../core/context/mismatch";
-import { isOauthBotSubject, parseUserMe } from "../core/parsers/user";
 import type { QlikApp } from "../core/types";
+import { connectAsYourself } from "./adminContext";
 import { reviewChanges } from "./compare";
 import { readConfig } from "./config";
 import { localRoot } from "./paths";
-import { run } from "./prompts";
+import { AS_YOURSELF, run } from "./prompts";
 import type { Session } from "./session";
 
 export interface PushTarget {
@@ -217,23 +216,17 @@ function listItems(items: ItemChange[]): string {
 }
 
 /** A sandbox is in the personal space of whoever is signed in, and nobody can open a bot's. */
-export async function confirmBotSandbox(session: Session): Promise<boolean> {
-  const user = await session
-    .cli()
-    .run(userMeArgs(), { timeoutMs: 20_000 })
-    .then(({ stdout }) => parseUserMe(stdout))
-    .catch(() => undefined);
-  if (!isOauthBotSubject(user?.subject)) {
-    return true;
-  }
-  const choice = await vscode.window.showWarningMessage(
-    "Nobody can open this sandbox in Qlik Cloud.",
-    {
-      modal: true,
-      detail:
-        "You are connected with a team login, so the sandbox goes to the personal space of its bot user. The build and reload still show whether they work. To look at the app yourself, connect with a personal API key first.",
-    },
-    "Test Anyway",
-  );
-  return choice === "Test Anyway";
+export function personalLoginForSandbox(session: Session, refreshAll: () => Promise<void>): Promise<boolean> {
+  return connectAsYourself(session, refreshAll, async () => {
+    const choice = await vscode.window.showWarningMessage(
+      "Connect as yourself to test this app.",
+      {
+        modal: true,
+        detail:
+          "You are connected with the login that GitHub uses. A sandbox would land in the personal space of its bot user, where nobody can open it.\n\nWith your own login, the sandbox lands in your personal space.",
+      },
+      AS_YOURSELF,
+    );
+    return choice === AS_YOURSELF;
+  });
 }

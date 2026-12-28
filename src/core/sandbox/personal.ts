@@ -6,6 +6,7 @@ import {
   appGetArgs,
   appScriptSetArgs,
   spaceGetArgs,
+  userMeArgs,
 } from "../cli/commands";
 import { combinedOutput, runChecked } from "../cli/runner";
 import { AccessDeniedError, CliCommandError, ReloadFailedError, SandboxReloadError, SandboxSpaceError } from "../errors";
@@ -13,7 +14,9 @@ import { discoverDownloadedApps, updateSandboxApp } from "../layout/manifest";
 import { relativeWorkspacePath, toPosixPath } from "../layout/paths";
 import { isAccessDeniedResult } from "../parsers/access";
 import { parseApp, parseAppId, parseAppSpaceMetadata } from "../parsers/apps";
+import { asRecord, extractJsonPayload, readString } from "../parsers/json";
 import { parseSpace } from "../parsers/spaces";
+import { parseUserMe } from "../parsers/user";
 import type { CliExecutor, DownloadedApp, ReloadRecord } from "../types";
 import { safeBuild } from "../build/safeBuild";
 import { logLines, reloadApp, type ReloadOptions } from "../build/reload";
@@ -124,13 +127,25 @@ async function ensurePersonalSandboxApp(
 ): Promise<{ sandboxAppId: string; sandboxAppName: string; created: boolean }> {
   const sandboxAppName = app.sandboxAppName || sandboxAppNameFor(app.appName);
   if (app.sandboxAppId) {
-    const existing = await getSandboxApp(cli, app.sandboxAppId);
-    if (existing.status === "missing") {
-      options.onProgress?.(`Sandbox app ${app.sandboxAppId} was deleted; creating a new personal sandbox`);
-      return createAndPersistSandbox(cli, workspaceRoot, app, sandboxAppName);
+    const existing = await getSandboxApp(cli, app.sandboxAppId).catch((error: unknown) => {
+      if (error instanceof AccessDeniedError) {
+        return { status: "missing" as const };
+      }
+      throw error;
+    });
+    if (existing.status === "found" && (await isOwn(cli, existing))) {
+      await assertPersonalSpace(cli, app.sandboxAppId, existing);
+      return { sandboxAppId: app.sandboxAppId, sandboxAppName, created: false };
     }
-    await assertPersonalSpace(cli, app.sandboxAppId, existing);
-    return { sandboxAppId: app.sandboxAppId, sandboxAppName, created: false };
+    // The manifest is shared in git, so the sandbox can be a colleague's or an earlier login's.
+    const recorded = (await discoverDownloadedApps(workspaceRoot)).map(({ sandboxAppId }) => sandboxAppId);
+    const own = (await listApps(cli, "personal")).find(({ id, name }) => name === sandboxAppName && !recorded.includes(id));
+    if (own) {
+      await updateSandboxApp(workspaceRoot, app, { sandboxAppId: own.id, sandboxAppName });
+      return { sandboxAppId: own.id, sandboxAppName, created: false };
+    }
+    options.onProgress?.(`Sandbox app ${app.sandboxAppId} is not in your personal space; creating a new one`);
+    return createAndPersistSandbox(cli, workspaceRoot, app, sandboxAppName);
   }
   options.onProgress?.(`Creating ${sandboxAppName} in the personal space`);
   return createAndPersistSandbox(cli, workspaceRoot, app, sandboxAppName);
@@ -161,6 +176,7 @@ interface SandboxAppLookup {
   status: "found";
   /** The output describes the requested app. */
   recognized: boolean;
+  ownerId?: string;
   spaceId?: string;
   spaceIdPresent: boolean;
   spaceType?: string;
@@ -185,10 +201,21 @@ async function getSandboxApp(
   return {
     status: "found",
     recognized: parseAppId(output) === sandboxAppId,
+    ownerId: readString(asRecord(asRecord(extractJsonPayload(output))?.attributes), ["ownerId"]),
     spaceId: metadata.spaceId,
     spaceIdPresent: metadata.spaceIdPresent,
     spaceType: metadata.spaceType,
   };
+}
+
+/** Whether the active login owns the app. Assumes so when Qlik Cloud does not name an owner. */
+async function isOwn(cli: CliExecutor, { ownerId }: SandboxAppLookup): Promise<boolean> {
+  if (!ownerId) {
+    return true;
+  }
+  const { stdout, exitCode } = await cli.run(userMeArgs(), { timeoutMs: 20_000 });
+  const user = exitCode === 0 ? parseUserMe(stdout) : undefined;
+  return !user || user.id === ownerId;
 }
 
 async function assertPersonalSpace(
