@@ -48,7 +48,7 @@ export async function rewriteCleanFiles(
 async function listFiles(directory: string): Promise<string[]> {
   const entries = await readdir(directory, { withFileTypes: true });
   const nested = await Promise.all(
-    entries.map((entry) => {
+    entries.map(async (entry) => {
       const path = join(directory, entry.name);
       return entry.isDirectory() ? listFiles(path) : entry.isFile() ? [path] : [];
     }),
