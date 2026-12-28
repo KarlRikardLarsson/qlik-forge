@@ -4,6 +4,13 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      journeys:
+        description: "Space-separated E2E journeys to run (leave empty for all 8)."
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -56,3 +63,65 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Run checks
         run: ${{ matrix.run }}
+
+  eval-e2e:
+    name: e2e eval (8 journeys)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/cache@v4
+        id: modules
+        with:
+          path: node_modules
+          key: modules-${{ runner.os }}-${{ runner.arch }}-node20-${{ hashFiles('package.json', 'package-lock.json') }}
+      - if: steps.modules.outputs.cache-hit != 'true'
+        run: npm ci --no-audit --no-fund
+      - name: Resolve E2E tool versions and cache paths
+        id: e2e_tools
+        run: node scripts/e2e-tools.mjs github-outputs >> "$GITHUB_OUTPUT"
+      - name: Cache code-server
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.e2e_tools.outputs.code_server_dir }}
+          key: ${{ steps.e2e_tools.outputs.code_server_cache_key }}
+      - name: Cache Playwright and Chromium
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ steps.e2e_tools.outputs.playwright_dir }}
+            ${{ steps.e2e_tools.outputs.browsers_dir }}
+          key: ${{ steps.e2e_tools.outputs.playwright_cache_key }}
+      - name: Install E2E tools
+        run: node scripts/e2e-tools.mjs install --with-deps
+      - name: Run E2E doctor
+        run: npm run eval:e2e:doctor
+      - name: Run simulated E2E journeys
+        env:
+          INPUT_JOURNEYS: ${{ inputs.journeys }}
+          QLIK_FORGE_E2E_EVIDENCE: ${{ runner.temp }}/e2e-evidence
+          QLIK_FORGE_E2E_CONCURRENCY: "4"
+        run: |
+          if [ -n "$INPUT_JOURNEYS" ]; then
+            # shellcheck disable=SC2086
+            npm run eval:e2e -- $INPUT_JOURNEYS --evidence "$QLIK_FORGE_E2E_EVIDENCE"
+          else
+            npm run eval:e2e -- --evidence "$QLIK_FORGE_E2E_EVIDENCE"
+          fi
+      - name: Upload E2E evidence artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-eval-evidence
+          path: |
+            ${{ runner.temp }}/e2e-evidence/results.json
+            ${{ runner.temp }}/e2e-evidence/summary.md
+            ${{ runner.temp }}/e2e-evidence/*/steps.txt
+            ${{ runner.temp }}/e2e-evidence/*/qlik-calls.log
+            ${{ runner.temp }}/e2e-evidence/*/server.log
+            ${{ runner.temp }}/e2e-evidence/*/failure.png
+          if-no-files-found: warn
+          retention-days: 14

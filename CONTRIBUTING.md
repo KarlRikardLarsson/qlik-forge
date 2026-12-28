@@ -34,6 +34,19 @@ Use Node.js 20 or newer.
 - Keep the Data Products view hidden unless `qlikForge.hasDataProducts` is true. Do not show a license error popup when the tenant lacks Data Products.
 - Run `npm run typecheck`, `npm run lint`, and `npm test` before opening a pull request. To run them all at once, as CI does, use `scripts/parallel.sh "npm run typecheck" "npm run lint" "npm test"`.
 
+## Simulated E2E eval suite
+
+CI runs all 8 simulated E2E journeys (`cli`, `browse`, `setup`, `connected`, `team`, `download`, `build`, `sandbox`) against a packaged `.vsix` in `code-server` + Playwright. To run them locally:
+
+```bash
+npm run eval:e2e:setup    # installs pinned code-server + Playwright Chromium into ~/.cache/qlik-forge-e2e
+npm run eval:e2e:doctor   # verifies node, code-server, and Playwright Chromium
+npm run eval:e2e          # packages the extension and runs all 8 journeys
+npm run eval:e2e -- cli browse --concurrency 2  # run a subset
+```
+
+Each run writes `results.json`, `summary.md`, logs, and screenshots to the evidence folder (override with `--evidence <dir>`). See `.claude/skills/verify-qlik-forge/SKILL.md` for journey details.
+
 ## Pull requests
 
 1. Create a branch from `main`.

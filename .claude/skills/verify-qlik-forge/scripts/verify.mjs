@@ -21,6 +21,7 @@ const { values: options, positionals } = parseArgs({
     vsix: { type: "string" },
     evidence: { type: "string", default: join(tmpdir(), "verify-qlik-forge-evidence") },
     latency: { type: "string", default: "150" },
+    concurrency: { type: "string" },
     keep: { type: "boolean", default: false },
   },
 });
@@ -37,7 +38,7 @@ if (action === "doctor") {
     await runAll(names.length > 0 ? names : Object.keys(journeys));
   }
 } else {
-  console.error(`Usage: verify.mjs doctor | run [${Object.keys(journeys).join("] [")}] [--vsix file] [--latency ms] [--evidence dir] [--keep]`);
+  console.error(`Usage: verify.mjs doctor | run [${Object.keys(journeys).join("] [")}] [--vsix file] [--latency ms] [--concurrency n] [--evidence dir] [--keep]`);
   process.exitCode = 2;
 }
 
@@ -56,11 +57,18 @@ function doctor() {
   check("package", () => (options.vsix ? (existsSync(options.vsix) ? options.vsix : assert.fail("missing")) : "built from this checkout"));
 }
 
-/** Playwright is not a dependency of this repository, so a global install works too. */
+/** Playwright is not a dependency of this repository, so a global or cached install works too. */
 function playwright() {
-  const global = execFileSync("npm", ["root", "-g"], { encoding: "utf8" }).trim();
+  const extra = (process.env.NODE_PATH ?? "").split(delimiter).filter(Boolean);
+  let global;
+  try {
+    global = execFileSync("npm", ["root", "-g"], { encoding: "utf8" }).trim();
+  } catch {
+    global = undefined;
+  }
+  const paths = [repo, ...extra, ...(global ? [global] : [])];
   const require = createRequire(import.meta.url);
-  return require(require.resolve("playwright", { paths: [repo, global] }));
+  return require(require.resolve("playwright", { paths }));
 }
 
 async function runAll(selected) {
@@ -71,8 +79,20 @@ async function runAll(selected) {
     vsix = join(evidence, "qlik-forge.vsix");
     execFileSync("npx", ["vsce", "package", "--no-dependencies", "-o", vsix], { cwd: repo, stdio: "inherit" });
   }
-  // Each journey has its own editor, folder, and tenant, so they run side by side.
-  const results = await Promise.all(selected.map((name) => runJourney(name, vsix)));
+  const rawLimit = options.concurrency ?? process.env.QLIK_FORGE_E2E_CONCURRENCY;
+  const parsedLimit = rawLimit ? Number.parseInt(rawLimit, 10) : selected.length;
+  const limit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? Math.min(parsedLimit, selected.length) : selected.length;
+  // Each journey has its own editor, folder, and tenant, so they run side by side up to the concurrency limit.
+  const results = new Array(selected.length);
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < selected.length) {
+      const index = cursor;
+      cursor += 1;
+      results[index] = await runJourney(selected[index], vsix);
+    }
+  };
+  await Promise.all(Array.from({ length: limit }, () => worker()));
   await writeFile(join(evidence, "results.json"), JSON.stringify(results, null, 2));
   for (const { name, passed, seconds, error, timings } of results) {
     console.log(`${passed ? "PASS" : "FAIL"}  ${name}  ${seconds}s  ${JSON.stringify(timings)}${error ? `\n${error}` : ""}`);
@@ -85,17 +105,20 @@ async function runJourney(name, vsix) {
   const started = Date.now();
   const steps = [];
   const timings = {};
-  const t = await open(name, vsix, steps, timings);
+  let t;
   let error;
   try {
+    t = await open(name, vsix, steps, timings);
     await journeys[name](t);
   } catch (failure) {
-    error = failure.stack;
-    await t.shot("failure").catch(() => undefined);
+    error = failure instanceof Error ? (failure.stack ?? failure.message) : String(failure);
+    await t?.shot("failure").catch(() => undefined);
   } finally {
-    await writeFile(join(t.evidence, "steps.txt"), `${steps.join("\n")}\n`);
-    await writeFile(join(t.evidence, "qlik-calls.log"), await readFile(join(t.sim, "calls.log"), "utf8").catch(() => ""));
-    await t.close();
+    if (t) {
+      await writeFile(join(t.evidence, "steps.txt"), `${steps.join("\n")}\n`).catch(() => undefined);
+      await writeFile(join(t.evidence, "qlik-calls.log"), await readFile(join(t.sim, "calls.log"), "utf8").catch(() => "")).catch(() => undefined);
+      await t.close();
+    }
   }
   return { name, passed: !error, seconds: (Date.now() - started) / 1000, timings, error };
 }
@@ -118,6 +141,7 @@ async function open(name, vsix, steps, timings) {
     QLIK_SIM_DIR: t.sim,
     QLIK_SIM_LATENCY: options.latency,
     PATH: `${scripts}${delimiter}${process.env.PATH}`,
+    GIT_CONFIG_NOSYSTEM: "1",
     GIT_CONFIG_COUNT: "2",
     GIT_CONFIG_KEY_0: "user.name",
     GIT_CONFIG_VALUE_0: "verify",
@@ -194,9 +218,13 @@ async function open(name, vsix, steps, timings) {
   let server;
   let browser;
   t.close = async () => {
-    await browser?.close();
+    await browser?.close().catch(() => undefined);
     if (server) {
-      process.kill(-server.pid, "SIGTERM");
+      try {
+        process.kill(-server.pid, "SIGTERM");
+      } catch {
+        // Server already exited.
+      }
       await new Promise((done) => (server.exitCode === null && server.signalCode === null ? server.once("exit", done) : done()));
     }
     if (!options.keep) {
@@ -219,9 +247,9 @@ async function open(name, vsix, steps, timings) {
     browser = await playwright().chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
     page.setDefaultTimeout(30_000);
-    await page.goto(`http://127.0.0.1:${port}/?folder=${encodeURIComponent(t.workspace)}`);
+    await page.goto(`http://127.0.0.1:${port}/?folder=${encodeURIComponent(t.workspace)}`, { timeout: 60_000 });
     drive(t, page);
-    await page.getByRole("tab", { name: "Qlik Forge" }).click();
+    await page.getByRole("tab", { name: "Qlik Forge" }).click({ timeout: 60_000 });
     t.step("open the Qlik Forge view");
   };
   return t;
@@ -728,6 +756,7 @@ async function download(t) {
   await t.shot("inspector");
 
   await t.edit("apps/Stock/src/measures.json", "Sum(Amount)", "Sum(Mine)");
+  await t.page.waitForTimeout(1000);
   await t.menu("Stock", "Download App");
   await t.notice("Uncommitted git changes");
   assert.match(await t.read("apps/Stock/src/measures.json"), /Sum\(Mine\)/);
@@ -747,6 +776,7 @@ async function build(t) {
   await waitFor("the row to say local", async () => (await t.row("Sales").innerText()).includes("local"));
 
   await t.edit("apps/Sales/src/measures.json", "Sum(Amount)", "Sum(Amount) * 2");
+  await t.page.waitForTimeout(1000);
   await t.button("Sales", "Safe Build");
   await t.dialog(["Safe Build Sales to demo?", "Revenue"], "Cancel");
   assert.ok(!(await t.calls()).some((call) => call.startsWith("app build")), "Cancel must not build");
@@ -762,11 +792,13 @@ async function build(t) {
     content.objects["sheet-1"].qProperty.qMetaDef.title = "Theirs";
   });
   await t.edit("apps/Sales/src/objects/sheet-1.json", "Sales overview", "Mine");
+  await t.page.waitForTimeout(1000);
   await t.button("Sales", "Safe Build");
   await t.dialog("Changed in the cloud since your last download", "Cancel");
   assert.match(JSON.stringify(await t.cloud("app-sales")), /Theirs/);
 
   await t.edit("qlik cloud/Sales.app.qvs", "LOAD *", "LOAD Amount");
+  await t.page.waitForTimeout(1000);
   await t.menu("Sales", "Push Load Script");
   await t.dialog("Push the load script to Sales in demo?", "Push");
   await t.notice("Pushed the load script");

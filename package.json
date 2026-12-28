@@ -535,6 +535,9 @@
     "audit": "node scripts/audit.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
+    "eval:e2e": "node scripts/eval-e2e.mjs",
+    "eval:e2e:doctor": "node scripts/eval-e2e.mjs doctor",
+    "eval:e2e:setup": "node scripts/e2e-tools.mjs install",
     "package": "npm run compile && vsce package --no-dependencies",
     "vscode:prepublish": "npm run compile"
   },
