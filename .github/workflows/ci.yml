@@ -35,6 +35,7 @@ jobs:
           # vsce runs the vscode:prepublish script, which builds dist/.
           - name: test and package (node 20)
             node: 20
+            upload_vsix: true
             run: >-
               scripts/parallel.sh
               "npm test"
@@ -63,6 +64,24 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Run checks
         run: ${{ matrix.run }}
+      - name: Upload VSIX artifact
+        if: matrix.upload_vsix == true
+        uses: actions/upload-artifact@v4
+        with:
+          name: qlik-forge-vsix
+          path: qlik-forge-*.vsix
+          if-no-files-found: error
+          retention-days: 14
+      - name: Add VSIX install note to summary
+        if: matrix.upload_vsix == true
+        run: |
+          shopt -s nullglob
+          files=(qlik-forge-*.vsix)
+          vsix="${files[0]:?No qlik-forge-*.vsix file was produced}"
+          {
+            printf -- '- **VSIX artifact:** `%s` (download and unzip `qlik-forge-vsix` from Artifacts)\n' "$vsix"
+            printf -- '- **Install:** `code --install-extension %s` or **Install from VSIX...** in VS Code/Cursor.\n' "$vsix"
+          } >> "$GITHUB_STEP_SUMMARY"
 
   eval-e2e:
     name: e2e eval (8 journeys)
