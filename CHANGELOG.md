@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.20.0
+
+- Add `qlik-forge verify-data`: opt-in sandbox data verification configured by `qlik-forge.verify.json`. It creates a temporary sandbox app, builds and reloads the local load script and objects, checks data model health (synthetic keys, circular loops, empty tables, and expected tables), evaluates KPI measures against bounds, tolerances, and an optional baseline app, and deletes the temporary app afterwards. Exits with code `14` when verification fails, and writes Markdown or `--json` summaries.
+- Add `qlik-forge verify-data init`: scan workspace apps (or `--space` / `--app` targets) for Master Measures and user tables to scaffold `qlik-forge.verify.json`, with `--merge` for non-destructive updates and `--force` to overwrite.
+- The generated GitHub deploy workflow includes an opt-in `verify-data` pull-request job that writes a KPI diff table to `$GITHUB_STEP_SUMMARY` when `qlik-forge.verify.json` and Qlik secrets are present. **Create GitHub Integration** and **Create Both** now offer an optional Master Measure scan to include `qlik-forge.verify.json` in the setup pull request.
+
 ## 0.19.0
 
 - You now work as yourself, and the shared OAuth client is only for GitHub. **Create Both** connects you with your own API key, and uses the same key once to create the client that goes to GitHub Secrets. **Create Context** only connects you. **Create GitHub Integration** leaves your own login as it is.
