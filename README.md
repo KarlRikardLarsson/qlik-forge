@@ -173,13 +173,14 @@ qlik-forge format --json
 qlik-forge check --json
 qlik-forge reload <app-id> --wait --json
 qlik-forge sandbox <app-id-or-name> --json
+qlik-forge verify-data [app-id-or-name] --json
 ```
 
 `build` and `push-script` compare with the cloud app first and exit with `10` if they would overwrite changes you have not downloaded. Run `qlik-forge compare <app-id> --json` to see them, and pass `--force` to push anyway. `push-script` also exits with `12` and shows the change until you pass `--approved`.
 
 If a reload fails, `reload --wait` and `sandbox` print the last 20 lines of the script log. With `--json`, `error.log` holds the full log.
 
-Exit codes: `3` dirty git, `4` Access Denied, `5` stray app, `6` forbidden file, `7` unlicensed Data Products, `8` qlik-cli not found, `9` sandbox app is not in the personal space, `10` build or push-script would overwrite cloud changes, `11` check found errors, `12` a person must approve the change first, `13` the folder was downloaded from another tenant than the active one.
+Exit codes: `3` dirty git, `4` Access Denied, `5` stray app, `6` forbidden file, `7` unlicensed Data Products, `8` qlik-cli not found, `9` sandbox app is not in the personal space, `10` build or push-script would overwrite cloud changes, `11` check found errors, `12` a person must approve the change first, `13` the folder was downloaded from another tenant than the active one, `14` `verify-data` failed (reload, model health, or KPI assertions).
 
 ## Settings
 

@@ -151,3 +151,13 @@ export class SandboxReloadError extends ReloadFailedError {
     this.name = "SandboxReloadError";
   }
 }
+
+export class VerifyConfigError extends QlikForgeError {
+  readonly configPath: string;
+
+  constructor(configPath: string, detail: string) {
+    super("VERIFY_CONFIG_INVALID", `Invalid verification config (${configPath}): ${detail}`);
+    this.name = "VerifyConfigError";
+    this.configPath = configPath;
+  }
+}

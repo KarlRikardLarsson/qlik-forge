@@ -36,6 +36,7 @@ describe("GitHub deploy workflow generator", () => {
     expect(yaml).not.toContain("--api-key");
     expect(yaml).not.toContain("QLIK_API_KEY");
     assertSafeBuildWorkflow(yaml);
+    assertVerifyDataWorkflow(yaml);
     assertAutoPublishWorkflow(yaml);
   });
 
@@ -46,6 +47,14 @@ describe("GitHub deploy workflow generator", () => {
     expect(yaml).toContain("--api-key");
     expect(yaml).not.toContain("--oauth-client-id");
     expect(yaml).not.toContain("QLIK_OAUTH_CLIENT_SECRET");
+    assertSafeBuildWorkflow(yaml);
+    assertVerifyDataWorkflow(yaml);
+    assertAutoPublishWorkflow(yaml);
+  });
+
+  it("allows disabling the opt-in verify-data job via options", () => {
+    const yaml = generateGitHubDeployWorkflow("oauth", "1.2.3", { includeDataVerification: false });
+    expect(yaml).not.toContain("verify-data:");
     assertSafeBuildWorkflow(yaml);
     assertAutoPublishWorkflow(yaml);
   });
@@ -89,6 +98,15 @@ function assertSafeBuildWorkflow(yaml: string): void {
   expect(yaml).not.toContain("--no-data");
   expect(yaml).not.toContain("sandboxAppId");
   expect(yaml).not.toMatch(/echo\s+"?\$QLIK_(API_KEY|OAUTH_CLIENT_SECRET)/);
+}
+
+function assertVerifyDataWorkflow(yaml: string): void {
+  expect(yaml).toContain("  verify-data:\n");
+  expect(yaml).toContain("github.event.pull_request.head.repo.full_name == github.repository");
+  expect(yaml).toContain("qlik-forge.verify.json");
+  expect(yaml).toContain("QLIK_SANDBOX_SPACE_ID");
+  expect(yaml).toContain("QLIK_BASELINE_APP_ID");
+  expect(yaml).toContain('cli.js verify-data --qlik "$PWD/qlik" --summary-file "$GITHUB_STEP_SUMMARY"');
 }
 
 function assertAutoPublishWorkflow(yaml: string): void {

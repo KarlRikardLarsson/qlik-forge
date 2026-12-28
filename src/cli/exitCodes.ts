@@ -13,6 +13,7 @@ export const EXIT = {
   CHECK_FAILED: 11,
   APPROVAL_REQUIRED: 12,
   TENANT_MISMATCH: 13,
+  VERIFY_FAILED: 14,
 } as const;
 
 export type ExitCode = (typeof EXIT)[keyof typeof EXIT];

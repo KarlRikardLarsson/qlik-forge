@@ -19,6 +19,7 @@ Commands:
   automations pull [automationId]     Download one automation or every automation
   data-products pull [productId]      Download one data product or every data product
   sandbox <appIdOrName> [--no-reload] Build and reload a personal sandbox copy of the full app
+  verify-data [appIdOrName]           Reload a temporary sandbox app, check model health, and diff KPIs
   agents init                         Add instructions for AI agents to this repository
 
 Global flags:
@@ -32,6 +33,14 @@ Global flags:
   --approved             push-script: a person has seen the change and approved it
   --since <commit>       check: report only what the commit does not already have
   --github               check: write GitHub Actions annotations
+  --config <path>        verify-data: verification config JSON (default: qlik-forge.verify.json)
+  --sandbox-space <id>   verify-data: space ID for temporary sandbox app (or QLIK_SANDBOX_SPACE_ID)
+  --baseline-app <id>    verify-data: baseline app ID for KPI diff (or QLIK_BASELINE_APP_ID)
+  --summary-file <path>  verify-data: write Markdown summary to file (also appends to GITHUB_STEP_SUMMARY)
+  --keep-sandbox         verify-data: keep temporary sandbox app after run for debugging
+  --reload-timeout <sec> verify-data: override reload timeout in seconds
+  --partial              verify-data: run a partial reload
+  --debug-limit <rows>   verify-data: limit rows loaded via interactive qlik app reload
   --help, -h             Show this help
   --version, -v          Show the qlik-forge version
 
@@ -50,4 +59,5 @@ Exit codes:
   11 check found errors
   12 a person must approve the change first
   13 the folder was downloaded from another tenant than the active one
+  14 verify-data failed (reload, model health, or KPI assertions)
 `;

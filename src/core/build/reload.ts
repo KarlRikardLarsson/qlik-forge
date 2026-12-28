@@ -13,14 +13,24 @@ import { assertAppAccess } from "./preflight";
 export interface ReloadOptions {
   pollIntervalMs?: number;
   timeoutMs?: number;
+  partial?: boolean;
   sleep?: (ms: number) => Promise<void>;
   onProgress?: (record: ReloadRecord) => void;
 }
 
-export async function createReload(cli: CliExecutor, appId: string): Promise<ReloadRecord> {
+export async function createReload(
+  cli: CliExecutor,
+  appId: string,
+  options: { partial?: boolean } = {},
+): Promise<ReloadRecord> {
   await assertAppAccess(cli, appId);
 
-  const created = await runChecked(cli, "qlik reload create", reloadCreateArgs(appId), 30_000);
+  const created = await runChecked(
+    cli,
+    "qlik reload create",
+    reloadCreateArgs(appId, { partial: options.partial }),
+    30_000,
+  );
 
   const initial = parseReloadRecord(created.stdout || created.stderr);
   if (!initial) {
@@ -34,7 +44,7 @@ export async function reloadApp(
   appId: string,
   options: ReloadOptions = {},
 ): Promise<ReloadRecord> {
-  const initial = await createReload(cli, appId);
+  const initial = await createReload(cli, appId, { partial: options.partial });
   return pollReload(cli, appId, initial.id, options);
 }
 

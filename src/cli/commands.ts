@@ -1,3 +1,4 @@
+import { appendFile, mkdir, writeFile } from "node:fs/promises";
 import { dirname, relative, resolve } from "node:path";
 import { downloadAllAutomations, downloadAutomation } from "../core/automations/download";
 import { getAutomation } from "../core/automations/catalog";
@@ -27,6 +28,7 @@ import { resolveDownloadPaths } from "../core/layout/manifest";
 import { toPosixPath } from "../core/layout/paths";
 import type { BatchSummary, CliExecutor } from "../core/types";
 import { resolveSandboxApp, testInPersonalSandbox } from "../core/sandbox/personal";
+import { verifySandboxData } from "../core/verify/sandboxVerify";
 import { formatWorkspace } from "../core/unbuild/format";
 import { cleanUnbuild } from "../core/unbuild/pipeline";
 import { defaultGitRunner, type GitRunner } from "../core/unbuild/gitCheck";
@@ -77,6 +79,7 @@ const COMMANDS: Record<string, (context: Context) => Promise<Outcome>> = {
   automations: runAutomations,
   "data-products": runDataProducts,
   sandbox: runSandbox,
+  "verify-data": runVerifyData,
 };
 
 export async function executeCommand(parsed: ParsedCliArgs, runtime: CommandRuntime): Promise<CommandResult> {
@@ -408,6 +411,79 @@ async function runSandbox({ parsed, cli, workspaceRoot }: Context): Promise<Outc
       .filter((line) => line !== undefined)
       .join("\n"),
   };
+}
+
+async function runVerifyData({ parsed, cli, workspaceRoot }: Context): Promise<Outcome> {
+  const reloadTimeoutSec = parsePositiveNumberFlag(parsed.reloadTimeoutSec, "--reload-timeout");
+  const debugLimit = parsePositiveIntFlag(parsed.debugLimit, "--debug-limit");
+
+  const report = await verifySandboxData(cli, workspaceRoot, {
+    appSelector: parsed.positionals[0],
+    configPath: parsed.verifyConfig,
+    sandboxSpaceId: parsed.sandboxSpaceId,
+    baselineAppId: parsed.baselineAppId,
+    keepSandbox: parsed.keepSandbox,
+    ...(reloadTimeoutSec !== undefined ? { reloadTimeoutSec } : {}),
+    ...(parsed.partial ? { partial: true } : {}),
+    ...(debugLimit !== undefined ? { debugLimit } : {}),
+  });
+
+  await writeSummaryOutput(workspaceRoot, report.markdown, parsed.summaryFile);
+
+  const failedApps = report.apps.filter((app) => !app.passed);
+  const summaryMessage =
+    failedApps.length === 0
+      ? `Verified ${report.apps.length} app(s): all checks passed.`
+      : `Data verification failed for ${failedApps.map((app) => app.appName).join(", ")} (${failedApps.reduce((sum, app) => sum + app.failures.length, 0)} failure(s)).`;
+
+  return {
+    data: report,
+    human: report.markdown,
+    ...(report.passed
+      ? {}
+      : {
+          exitCode: EXIT.VERIFY_FAILED,
+          failure: { code: "VERIFY_FAILED", message: summaryMessage },
+        }),
+  };
+}
+
+async function writeSummaryOutput(
+  workspaceRoot: string,
+  markdown: string,
+  summaryFile?: string,
+): Promise<void> {
+  const githubStepSummary = process.env.GITHUB_STEP_SUMMARY?.trim() || undefined;
+  const target = summaryFile ?? githubStepSummary;
+  if (!target) {
+    return;
+  }
+  const absolutePath = resolve(workspaceRoot, target);
+  await mkdir(dirname(absolutePath), { recursive: true });
+  if (!summaryFile || (githubStepSummary && absolutePath === resolve(workspaceRoot, githubStepSummary))) {
+    await appendFile(absolutePath, `${markdown}\n`, "utf8");
+  } else {
+    await writeFile(absolutePath, markdown, "utf8");
+  }
+}
+
+function parsePositiveNumberFlag(raw: string | undefined, flag: string): number | undefined {
+  if (raw === undefined) {
+    return undefined;
+  }
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value <= 0) {
+    throw new UsageError(`${flag} must be a positive number`);
+  }
+  return value;
+}
+
+function parsePositiveIntFlag(raw: string | undefined, flag: string): number | undefined {
+  const value = parsePositiveNumberFlag(raw, flag);
+  if (value !== undefined && !Number.isInteger(value)) {
+    throw new UsageError(`${flag} must be a positive integer`);
+  }
+  return value;
 }
 
 async function assertDataProductsLicensed(cli: CliExecutor): Promise<void> {

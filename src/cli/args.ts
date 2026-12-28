@@ -7,7 +7,15 @@ export interface ParsedCliArgs {
   force: boolean;
   approved: boolean;
   github: boolean;
+  keepSandbox: boolean;
+  partial: boolean;
   since?: string;
+  verifyConfig?: string;
+  sandboxSpaceId?: string;
+  baselineAppId?: string;
+  summaryFile?: string;
+  reloadTimeoutSec?: string;
+  debugLimit?: string;
   requireCleanGit: boolean;
   cwd?: string;
   qlikPath?: string;
@@ -32,13 +40,33 @@ const SWITCHES: Record<string, Partial<ParsedCliArgs>> = {
   "--force": { force: true },
   "--approved": { approved: true },
   "--github": { github: true },
+  "--keep-sandbox": { keepSandbox: true },
+  "--partial": { partial: true },
   "--require-clean-git": { requireCleanGit: true },
   "--no-require-clean-git": { requireCleanGit: false },
 };
-const VALUES: Record<string, "cwd" | "qlikPath" | "since"> = {
+const VALUES: Record<
+  string,
+  | "cwd"
+  | "qlikPath"
+  | "since"
+  | "verifyConfig"
+  | "sandboxSpaceId"
+  | "baselineAppId"
+  | "summaryFile"
+  | "reloadTimeoutSec"
+  | "debugLimit"
+> = {
   "--cwd": "cwd",
   "--qlik": "qlikPath",
   "--since": "since",
+  "--config": "verifyConfig",
+  "--verify-config": "verifyConfig",
+  "--sandbox-space": "sandboxSpaceId",
+  "--baseline-app": "baselineAppId",
+  "--summary-file": "summaryFile",
+  "--reload-timeout": "reloadTimeoutSec",
+  "--debug-limit": "debugLimit",
 };
 
 export function parseCliArgs(argv: string[]): ParsedCliArgs {
@@ -51,6 +79,8 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
     force: false,
     approved: false,
     github: false,
+    keepSandbox: false,
+    partial: false,
     requireCleanGit: true,
     files: [],
     positionals: [],

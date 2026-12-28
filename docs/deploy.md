@@ -55,7 +55,8 @@ To send an app again in full, open **Actions > Qlik Deploy > Run workflow** on G
 
 ## What the workflow does
 
-- On `pull_request` to `main`, fails if `script.qvs`, `script.txt`, `variables.json`, or `variable.json` exists under `apps/*/src/`, and checks that every JSON file under `apps/*/src/` parses. It then downloads the Qlik Forge release that generated the workflow and runs [app checks](../README.md#app-checks). Only problems that `main` does not already have are reported, as annotations on the changed files. New errors fail the check.
+- On `pull_request` to `main`, `pr-check` fails if `script.qvs`, `script.txt`, `variables.json`, or `variable.json` exists under `apps/*/src/`, and checks that every JSON file under `apps/*/src/` parses. It then downloads the Qlik Forge release that generated the workflow and runs [app checks](../README.md#app-checks). Only problems that `main` does not already have are reported, as annotations on the changed files. New errors fail the check.
+- On `pull_request` to `main` from the same repository, `verify-data` runs **opt-in sandbox data verification** when `qlik-forge.verify.json` exists at the repository root and Qlik credentials are configured. It deploys the PR into a temporary sandbox app, reloads it, checks model health (`$Syn` synthetic keys, circular loops, empty or missing tables), compares configured KPI measures against an optional baseline app, writes the Markdown before/after diff table to `$GITHUB_STEP_SUMMARY`, and deletes the temporary sandbox app in a `finally` block. When `qlik-forge.verify.json` or credentials are absent, the job skips cleanly.
 - On `push` to `main` (and `workflow_dispatch`), finds apps whose `measures.json`, `dimensions.json`, or `objects/*.json` changed since the last successful run, resolves `appId` from `.qlik-forge/manifest.json` or `resource-map.json`, installs qlik-cli, authenticates with the selected secrets, and Safe Builds only those changed files.
 
 Deploy uses the same Safe Build rules as the extension: refuse leftover script or variable files under `apps/*/src/`, pre-flight `qlik app object properties` with data, abort on Access Denied, `qlik app build --no-reload` with only the changed `--measures` / `--dimensions` / `--objects` files, and a post-build `qlik app ls --name "<id>"` stray-app check that fails the job if the listing command exits non-zero. The workflow resolves `appId` only and never builds `sandboxAppId`. Secret values are read from GitHub Secrets and are never printed.
@@ -92,3 +93,31 @@ Publishing to a managed space is opt-in and runs only after a successful Safe Bu
 - If `autoPublish` is `true` and neither `publishedAppId` nor `targetSpaceId` is set, the deploy step fails and names the missing manifest fields.
 - Load scripts are deployed only when `deployScript` is `true` for the app, or in `defaults` when the app does not set it. The workflow then runs `qlik app script set` for changed files under `qlik cloud/`. It does not reload the app, and it does not check whether the script changed in the cloud.
 - Clean Unbuild and Update All Apps preserve existing `defaults`, `autoPublish`, `deployScript`, `publishedAppId`, `targetSpaceId`, `sandboxAppId`, and `sandboxAppName` values.
+
+## Opt-in PR sandbox data verification
+
+Add `qlik-forge.verify.json` at the repository root to enable automated PR reload, model health, and KPI drift checks without modifying the live app:
+
+```json
+{
+  "app": "Sales",
+  "reloadTimeoutSec": 300,
+  "modelHealth": {
+    "forbidSyntheticKeys": true,
+    "forbidCircularLoops": true,
+    "requireNonEmptyTables": true,
+    "expectedTables": ["Orders", "Customers"]
+  },
+  "measures": [
+    { "name": "Total Revenue", "expression": "Sum(Revenue)", "tolerancePct": 1.0, "min": 0 },
+    { "name": "Order Count", "expression": "Count(DISTINCT OrderID)", "toleranceAbs": 50, "min": 1 }
+  ]
+}
+```
+
+Environment-specific IDs can be supplied via GitHub Secrets or Repository Variables (or CLI flags locally) so the config stays environment-agnostic:
+
+| Variable / Secret | CLI flag | Purpose |
+| --- | --- | --- |
+| `QLIK_SANDBOX_SPACE_ID` | `--sandbox-space <id>` | Shared space for the temporary sandbox app (defaults to personal space) |
+| `QLIK_BASELINE_APP_ID` | `--baseline-app <id>` | Baseline prod/test app ID for before/after KPI comparison (optional) |

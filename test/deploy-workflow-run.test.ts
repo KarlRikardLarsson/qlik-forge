@@ -262,6 +262,53 @@ describe.skipIf(process.platform === "win32")("generated deploy workflow, execut
     expect(closed).not.toContain("built");
   });
 
+  it("skips opt-in verify-data when qlik-forge.verify.json or secrets are missing, and enables when both exist", async () => {
+    const runVerifyCheck = async (files: Record<string, string>, extraEnv: Record<string, string>) => {
+      const root = await mkdtemp(join(tmpdir(), "qlik-forge-vcheck-"));
+      temps.push(root);
+      for (const [path, text] of Object.entries(files)) {
+        await mkdir(join(root, path, ".."), { recursive: true });
+        await writeFile(join(root, path), text);
+      }
+      const out = join(root, "out");
+      const env: NodeJS.ProcessEnv = {
+        PATH: process.env.PATH,
+        HOME: process.env.HOME,
+        GITHUB_OUTPUT: out,
+        ...extraEnv,
+      };
+      const stdout = execFileSync("bash", ["-c", stepScript("Check verification configuration", root)], {
+        cwd: root,
+        env,
+        encoding: "utf8",
+      });
+      const output = await readFile(out, "utf8");
+      return { stdout, output };
+    };
+
+    const noConfig = await runVerifyCheck({}, {
+      QLIK_TENANT_URL: "https://t.example",
+      QLIK_OAUTH_CLIENT_ID: "id",
+      QLIK_OAUTH_CLIENT_SECRET: "sec",
+    });
+    expect(noConfig.output.trim()).toBe("run=false");
+    expect(noConfig.stdout).toContain("qlik-forge.verify.json not found");
+
+    const noSecrets = await runVerifyCheck({ "qlik-forge.verify.json": "{}" }, {});
+    expect(noSecrets.output.trim()).toBe("run=false");
+    expect(noSecrets.stdout).toContain("required Qlik secrets are not configured");
+
+    const ready = await runVerifyCheck(
+      { "qlik-forge.verify.json": "{}" },
+      {
+        QLIK_TENANT_URL: "https://t.example",
+        QLIK_OAUTH_CLIENT_ID: "id",
+        QLIK_OAUTH_CLIENT_SECRET: "sec",
+      },
+    );
+    expect(ready.output.trim()).toBe("run=true");
+  });
+
   it("resolves app ids from resource-map.json and fails when an app is unknown", async () => {
     const files = {
       "qlik-changed-scripts.json": "[]",

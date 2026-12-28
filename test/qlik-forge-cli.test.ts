@@ -45,6 +45,39 @@ describe("qlik-forge CLI argument parsing", () => {
       noReload: true,
       json: true,
     });
+    expect(
+      parseCliArgs([
+        "verify-data",
+        "Sales",
+        "--config",
+        "custom.verify.json",
+        "--sandbox-space",
+        "sp-1",
+        "--baseline-app",
+        "base-1",
+        "--summary-file",
+        "summary.md",
+        "--keep-sandbox",
+        "--partial",
+        "--reload-timeout",
+        "120",
+        "--debug-limit",
+        "500",
+        "--json",
+      ]),
+    ).toMatchObject({
+      command: "verify-data",
+      positionals: ["Sales"],
+      verifyConfig: "custom.verify.json",
+      sandboxSpaceId: "sp-1",
+      baselineAppId: "base-1",
+      summaryFile: "summary.md",
+      keepSandbox: true,
+      partial: true,
+      reloadTimeoutSec: "120",
+      debugLimit: "500",
+      json: true,
+    });
     expect(parseCliArgs(["--help"]).help).toBe(true);
     expect(parseCliArgs(["--version"]).version).toBe(true);
   });

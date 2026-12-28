@@ -190,8 +190,56 @@ export function appScriptGetArgs(appId: string): string[] {
   return ["app", "script", "get", "--app", appId];
 }
 
+export function appCreateArgs(name: string, spaceId?: string): string[] {
+  const args = ["app", "create", "--attributes-name", name];
+  if (spaceId && spaceId.toLowerCase() !== "personal") {
+    args.push("--attributes-spaceId", spaceId);
+  }
+  args.push("--json");
+  return args;
+}
+
 export function appCreatePersonalArgs(name: string): string[] {
-  return ["app", "create", "--attributes-name", name, "--json"];
+  return appCreateArgs(name);
+}
+
+export function appRemoveArgs(appId: string): string[] {
+  return ["app", "rm", appId];
+}
+
+export function appDataMetadataArgs(appId: string): string[] {
+  const args = ["app", "data", "metadata", "--appId", appId, "--json"];
+  assertNoDataFlagAbsent(args);
+  return args;
+}
+
+export function appMetaArgs(appId: string): string[] {
+  const args = ["app", "meta", "--app", appId, "--json"];
+  assertNoDataFlagAbsent(args);
+  return args;
+}
+
+export function appEvalArgs(appId: string, expression: string): string[] {
+  const args = ["app", "eval", expression, "--app", appId, "--json"];
+  assertNoDataFlagAbsent(args);
+  return args;
+}
+
+export interface AppReloadFlags {
+  limit?: number;
+  partial?: boolean;
+}
+
+export function appReloadArgs(appId: string, flags: AppReloadFlags = {}): string[] {
+  const args = ["app", "reload", "--app", appId];
+  if (flags.limit !== undefined) {
+    args.push("--limit", String(flags.limit));
+  }
+  if (flags.partial) {
+    args.push("--partial");
+  }
+  assertNoDataFlagAbsent(args);
+  return args;
 }
 
 export function appScriptSetArgs(appId: string, scriptPath: string): string[] {
@@ -315,8 +363,13 @@ export function dataProductRawExportPath(dataProductId: string): string {
   return `data-governance/data-products/${dataProductId}/actions/export-documentation`;
 }
 
-export function reloadCreateArgs(appId: string): string[] {
-  return ["reload", "create", "--appId", appId, "--json"];
+export function reloadCreateArgs(appId: string, options: { partial?: boolean } = {}): string[] {
+  const args = ["reload", "create", "--appId", appId];
+  if (options.partial) {
+    args.push("--partial");
+  }
+  args.push("--json");
+  return args;
 }
 
 export function reloadGetArgs(reloadId: string): string[] {

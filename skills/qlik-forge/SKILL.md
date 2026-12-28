@@ -29,6 +29,7 @@ Before you add or edit an app file, read `.qlik-forge/FORMAT.md`. If it is missi
 Stop here and report, unless the person asked you to change Qlik Cloud. Then use:
 
 - `qlik-forge sandbox <appId> --json`: test everything in a private copy and reload it. The app itself is not touched. Prefer this for trying out a change.
+- `qlik-forge verify-data [appIdOrName] --json`: reload a temporary sandbox app, check model health (`$Syn` keys, circular loops, non-empty/expected tables), compare KPIs against a baseline app, and delete the temporary app automatically.
 - `qlik-forge build <appId> --files <path...> --json`: send changed measures, dimensions, and objects to the app. It never sends the load script.
 - `qlik-forge push-script <appId> --json`: show how the load script in the cloud would change. It replaces the script only with `--approved`.
 - `qlik-forge reload <appId> --wait --json`: run the load script. Needed only when the script or data must change. If it fails, the cause is at the end of `error.log`.
@@ -67,3 +68,4 @@ With `--json`, stdout holds one JSON object: `{ "ok": true, "data": ... }`, or `
 | 11 | `check` found errors | Fix those you caused, and report the rest |
 | 12 | A person must approve the change | Stop. Show `data.diff` and ask |
 | 13 | The active tenant is not the one these apps came from | Stop and ask |
+| 14 | `verify-data` failed (reload, model health, or KPI drift) | Inspect the report and fix the load script or assertions |
