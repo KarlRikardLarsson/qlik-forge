@@ -32,12 +32,13 @@ jobs:
               scripts/parallel.sh
               "npm test"
               "npx vsce package --no-dependencies && node dist/cli.js --help"
-          - name: typecheck, lint and test (node 24)
+          - name: typecheck, lint, audit and test (node 24)
             node: 24
             run: >-
               scripts/parallel.sh
               "npm run typecheck"
               "npm run lint"
+              "npm run audit"
               "npm test"
     steps:
       - uses: actions/checkout@v4

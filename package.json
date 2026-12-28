@@ -532,6 +532,7 @@
     "watch": "node scripts/build.mjs --watch",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
     "lint": "eslint src test --max-warnings=0",
+    "audit": "node scripts/audit.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "package": "npm run compile && vsce package --no-dependencies",
@@ -543,10 +544,21 @@
     "@typescript-eslint/eslint-plugin": "^8.18.1",
     "@typescript-eslint/parser": "^8.18.1",
     "@vscode/vsce": "^3.2.1",
-    "esbuild": "^0.21.5",
+    "esbuild": "^0.28.2",
     "eslint": "^9.17.0",
     "typescript": "^5.7.2",
     "typescript-eslint": "^8.18.1",
-    "vitest": "^2.1.8"
+    "vite": "^7.3.8",
+    "vitest": "^4.1.12"
+  },
+  "overrides": {
+    "@vscode/vsce": {
+      "cheerio": {
+        "css-what": "^8.1.0",
+        "parse5": "^8.1.1"
+      },
+      "glob": "^15.0.17",
+      "minimatch": "^11.0.28"
+    }
   }
 }
