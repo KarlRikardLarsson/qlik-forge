@@ -12,6 +12,13 @@ import {
   parseVerifyConfig,
   VERIFY_CONFIG_FILE,
 } from "../src/core/verify/config";
+import {
+  DEFAULT_TOLERANCE_PCT,
+  initVerifyConfig,
+  parseAppMeasuresOutput,
+  sanitizeMeasures,
+  VerifyConfigExistsError,
+} from "../src/core/verify/init";
 import { verifySandboxData } from "../src/core/verify/sandboxVerify";
 import { formatVerifySummaryMarkdown } from "../src/core/verify/summary";
 import { FakeCli } from "./helpers/fakeCli";
@@ -576,5 +583,261 @@ describe("verifySandboxData lifecycle and guaranteed cleanup", () => {
     expect(cli.invocations()).toContain("app reload --app temp-sbx-1 --limit 250 --partial");
     expect(cli.invocations()).toContain("app meta --app temp-sbx-1 --json");
     expect(cli.invocations()).toContain("app rm temp-sbx-1");
+  });
+});
+
+describe("verify-data init measure scanning, sanitization, and merging", () => {
+  it("parses Master Measures from qlik-cli, Engine MeasureList, and local measures.json formats", () => {
+    const fromMeasureList = parseAppMeasuresOutput(
+      JSON.stringify({
+        qMeasureList: {
+          qItems: [
+            {
+              qInfo: { qId: "m-1", qType: "measure" },
+              qMeta: { title: "Net Revenue" },
+              qData: { measure: { qDef: "=Sum(NetRevenue)" } },
+            },
+          ],
+        },
+      }),
+    );
+    expect(fromMeasureList).toEqual([
+      { id: "m-1", name: "Net Revenue", expression: "=Sum(NetRevenue)", hasDefinition: true },
+    ]);
+
+    const fromFlatCli = parseAppMeasuresOutput(
+      JSON.stringify([
+        { qId: "m-2", title: "Order Count" },
+        { id: "m-3", title: "Gross Margin", expression: "Sum(Margin)/Sum(Sales)" },
+      ]),
+    );
+    expect(fromFlatCli).toEqual([
+      { id: "m-2", name: "Order Count", expression: undefined },
+      { id: "m-3", name: "Gross Margin", expression: "Sum(Margin)/Sum(Sales)", hasDefinition: true },
+    ]);
+  });
+
+  it("filters empty expressions, strips leading '=', deduplicates names, and applies default tolerancePct", () => {
+    const sanitized = sanitizeMeasures([
+      { id: "m-1", name: "  Total\nRevenue  ", expression: " =Sum(Sales) " },
+      { id: "m-2", name: "Empty One", expression: "   " },
+      { id: "m-3", name: "Bare Equals", expression: " =  " },
+      { id: "m-4", name: "total revenue", expression: "Sum(NetSales)" },
+      { id: "m-5", name: "Margin %", expression: "Sum(Margin)\r\n/ Sum(Sales)" },
+    ]);
+
+    expect(sanitized.skippedEmpty).toBe(2);
+    expect(sanitized.skippedDuplicates).toBe(1);
+    expect(sanitized.measures).toEqual([
+      { name: "Total Revenue", expression: "Sum(Sales)", tolerancePct: DEFAULT_TOLERANCE_PCT },
+      { name: "Margin %", expression: "Sum(Margin)\n/ Sum(Sales)", tolerancePct: DEFAULT_TOLERANCE_PCT },
+    ]);
+  });
+
+  it("scans workspace apps via qlik-cli (hydrating summary measures & expectedTables) and writes valid config", async () => {
+    const root = await createWorkspace({ app: "Sales" });
+    await unlink(join(root, VERIFY_CONFIG_FILE));
+
+    const cli = new FakeCli((args) => {
+      if (args[0] === "app" && args[1] === "measure" && args[2] === "ls") {
+        return {
+          stdout: JSON.stringify([
+            { qId: "m-rev", title: "Total Revenue" },
+            {
+              qInfo: { qId: "m-orders" },
+              qMeasure: { qDef: "Count(DISTINCT OrderID)" },
+              qMetaDef: { title: "Orders" },
+            },
+            { qInfo: { qId: "m-empty" }, qMeasure: { qDef: "   " }, qMetaDef: { title: "Broken" } },
+            { qInfo: { qId: "m-dup" }, qMeasure: { qDef: "Sum(Other)" }, qMetaDef: { title: "orders" } },
+          ]),
+        };
+      }
+      if (args[0] === "app" && args[1] === "measure" && args[2] === "properties") {
+        if (args[3] === "m-rev") {
+          return {
+            stdout: JSON.stringify({
+              qInfo: { qId: "m-rev" },
+              qMeasure: { qLabel: "Total Revenue", qDef: "Sum(Revenue)" },
+              qMetaDef: { title: "Total Revenue" },
+            }),
+          };
+        }
+        return { exitCode: 1, stderr: "404 not found" };
+      }
+      if (args[0] === "app" && args[1] === "data" && args[2] === "metadata") {
+        return {
+          stdout: JSON.stringify({
+            tables: [
+              { name: "Orders", no_of_rows: 100, is_system: false },
+              { name: "Customers", no_of_rows: 50, is_system: false },
+              { name: "$Syn 1 Table", no_of_rows: 5, is_system: true, is_synthetic: true },
+            ],
+          }),
+        };
+      }
+      return { stdout: "[]" };
+    });
+
+    const result = await initVerifyConfig(cli, root);
+    expect(result.mode).toBe("created");
+    expect(result.written).toBe(true);
+    expect(result.totalMeasures).toBe(2);
+    expect(result.totalTables).toBe(2);
+    expect(result.apps[0]).toMatchObject({
+      app: "Sales",
+      appId: "live-app-1",
+      measureSource: "qlik-cli",
+      measureCount: 2,
+      skippedEmptyMeasures: 1,
+      skippedDuplicateMeasures: 1,
+      expectedTables: ["Customers", "Orders"],
+    });
+
+    // Must pass loadVerifyConfig / parseVerifyConfig verbatim.
+    const reloaded = await loadVerifyConfig(root);
+    expect(reloaded.apps).toHaveLength(1);
+    expect(reloaded.apps[0]).toMatchObject({
+      app: "Sales",
+      modelHealth: {
+        forbidSyntheticKeys: true,
+        forbidCircularLoops: true,
+        requireNonEmptyTables: true,
+        expectedTables: ["Customers", "Orders"],
+      },
+      measures: [
+        { name: "Total Revenue", expression: "Sum(Revenue)", tolerancePct: 0 },
+        { name: "Orders", expression: "Count(DISTINCT OrderID)", tolerancePct: 0 },
+      ],
+    });
+  });
+
+  it("falls back to local downloaded measures.json when qlik app measure ls fails", async () => {
+    const root = await createWorkspace({ app: "Sales" });
+    await unlink(join(root, VERIFY_CONFIG_FILE));
+
+    const cli = new FakeCli(() => ({ exitCode: 1, stderr: "offline" }));
+    const result = await initVerifyConfig(cli, root, { tolerancePct: 0.5 });
+
+    expect(result.apps[0]).toMatchObject({
+      app: "Sales",
+      measureSource: "local",
+      measureCount: 2,
+    });
+    expect(result.warnings.some((w) => w.includes("falling back to local measures.json"))).toBe(true);
+
+    const reloaded = await loadVerifyConfig(root);
+    expect(reloaded.apps[0]?.measures).toEqual([
+      { name: "Total Revenue", expression: "Sum(Sales)", tolerancePct: 0.5 },
+      { name: "Margin %", expression: "Sum(Margin)/Sum(Sales)", tolerancePct: 0.5 },
+    ]);
+  });
+
+  it("refuses to overwrite an existing config without --force or --merge, and preserves custom rules on --merge", async () => {
+    const root = await createWorkspace({
+      app: "Sales",
+      reloadTimeoutSec: 180,
+      modelHealth: {
+        forbidSyntheticKeys: true,
+        forbidCircularLoops: true,
+        requireNonEmptyTables: false,
+        expectedTables: ["Orders"],
+      },
+      measures: [
+        { name: "Total Revenue", expression: "Sum(Sales)", tolerancePct: 2.5, min: 1000 },
+      ],
+    });
+
+    const cli = new FakeCli((args) => {
+      if (args[0] === "app" && args[1] === "measure" && args[2] === "ls") {
+        return {
+          stdout: JSON.stringify([
+            { qInfo: { qId: "m-1" }, qMeasure: { qDef: "Sum(Sales)" }, qMetaDef: { title: "Total Revenue" } },
+            { qInfo: { qId: "m-2" }, qMeasure: { qDef: "Sum(Margin)/Sum(Sales)" }, qMetaDef: { title: "Margin %" } },
+          ]),
+        };
+      }
+      if (args[0] === "app" && args[1] === "data" && args[2] === "metadata") {
+        return {
+          stdout: JSON.stringify({
+            tables: [
+              { name: "Orders", no_of_rows: 100, is_system: false },
+              { name: "Calendar", no_of_rows: 365, is_system: false },
+            ],
+          }),
+        };
+      }
+      return { stdout: "[]" };
+    });
+
+    await expect(initVerifyConfig(cli, root)).rejects.toBeInstanceOf(VerifyConfigExistsError);
+
+    const merged = await initVerifyConfig(cli, root, { merge: true, tolerancePct: 0.25 });
+    expect(merged.mode).toBe("merged");
+    expect(merged.apps[0]).toMatchObject({
+      addedMeasures: 1,
+      preservedMeasures: 1,
+      expectedTables: ["Orders", "Calendar"],
+    });
+
+    const reloaded = await loadVerifyConfig(root);
+    expect(reloaded.apps[0]).toMatchObject({
+      app: "Sales",
+      reloadTimeoutSec: 180,
+      modelHealth: {
+        requireNonEmptyTables: false,
+        expectedTables: ["Orders", "Calendar"],
+      },
+      measures: [
+        { name: "Total Revenue", expression: "Sum(Sales)", tolerancePct: 2.5, min: 1000 },
+        { name: "Margin %", expression: "Sum(Margin)/Sum(Sales)", tolerancePct: 0.25 },
+      ],
+    });
+
+    const overwritten = await initVerifyConfig(cli, root, { force: true, tolerancePct: 0 });
+    expect(overwritten.mode).toBe("overwritten");
+    const afterForce = await loadVerifyConfig(root);
+    expect(afterForce.apps[0]?.measures[0]).toEqual({
+      name: "Total Revenue",
+      expression: "Sum(Sales)",
+      tolerancePct: 0,
+    });
+  });
+
+  it("scans apps by --space and disambiguates duplicate app names using appId", async () => {
+    const root = await mkdtemp(join(tmpdir(), "qlik-forge-verify-space-"));
+    temps.push(root);
+
+    const cli = new FakeCli((args) => {
+      if (args[0] === "app" && args[1] === "ls") {
+        return {
+          stdout: JSON.stringify([
+            { resourceId: "app-a", name: "Sales", spaceId: "space-managed" },
+            { resourceId: "app-b", name: "Sales", spaceId: "space-managed" },
+          ]),
+        };
+      }
+      if (args[0] === "app" && args[1] === "measure" && args[2] === "ls") {
+        const appId = args[args.indexOf("--app") + 1];
+        return {
+          stdout: JSON.stringify([
+            {
+              qInfo: { qId: "m-1" },
+              qMeasure: { qDef: appId === "app-a" ? "Sum(A)" : "Sum(B)" },
+              qMetaDef: { title: "KPI" },
+            },
+          ]),
+        };
+      }
+      return { stdout: "{}" };
+    });
+
+    const result = await initVerifyConfig(cli, root, { spaceIds: ["space-managed"] });
+    expect(result.apps.map((a) => a.app)).toEqual(["app-a", "app-b"]);
+
+    const reloaded = await loadVerifyConfig(root);
+    expect(reloaded.apps).toHaveLength(2);
+    expect(reloaded.apps[0]?.measures[0]?.expression).toBe("Sum(A)");
+    expect(reloaded.apps[1]?.measures[0]?.expression).toBe("Sum(B)");
   });
 });

@@ -28,6 +28,7 @@ import { resolveDownloadPaths } from "../core/layout/manifest";
 import { toPosixPath } from "../core/layout/paths";
 import type { BatchSummary, CliExecutor } from "../core/types";
 import { resolveSandboxApp, testInPersonalSandbox } from "../core/sandbox/personal";
+import { formatInitSummary, initVerifyConfig } from "../core/verify/init";
 import { verifySandboxData } from "../core/verify/sandboxVerify";
 import { formatWorkspace } from "../core/unbuild/format";
 import { cleanUnbuild } from "../core/unbuild/pipeline";
@@ -414,6 +415,10 @@ async function runSandbox({ parsed, cli, workspaceRoot }: Context): Promise<Outc
 }
 
 async function runVerifyData({ parsed, cli, workspaceRoot }: Context): Promise<Outcome> {
+  if (parsed.subcommand === "init") {
+    return runVerifyDataInit({ parsed, cli, workspaceRoot });
+  }
+
   const reloadTimeoutSec = parsePositiveNumberFlag(parsed.reloadTimeoutSec, "--reload-timeout");
   const debugLimit = parsePositiveIntFlag(parsed.debugLimit, "--debug-limit");
 
@@ -448,6 +453,42 @@ async function runVerifyData({ parsed, cli, workspaceRoot }: Context): Promise<O
   };
 }
 
+async function runVerifyDataInit({ parsed, cli, workspaceRoot }: Context): Promise<Outcome> {
+  if (parsed.force && parsed.merge) {
+    throw new UsageError("Cannot combine --force and --merge");
+  }
+  const tolerancePct = parseNonNegativeNumberFlag(parsed.tolerancePct, "--tolerance-pct");
+  const fromWorkspace =
+    parsed.fromWorkspace || (parsed.spaces.length === 0 && parsed.apps.length === 0);
+
+  const result = await initVerifyConfig(cli, workspaceRoot, {
+    spaceIds: parsed.spaces,
+    appIds: parsed.apps,
+    fromWorkspace,
+    ...(tolerancePct !== undefined ? { tolerancePct } : {}),
+    outputPath: parsed.output,
+    force: parsed.force,
+    merge: parsed.merge,
+    sandboxSpaceId: parsed.sandboxSpaceId,
+    baselineAppId: parsed.baselineAppId,
+  });
+
+  return {
+    data: {
+      outputPath: result.outputPath,
+      absolutePath: result.absolutePath,
+      mode: result.mode,
+      tolerancePct: result.tolerancePct,
+      apps: result.apps,
+      totalMeasures: result.totalMeasures,
+      totalTables: result.totalTables,
+      warnings: result.warnings,
+      config: result.config,
+    },
+    human: formatInitSummary(result),
+  };
+}
+
 async function writeSummaryOutput(
   workspaceRoot: string,
   markdown: string,
@@ -465,6 +506,17 @@ async function writeSummaryOutput(
   } else {
     await writeFile(absolutePath, markdown, "utf8");
   }
+}
+
+function parseNonNegativeNumberFlag(raw: string | undefined, flag: string): number | undefined {
+  if (raw === undefined) {
+    return undefined;
+  }
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 0) {
+    throw new UsageError(`${flag} must be a non-negative number`);
+  }
+  return value;
 }
 
 function parsePositiveNumberFlag(raw: string | undefined, flag: string): number | undefined {

@@ -96,7 +96,22 @@ Publishing to a managed space is opt-in and runs only after a successful Safe Bu
 
 ## Opt-in PR sandbox data verification
 
-Add `qlik-forge.verify.json` at the repository root to enable automated PR reload, model health, and KPI drift checks without modifying the live app:
+Generate `qlik-forge.verify.json` automatically from your workspace or managed/shared space apps (or choose **Yes, generate qlik-forge.verify.json** during **Create GitHub Integration**):
+
+```bash
+# Scan downloaded workspace apps (default; queries qlik-cli and falls back to local measures.json)
+qlik-forge verify-data init
+
+# Scan specific space(s) or app(s) with a custom default % tolerance
+qlik-forge verify-data init --space <spaceId> --tolerance-pct 0.5
+
+# Non-destructively merge newly added Master Measures without wiping custom tolerances
+qlik-forge verify-data init --merge
+```
+
+By default, generated Master Measure assertions use `tolerancePct: 0` (exact KPI parity). You can adjust `tolerancePct`, `toleranceAbs`, `min`, `max`, or `expectedTables` per measure/app, and re-running with `--merge` preserves your customizations.
+
+Example `qlik-forge.verify.json` at the repository root:
 
 ```json
 {

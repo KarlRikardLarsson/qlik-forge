@@ -561,6 +561,28 @@ describe("the pull request with the workflow", () => {
       "DELETE git/refs/heads/qlik-forge/deploy-workflow-abcdef0",
     );
   });
+
+  it("includes extraFiles such as qlik-forge.verify.json in the same setup PR", async () => {
+    const { gh, writes } = gitHubApi();
+    const verifyJson = '{\n  "app": "Sales",\n  "measures": []\n}\n';
+    expect(
+      await openWorkflowPullRequest(repository, "yaml", gh, {
+        extraFiles: [{ path: "qlik-forge.verify.json", content: verifyJson }],
+      }),
+    ).toEqual({
+      status: "opened",
+      url: "https://github.com/acme/reports/pull/1",
+    });
+    expect(writes[0]!.body).toEqual({
+      base_tree: "base-tree",
+      tree: [
+        { path: GITHUB_DEPLOY_WORKFLOW_PATH, mode: "100644", type: "blob", content: "yaml" },
+        { path: "qlik-forge.verify.json", mode: "100644", type: "blob", content: verifyJson },
+      ],
+    });
+    expect(writes[3]!.body.body).toContain("qlik-forge.verify.json");
+    expect(writes[3]!.body.body).toContain("sandbox data verification");
+  });
 });
 
 describe("the command", () => {

@@ -1,3 +1,4 @@
+import { access, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import * as vscode from "vscode";
 import { NotTenantAdminError, roleLabels, SHARED_CLIENT_NAME, type ClientSpace } from "../core/cloud/oauthClient";
@@ -17,9 +18,16 @@ import {
   requiredGitHubSecrets,
   type GitHubDeployAuthMode,
 } from "../core/gitops/workflow";
-import { openWorkflowPullRequest, type WorkflowPullRequest } from "../core/gitops/workflowPullRequest";
+import {
+  openWorkflowPullRequest,
+  type WorkflowPullRequest,
+  type WorkflowPullRequestFile,
+} from "../core/gitops/workflowPullRequest";
 import { WorkflowExistsError, writeGitHubDeployWorkflow } from "../core/gitops/write";
+import { discoverDownloadedApps } from "../core/layout/manifest";
 import { getGitStatusForPaths } from "../core/unbuild/gitCheck";
+import { VERIFY_CONFIG_FILE } from "../core/verify/config";
+import { initVerifyConfig } from "../core/verify/init";
 import { askForRightFolder, WITHOUT_GITHUB, type AsAdmin } from "./adminContext";
 import { withGitHub } from "./gitHubAccess";
 import { bullets, withProgress } from "./progress";
@@ -36,6 +44,13 @@ const VIEW_SECRETS = "View GitHub Secrets";
 /** For what only GitHub needs to know. */
 interface OnGitHub {
   repository: GitHubRepository;
+  spaces?: ClientSpace[];
+}
+
+interface GeneratedVerifyConfig {
+  file: WorkflowPullRequestFile;
+  measureCount: number;
+  appCount: number;
 }
 
 /**
@@ -157,7 +172,7 @@ async function runAndShow(
           },
         }),
       );
-      const workflow = await publishWorkflow(plan, root, forgeVersion);
+      const workflow = await publishWorkflow(session, plan, root, forgeVersion);
       await showResult(
         session,
         `${plan.repository.name} is connected to ${plan.tenantHost}.`,
@@ -220,7 +235,7 @@ async function pickSpaces({ choices }: DeploySetupPlan): Promise<ClientSpace[] |
 }
 
 async function addWorkflow(session: Session, plan: OnGitHub, root: string, forgeVersion: string): Promise<void> {
-  const { text, url, problems } = await publishWorkflow(plan, root, forgeVersion);
+  const { text, url, problems } = await publishWorkflow(session, plan, root, forgeVersion);
   session.log([text, ...(url ? [url] : []), ...problems].join("\n"));
   const actions = [...(url ? [VIEW_PULL_REQUEST] : []), VIEW_SECRETS];
   const shown =
@@ -251,28 +266,51 @@ interface PublishedWorkflow {
 }
 
 /**
- * Opens a pull request with the workflow, so nothing deploys before someone merges it.
- * If GitHub refuses, the file goes to the open folder instead.
+ * Opens a pull request with the workflow (and optional generated qlik-forge.verify.json),
+ * so nothing deploys before someone merges it. If GitHub refuses, the file(s) go to the open folder instead.
  */
 async function publishWorkflow(
+  session: Session,
   plan: OnGitHub,
   root: string,
   forgeVersion: string,
 ): Promise<PublishedWorkflow> {
+  const verifyConfig = await maybeGenerateVerifyConfig(session, root, plan.spaces);
+  const extraFiles = verifyConfig ? [verifyConfig.file] : [];
   try {
     const pullRequest = await withProgress("Opening a pull request with the workflow", () =>
-      openWorkflowPullRequest(plan.repository, generateGitHubDeployWorkflow("oauth", forgeVersion)),
+      extraFiles.length > 0
+        ? openWorkflowPullRequest(
+            plan.repository,
+            generateGitHubDeployWorkflow("oauth", forgeVersion),
+            undefined,
+            { extraFiles },
+          )
+        : openWorkflowPullRequest(
+            plan.repository,
+            generateGitHubDeployWorkflow("oauth", forgeVersion),
+          ),
     );
-    return { text: await describePullRequest(pullRequest, root), url: pullRequest.url, problems: [] };
+    return {
+      text: await describePullRequest(pullRequest, root, verifyConfig),
+      url: pullRequest.url,
+      problems: [],
+    };
   } catch (error) {
     const problems = [errorMessage(error)];
     try {
       await writeAndOpen(root, "oauth", forgeVersion, true);
+      if (verifyConfig) {
+        await writeFile(join(root, verifyConfig.file.path), verifyConfig.file.content, "utf8");
+      }
     } catch (writeError) {
       return { text: "The workflow is not in the repository yet.", problems: [...problems, errorMessage(writeError)] };
     }
+    const writtenFiles = verifyConfig
+      ? `${GITHUB_DEPLOY_WORKFLOW_PATH} and ${VERIFY_CONFIG_FILE}`
+      : GITHUB_DEPLOY_WORKFLOW_PATH;
     return {
-      text: `Wrote ${GITHUB_DEPLOY_WORKFLOW_PATH} to this folder instead of opening a pull request. Commit and push it to turn deployment on.`,
+      text: `Wrote ${writtenFiles} to this folder instead of opening a pull request. Commit and push it to turn deployment on.`,
       problems,
     };
   }
@@ -281,18 +319,114 @@ async function publishWorkflow(
 async function describePullRequest(
   { status }: WorkflowPullRequest,
   root: string,
+  verifyConfig?: GeneratedVerifyConfig,
 ): Promise<string> {
   if (status === "current") {
     return "The repository already has this version of the workflow.";
   }
+  const trackedPaths = [
+    join(root, GITHUB_DEPLOY_WORKFLOW_PATH),
+    ...(verifyConfig ? [join(root, VERIFY_CONFIG_FILE)] : []),
+  ];
   // git pull stops when it would replace a local copy that is not committed.
-  const { entries } = await getGitStatusForPaths([join(root, GITHUB_DEPLOY_WORKFLOW_PATH)]);
+  const { entries } = await getGitStatusForPaths(trackedPaths);
+  const prSummary = verifyConfig
+    ? `${status === "opened" ? "Opened a" : "Updated the open"} pull request with the deploy workflow and ${VERIFY_CONFIG_FILE} (${verifyConfig.measureCount} Master Measure eval(s) across ${verifyConfig.appCount} app(s)). Merge it to turn deployment on.`
+    : `${status === "opened" ? "Opened a" : "Updated the open"} pull request with the deploy workflow. Merge it to turn deployment on.`;
   return [
-    `${status === "opened" ? "Opened a" : "Updated the open"} pull request with the deploy workflow. Merge it to turn deployment on.`,
+    prSummary,
     ...(entries.length > 0
       ? [`This folder has its own copy of ${GITHUB_DEPLOY_WORKFLOW_PATH} that is not committed. Discard it before you pull.`]
       : []),
   ].join(" ");
+}
+
+/**
+ * Non-blocking optional prompt to scan target/workspace apps and scaffold qlik-forge.verify.json.
+ * Returns undefined when skipped, when no targets/measures are found, or if scanning fails.
+ */
+async function maybeGenerateVerifyConfig(
+  session: Session,
+  root: string,
+  spaces?: ClientSpace[],
+): Promise<GeneratedVerifyConfig | undefined> {
+  const localApps = await discoverDownloadedApps(root);
+  const spaceIds = (spaces ?? []).map((space) => space.id).filter(Boolean);
+  if (localApps.length === 0 && spaceIds.length === 0) {
+    return undefined;
+  }
+
+  const hasExisting = await fileExists(join(root, VERIFY_CONFIG_FILE));
+  const choice = await vscode.window.showQuickPick(
+    [
+      {
+        label: hasExisting
+          ? `Yes, update ${VERIFY_CONFIG_FILE}`
+          : `Yes, generate ${VERIFY_CONFIG_FILE}`,
+        description: "Recommended",
+        detail: hasExisting
+          ? `Scan apps and merge new Master Measure evals into ${VERIFY_CONFIG_FILE} without wiping existing rules`
+          : `Scan apps for Master Measure evals and include ${VERIFY_CONFIG_FILE} with the deploy workflow`,
+        generate: true,
+      },
+      {
+        label: "Skip",
+        detail: "Only add the deploy workflow (you can run `qlik-forge verify-data init` later)",
+        generate: false,
+      },
+    ],
+    {
+      title: "Sandbox Data Verification",
+      placeHolder: `Also scan apps and generate ${VERIFY_CONFIG_FILE} Master Measure evals?`,
+      ignoreFocusOut: true,
+    },
+  );
+
+  if (!choice?.generate) {
+    return undefined;
+  }
+
+  try {
+    const result = await withProgress(`Scanning apps for ${VERIFY_CONFIG_FILE}`, (report) =>
+      initVerifyConfig(session.cli(), root, {
+        ...(localApps.length > 0
+          ? { fromWorkspace: true }
+          : { spaceIds, fromWorkspace: false }),
+        merge: hasExisting,
+        write: false,
+        onProgress: (message) => {
+          session.log(`Verify init: ${message}`);
+          report(message);
+        },
+      }),
+    );
+
+    if (result.totalMeasures === 0) {
+      session.log(`Verify init: no Master Measures found; skipping ${VERIFY_CONFIG_FILE}.`);
+      return undefined;
+    }
+
+    session.log(
+      `Verify init: generated ${VERIFY_CONFIG_FILE} with ${result.totalMeasures} measure(s) across ${result.apps.length} app(s).`,
+    );
+    return {
+      file: { path: VERIFY_CONFIG_FILE, content: result.serialized },
+      measureCount: result.totalMeasures,
+      appCount: result.apps.length,
+    };
+  } catch (error) {
+    session.log(`Verify init skipped due to scan error: ${errorMessage(error)}`);
+    return undefined;
+  }
+}
+
+async function fileExists(filePath: string): Promise<boolean> {
+  try {
+    await access(filePath);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function confirmPlan(plan: DeploySetupPlan, canDoByHand: boolean): Promise<string | undefined> {
@@ -444,8 +578,15 @@ async function writeWorkflowByHand(
       }
       await writeAndOpen(root, auth.authMode, forgeVersion, true);
     }
+    const verifyConfig = await maybeGenerateVerifyConfig(session, root);
+    if (verifyConfig) {
+      await writeFile(join(root, verifyConfig.file.path), verifyConfig.file.content, "utf8");
+    }
+    const writtenFiles = verifyConfig
+      ? `${GITHUB_DEPLOY_WORKFLOW_PATH} and ${VERIFY_CONFIG_FILE}`
+      : GITHUB_DEPLOY_WORKFLOW_PATH;
     void vscode.window.showInformationMessage(
-      `Wrote ${GITHUB_DEPLOY_WORKFLOW_PATH}. Configure GitHub secrets: ${requiredGitHubSecrets(auth.authMode).join(", ")}`,
+      `Wrote ${writtenFiles}. Configure GitHub secrets: ${requiredGitHubSecrets(auth.authMode).join(", ")}`,
     );
   } catch (error) {
     session.showError(error);

@@ -12,19 +12,35 @@ export interface WorkflowPullRequest {
   url?: string;
 }
 
+export interface WorkflowPullRequestFile {
+  path: string;
+  content: string;
+}
+
+export interface WorkflowPullRequestOptions {
+  /** Extra repository files (such as qlik-forge.verify.json) to include in the same setup PR. */
+  extraFiles?: WorkflowPullRequestFile[];
+}
+
 /**
- * Puts the workflow on a branch of its own and opens a pull request. It works through the
- * GitHub API and not git, so the person's folder, branch, and staged changes stay as they are.
+ * Puts the workflow (and any optional extra files) on a branch of its own and opens a pull request.
+ * It works through the GitHub API and not git, so the person's folder, branch, and staged changes stay as they are.
  */
 export async function openWorkflowPullRequest(
   repository: GitHubRepository,
   yaml: string,
   gh: GitHubCli = defaultGitHubCli,
+  options: WorkflowPullRequestOptions = {},
 ): Promise<WorkflowPullRequest> {
+  const extraFiles = options.extraFiles ?? [];
+  const files: WorkflowPullRequestFile[] = [
+    { path: GITHUB_DEPLOY_WORKFLOW_PATH, content: yaml },
+    ...extraFiles,
+  ];
   const api = `repos/${repository.name}`;
   const base = repository.defaultBranch ?? "main";
   const baseSha = await branchSha(gh, api, base);
-  if ((await readWorkflow(gh, api, baseSha)) === yaml) {
+  if (await allFilesMatch(gh, api, baseSha, files)) {
     return { status: "current" };
   }
 
@@ -41,15 +57,15 @@ export async function openWorkflowPullRequest(
     const head = asRecord(open.head);
     const branch = required(head, "ref");
     const sha = required(head, "sha");
-    if ((await readWorkflow(gh, api, sha)) !== yaml) {
-      const commit = await createCommit(gh, api, sha, yaml);
+    if (!(await allFilesMatch(gh, api, sha, files))) {
+      const commit = await createCommit(gh, api, sha, files);
       await request(gh, "PATCH", `${api}/git/refs/heads/${branch}`, { sha: commit });
     }
     return { status: "updated", url: required(open, "html_url") };
   }
 
   // The branch comes last, so a refused commit leaves nothing behind.
-  const commit = await createCommit(gh, api, baseSha, yaml);
+  const commit = await createCommit(gh, api, baseSha, files);
   const branch = `${BRANCH_PREFIX}-${commit.slice(0, 7)}`;
   await request(gh, "POST", `${api}/git/refs`, { ref: `refs/heads/${branch}`, sha: commit });
   try {
@@ -57,7 +73,7 @@ export async function openWorkflowPullRequest(
       title: TITLE,
       head: branch,
       base,
-      body: pullRequestBody(),
+      body: pullRequestBody(extraFiles),
     });
     return { status: "opened", url: required(asRecord(pull), "html_url") };
   } catch (error) {
@@ -66,13 +82,20 @@ export async function openWorkflowPullRequest(
   }
 }
 
-function pullRequestBody(): string {
-  return `Adds the workflow that deploys Qlik apps from this repository to Qlik Cloud. It only changes \`${GITHUB_DEPLOY_WORKFLOW_PATH}\`.
+function pullRequestBody(extraFiles: WorkflowPullRequestFile[]): string {
+  const changedFiles =
+    extraFiles.length > 0
+      ? `It changes \`${GITHUB_DEPLOY_WORKFLOW_PATH}\` and ${extraFiles.map((file) => `\`${file.path}\``).join(", ")}.`
+      : `It only changes \`${GITHUB_DEPLOY_WORKFLOW_PATH}\`.`;
+  const verifyLine =
+    extraFiles.length > 0
+      ? "\n- Every pull request to `main` also runs sandbox data verification using the generated verification config.\n"
+      : "\n";
+  return `Adds the workflow that deploys Qlik apps from this repository to Qlik Cloud. ${changedFiles}
 
 **Merging this deploys nothing by itself.** After it is merged:
 
-- Every pull request to \`main\` is checked for broken references and other problems in the apps.
-- Every push to \`main\`, including a merge, sends the measures, dimensions, sheets, and other objects that changed under \`apps/\` to the app in Qlik Cloud.
+- Every pull request to \`main\` is checked for broken references and other problems in the apps.${verifyLine}- Every push to \`main\`, including a merge, sends the measures, dimensions, sheets, and other objects that changed under \`apps/\` to the app in Qlik Cloud.
 - Load scripts are sent only for apps with \`deployScript\` set to \`true\` in \`.qlik-forge/manifest.json\`.
 - Apps are published only when \`autoPublish\` is \`true\` there.
 - Apps are not reloaded.
@@ -88,8 +111,27 @@ async function branchSha(gh: GitHubCli, api: string, branch: string): Promise<st
   return required(asRecord(ref?.object), "sha");
 }
 
-async function readWorkflow(gh: GitHubCli, api: string, ref: string): Promise<string | undefined> {
-  const path = `${api}/contents/${GITHUB_DEPLOY_WORKFLOW_PATH}?ref=${ref}`;
+async function allFilesMatch(
+  gh: GitHubCli,
+  api: string,
+  ref: string,
+  files: WorkflowPullRequestFile[],
+): Promise<boolean> {
+  for (const file of files) {
+    if ((await readRepoFile(gh, api, file.path, ref)) !== file.content) {
+      return false;
+    }
+  }
+  return true;
+}
+
+async function readRepoFile(
+  gh: GitHubCli,
+  api: string,
+  filePath: string,
+  ref: string,
+): Promise<string | undefined> {
+  const path = `${api}/contents/${filePath}?ref=${ref}`;
   const result = await gh(["api", path]);
   if (result.exitCode !== 0) {
     if (/HTTP 404/.test(result.stderr)) {
@@ -105,12 +147,12 @@ async function createCommit(
   gh: GitHubCli,
   api: string,
   parent: string,
-  yaml: string,
+  files: WorkflowPullRequestFile[],
 ): Promise<string> {
   const parentCommit = asRecord(await request(gh, "GET", `${api}/git/commits/${parent}`));
   const tree = await request(gh, "POST", `${api}/git/trees`, {
     base_tree: required(asRecord(parentCommit?.tree), "sha"),
-    tree: [{ path: GITHUB_DEPLOY_WORKFLOW_PATH, mode: "100644", type: "blob", content: yaml }],
+    tree: files.map(({ path, content }) => ({ path, mode: "100644", type: "blob", content })),
   });
   const commit = await request(gh, "POST", `${api}/git/commits`, {
     message: TITLE,

@@ -186,6 +186,14 @@ export function appObjectPropertiesArgs(objectId: string, appId: string): string
   return args;
 }
 
+export function appMeasureListArgs(appId: string): string[] {
+  return ["app", "measure", "ls", "--app", appId, "--no-data", "--json"];
+}
+
+export function appMeasurePropertiesArgs(measureId: string, appId: string): string[] {
+  return ["app", "measure", "properties", measureId, "--app", appId, "--no-data", "--json"];
+}
+
 export function appScriptGetArgs(appId: string): string[] {
   return ["app", "script", "get", "--app", appId];
 }

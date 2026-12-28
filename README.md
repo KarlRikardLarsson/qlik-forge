@@ -173,6 +173,7 @@ qlik-forge format --json
 qlik-forge check --json
 qlik-forge reload <app-id> --wait --json
 qlik-forge sandbox <app-id-or-name> --json
+qlik-forge verify-data init [--space <id>] [--app <id>] [--merge] --json
 qlik-forge verify-data [app-id-or-name] --json
 ```
 

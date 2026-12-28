@@ -379,6 +379,12 @@ async function cli(t) {
   assert.equal((await t.cli("agents", "init", "--json")).code, 0);
   assert.match(await t.read("AGENTS.md"), /qlik-forge/);
 
+  const verifyInit = await t.cli("verify-data", "init", "--json");
+  assert.equal(verifyInit.code, 0);
+  assert.equal(verifyInit.json.data.apps.length, 3);
+  assert.equal(verifyInit.json.data.totalMeasures, 6);
+  assert.match(await t.read("qlik-forge.verify.json"), /Sum\(Amount\)/);
+
   assert.equal((await t.cli("contexts", "use", "other")).code, 0);
   assert.equal((await t.cli("build", "app-sales", ...files)).code, 13, "another tenant stops a build");
   assert.equal((await t.cli("unbuild", "missing-app", "--json")).code, 1);
@@ -487,6 +493,7 @@ async function setup(t) {
   await t.shot("github-failed");
   await writeFile(join(t.sim, "github.json"), JSON.stringify({ ...(await github()), refuseSecrets: false }));
   await t.dialog(["You are connected as yourself, with 127.", "HTTP 502"], "Try GitHub Again");
+  await t.pick("Skip");
   await dialog.filter({ hasText: "is connected to" }).waitFor();
   await t.shot("done");
   await t.dialog(["acme/reports is connected to", "You are connected as yourself, with 127.", "Opened a pull request", "View Pull Request", "View GitHub Secrets"], "Cancel");
@@ -553,7 +560,8 @@ async function connected(t) {
   await list.getByText("Development").click();
   await t.page.keyboard.press("Enter");
   await t.dialog("Create the trusted OAuth client", "Set Up");
-  await t.dialog(["with demo", "acme/reports is connected"], "Cancel");
+  await t.pick("Yes, generate qlik-forge.verify.json");
+  await t.dialog(["with demo", "acme/reports is connected", "qlik-forge.verify.json"], "Cancel");
   await t.page.getByText("Tenant: demo").waitFor();
   assert.ok(!(await t.calls()).some((call) => call.startsWith("context create")), "no key was needed");
 

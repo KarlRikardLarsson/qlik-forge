@@ -113,13 +113,24 @@ function run() {
   if (starts("raw get")) return print("Started loading data\nError: FAIL_RELOAD is not a statement");
 
   // Everything below works on one app.
-  const id = starts("app get") ? argv[2] : flag("--app");
+  const id = starts("app get") ? argv[2] : (flag("--app") ?? flag("--appId"));
   const app = apps.find((entry) => entry.id === id);
   if (!app) fail(`404 not found: ${text}`);
   if (app.denied) fail("403 Forbidden: access denied");
   const file = at(`${id}/content.json`);
   const content = readJson(file);
   if (starts("app get")) return print({ attributes: { id, name: app.name, spaceId: app.spaceId, ownerId: app.ownerId } });
+  if (starts("app measure ls")) return print(content.measures);
+  if (starts("app measure properties")) {
+    const found = content.measures.find((item) => item.qInfo?.qId === argv[3]);
+    return found ? print(found) : fail(`404 not found: ${text}`);
+  }
+  if (starts("app data metadata")) {
+    return print({
+      tables: [{ name: "Data", no_of_rows: 1, no_of_fields: 1, no_of_key_fields: 0, is_system: false, is_loose: false }],
+      fields: [],
+    });
+  }
   if (starts("app object properties")) return print({ qInfo: { qId: argv[3], qType: "appprops" } });
   if (starts("app object ls")) {
     return print(

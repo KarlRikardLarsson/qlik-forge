@@ -80,11 +80,42 @@ describe("qlik-forge CLI argument parsing", () => {
     });
     expect(parseCliArgs(["--help"]).help).toBe(true);
     expect(parseCliArgs(["--version"]).version).toBe(true);
+    expect(
+      parseCliArgs([
+        "verify-data",
+        "init",
+        "--space",
+        "sp-1,sp-2",
+        "--space",
+        "sp-3",
+        "--app",
+        "app-1",
+        "--from-workspace",
+        "--tolerance-pct",
+        "0.5",
+        "--output",
+        "custom.verify.json",
+        "--merge",
+        "--json",
+      ]),
+    ).toMatchObject({
+      command: "verify-data",
+      subcommand: "init",
+      spaces: ["sp-1", "sp-2", "sp-3"],
+      apps: ["app-1"],
+      fromWorkspace: true,
+      tolerancePct: "0.5",
+      output: "custom.verify.json",
+      merge: true,
+      json: true,
+    });
   });
 
   it("reports usage errors for unknown flags and empty --files", () => {
     expect(parseCliArgs(["--nope"]).error).toMatch(/Unknown flag/);
     expect(parseCliArgs(["build", "app-1", "--files"]).error).toMatch(/--files requires/);
+    expect(parseCliArgs(["verify-data", "init", "--space"]).error).toMatch(/--space requires/);
+    expect(parseCliArgs(["verify-data", "init", "--app"]).error).toMatch(/--app requires/);
   });
 });
 
@@ -271,6 +302,22 @@ describe("qlik-forge CLI output and guardrails", () => {
     const result = await runCli(["build", "app-1", "--json"]);
     expect(result.exitCode).toBe(EXIT.USAGE);
     expect(JSON.parse(result.stdout)).toMatchObject({
+      ok: false,
+      error: { code: "USAGE", exitCode: EXIT.USAGE },
+    });
+  });
+
+  it("returns usage exit code 2 for invalid verify-data init flags", async () => {
+    const negTol = await runCli(["verify-data", "init", "--tolerance-pct", "-1", "--json"]);
+    expect(negTol.exitCode).toBe(EXIT.USAGE);
+    expect(JSON.parse(negTol.stdout)).toMatchObject({
+      ok: false,
+      error: { code: "USAGE", exitCode: EXIT.USAGE },
+    });
+
+    const conflict = await runCli(["verify-data", "init", "--force", "--merge", "--json"]);
+    expect(conflict.exitCode).toBe(EXIT.USAGE);
+    expect(JSON.parse(conflict.stdout)).toMatchObject({
       ok: false,
       error: { code: "USAGE", exitCode: EXIT.USAGE },
     });

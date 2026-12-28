@@ -79,7 +79,37 @@ if (argv[0] === "app" && argv[1] === "get") {
 }
 
 if (argv[0] === "app" && argv[1] === "ls") {
-  print([]);
+  const spaceId = flag("--spaceId");
+  const name = flag("--name");
+  const matched = Object.values(state.apps)
+    .filter((app) => !spaceId || app.spaceId === spaceId)
+    .filter((app) => !name || app.name === name)
+    .map((app) => ({ resourceId: app.id, name: app.name, spaceId: app.spaceId, resourceType: "app" }));
+  print(matched);
+  process.exit(0);
+}
+
+if (argv[0] === "app" && argv[1] === "measure" && argv[2] === "ls") {
+  const id = flag("--app");
+  const app = state.apps[id];
+  if (!app) {
+    console.error("404 not found");
+    process.exit(1);
+  }
+  print(app.measures || []);
+  process.exit(0);
+}
+
+if (argv[0] === "app" && argv[1] === "measure" && argv[2] === "properties") {
+  const measureId = argv[3];
+  const id = flag("--app");
+  const app = state.apps[id];
+  const found = (app && app.measureDetails && app.measureDetails[measureId]) || null;
+  if (!found) {
+    console.error("404 not found");
+    process.exit(1);
+  }
+  print(found);
   process.exit(0);
 }
 
@@ -154,15 +184,17 @@ if (argv[0] === "app" && argv[1] === "eval") {
   const expr = argv[2];
   const appId = flag("--app");
   if (appId === "baseline-prod-1") {
-    const map = { "Sum(Revenue)": 100000, "Count(DISTINCT OrderID)": 1200 };
+    const map = { "Sum(Revenue)": 100000, "Count(DISTINCT OrderID)": 1200, "Avg(OrderValue)": 83.33 };
     print([{ [expr]: map[expr] ?? 0 }]);
     process.exit(0);
   }
   const app = state.apps[appId];
   const drifted = app.script.includes("DRIFT_KPI");
+  const exact = app.script.includes("EXACT_KPI");
   const map = {
-    "Sum(Revenue)": drifted ? 115000 : 100400,
+    "Sum(Revenue)": drifted ? 115000 : exact ? 100000 : 100400,
     "Count(DISTINCT OrderID)": 1200,
+    "Avg(OrderValue)": 83.33,
   };
   print([{ [expr]: map[expr] ?? 0 }]);
   process.exit(0);
@@ -187,7 +219,28 @@ async function setupE2E(scriptContent: string): Promise<{
     JSON.stringify({
       seq: 0,
       apps: {
-        "live-prod-1": { id: "live-prod-1", name: "Sales", spaceId: "space-prod", script: "original" },
+        "live-prod-1": {
+          id: "live-prod-1",
+          name: "Sales",
+          spaceId: "space-prod",
+          script: "original",
+          measures: [
+            { qId: "m-rev", title: "Total Revenue" },
+            {
+              qInfo: { qId: "m-ord" },
+              qMeasure: { qDef: "Count(DISTINCT OrderID)" },
+              qMetaDef: { title: "Order Count" },
+            },
+            { qInfo: { qId: "m-empty" }, qMeasure: { qDef: "  " }, qMetaDef: { title: "Empty Measure" } },
+          ],
+          measureDetails: {
+            "m-rev": {
+              qInfo: { qId: "m-rev" },
+              qMeasure: { qLabel: "Total Revenue", qDef: "Sum(Revenue)" },
+              qMetaDef: { title: "Total Revenue" },
+            },
+          },
+        },
         "baseline-prod-1": { id: "baseline-prod-1", name: "Sales (Prod)", spaceId: "space-prod", script: "baseline" },
       },
       reloads: {},
@@ -367,6 +420,121 @@ describe.skipIf(process.platform === "win32")(
 
       const state = await envSetup.readState();
       expect(state.deleted).toEqual(["sandbox-tmp-1"]);
+    });
+
+    it("scaffolds qlik-forge.verify.json via verify-data init and executes verify-data immediately with it", async () => {
+      const envSetup = await setupE2E("// EXACT_KPI\nOrders:\nLOAD 1 AS OrderID AUTOGENERATE 1200;\n");
+      // Remove the pre-written verify config so verify-data init builds it from scratch.
+      await unlink(join(envSetup.root, "qlik-forge.verify.json"));
+      vi.stubEnv("MOCK_QLIK_STATE", envSetup.stateDir);
+      vi.stubEnv("QLIK_SANDBOX_SPACE_ID", "space-sandbox");
+      vi.stubEnv("QLIK_BASELINE_APP_ID", "baseline-prod-1");
+      vi.stubEnv("GITHUB_STEP_SUMMARY", "");
+
+      const initResult = await runCli([
+        "verify-data",
+        "init",
+        "--cwd",
+        envSetup.root,
+        "--qlik",
+        envSetup.qlikBin,
+        "--json",
+      ]);
+
+      expect(initResult.exitCode).toBe(EXIT.OK);
+      const initPayload = JSON.parse(initResult.stdout) as {
+        ok: boolean;
+        command: string;
+        data: {
+          mode: string;
+          totalMeasures: number;
+          totalTables: number;
+          apps: Array<{ app: string; measureSource: string; skippedEmptyMeasures: number; expectedTables: string[] }>;
+        };
+      };
+      expect(initPayload.ok).toBe(true);
+      expect(initPayload.command).toBe("verify-data init");
+      expect(initPayload.data.mode).toBe("created");
+      expect(initPayload.data.totalMeasures).toBe(2);
+      expect(initPayload.data.totalTables).toBe(2);
+      expect(initPayload.data.apps[0]).toMatchObject({
+        app: "Sales",
+        measureSource: "qlik-cli",
+        skippedEmptyMeasures: 1,
+        expectedTables: ["Customers", "Orders"],
+      });
+
+      // Immediately run `qlik-forge verify-data` against the generated qlik-forge.verify.json.
+      const verifyResult = await runCli([
+        "verify-data",
+        "--cwd",
+        envSetup.root,
+        "--qlik",
+        envSetup.qlikBin,
+      ]);
+      expect(verifyResult.exitCode).toBe(EXIT.OK);
+      expect(verifyResult.stdout).toContain("## Qlik Forge Data Verification: Sales — PASSED");
+      expect(verifyResult.stdout).toContain("| Total Revenue | `Sum(Revenue)` | 100,000 | 100,000 |");
+      expect(verifyResult.stdout).toContain("| Order Count | `Count(DISTINCT OrderID)` | 1,200 | 1,200 |");
+
+      // Customize tolerance on Total Revenue, add a new cloud Master Measure, and re-run with --merge.
+      const generated = JSON.parse(
+        await readFile(join(envSetup.root, "qlik-forge.verify.json"), "utf8"),
+      ) as { measures: Array<{ name: string; expression: string; tolerancePct?: number }> };
+      generated.measures[0]!.tolerancePct = 2.5;
+      await writeFile(
+        join(envSetup.root, "qlik-forge.verify.json"),
+        `${JSON.stringify(generated, null, 2)}\n`,
+        "utf8",
+      );
+
+      const stateFile = join(envSetup.stateDir, "state.json");
+      const rawState = JSON.parse(await readFile(stateFile, "utf8")) as {
+        apps: Record<string, { measures?: unknown[] }>;
+      };
+      rawState.apps["live-prod-1"]!.measures!.push({
+        qInfo: { qId: "m-aov" },
+        qMeasure: { qDef: "Avg(OrderValue)" },
+        qMetaDef: { title: "Avg Order Value" },
+      });
+      await writeFile(stateFile, JSON.stringify(rawState, null, 2), "utf8");
+
+      const mergeResult = await runCli([
+        "verify-data",
+        "init",
+        "--merge",
+        "--tolerance-pct",
+        "0.5",
+        "--cwd",
+        envSetup.root,
+        "--qlik",
+        envSetup.qlikBin,
+      ]);
+      expect(mergeResult.exitCode).toBe(EXIT.OK);
+      expect(mergeResult.stdout).toContain("Merged qlik-forge.verify.json");
+
+      const mergedFile = JSON.parse(
+        await readFile(join(envSetup.root, "qlik-forge.verify.json"), "utf8"),
+      ) as { measures: Array<{ name: string; expression: string; tolerancePct?: number }> };
+      expect(mergedFile.measures).toEqual([
+        { name: "Total Revenue", expression: "Sum(Revenue)", tolerancePct: 2.5 },
+        { name: "Order Count", expression: "Count(DISTINCT OrderID)", tolerancePct: 0 },
+        { name: "Avg Order Value", expression: "Avg(OrderValue)", tolerancePct: 0.5 },
+      ]);
+
+      // Verify again with the merged config.
+      const reverify = await runCli([
+        "verify-data",
+        "--cwd",
+        envSetup.root,
+        "--qlik",
+        envSetup.qlikBin,
+      ]);
+      expect(reverify.exitCode).toBe(EXIT.OK);
+      expect(reverify.stdout).toContain("| Avg Order Value | `Avg(OrderValue)` | 83.33 | 83.33 |");
+
+      const state = await envSetup.readState();
+      expect(state.deleted).toEqual(["sandbox-tmp-1", "sandbox-tmp-3"]);
     });
   },
 );

@@ -597,6 +597,118 @@ describe("connectRepository and deploySetup flows", () => {
       "Set Up by Hand",
     );
   });
+
+  it("includes generated qlik-forge.verify.json in the setup PR when the user opts in", async () => {
+    const root = await mkdtemp(join(tmpdir(), "qlik-forge-verify-hook-yes-"));
+    temps.push(root);
+
+    const cli = new FakeCli((args) => {
+      if (args[0] === "app" && args[1] === "ls") {
+        return { stdout: JSON.stringify([{ resourceId: "app-1", name: "Sales", spaceId: "s1" }]) };
+      }
+      if (args[0] === "app" && args[1] === "measure" && args[2] === "ls") {
+        return {
+          stdout: JSON.stringify([
+            {
+              qInfo: { qId: "m-1" },
+              qMeasure: { qLabel: "Total Revenue", qDef: "Sum(Sales)" },
+              qMetaDef: { title: "Total Revenue" },
+            },
+          ]),
+        };
+      }
+      if (args[0] === "app" && args[1] === "data" && args[2] === "metadata") {
+        return {
+          stdout: JSON.stringify({
+            tables: [{ name: "Orders", no_of_rows: 100, is_system: false }],
+          }),
+        };
+      }
+      return { stdout: "[]" };
+    });
+
+    const { session } = createSession({ cli });
+    mocks.planDeploySetup.mockResolvedValue(sampleDeployPlan({ choices: [] }));
+    mocks.runDeploySetup.mockResolvedValue({ clientId: "client-1", problems: [] });
+    mocks.openWorkflowPullRequest.mockResolvedValue({
+      status: "opened",
+      url: "https://github.com/acme/qlik-apps/pull/42",
+    });
+
+    mocks.warningQueue.push("Set Up");
+    mocks.quickPickQueue.push(0); // "Yes, generate qlik-forge.verify.json"
+    mocks.infoQueue.push(undefined);
+
+    const done = await connectRepository(session, root, "0.19.0", "acme");
+
+    expect(done).toBe(true);
+    expect(mocks.openWorkflowPullRequest).toHaveBeenCalledTimes(1);
+    const prCall = mocks.openWorkflowPullRequest.mock.calls[0] as [
+      unknown,
+      string,
+      unknown,
+      { extraFiles?: Array<{ path: string; content: string }> } | undefined,
+    ];
+    expect(prCall[3]?.extraFiles).toHaveLength(1);
+    expect(prCall[3]?.extraFiles?.[0]?.path).toBe("qlik-forge.verify.json");
+    const verifyConfig = JSON.parse(prCall[3]!.extraFiles![0]!.content) as {
+      app: string;
+      modelHealth: { expectedTables: string[] };
+      measures: Array<{ name: string; expression: string; tolerancePct: number }>;
+    };
+    expect(verifyConfig.app).toBe("Sales");
+    expect(verifyConfig.modelHealth.expectedTables).toEqual(["Orders"]);
+    expect(verifyConfig.measures).toEqual([
+      { name: "Total Revenue", expression: "Sum(Sales)", tolerancePct: 0 },
+    ]);
+  });
+
+  it("proceeds cleanly without blocking setup when user skips or no measures are found", async () => {
+    const root = await mkdtemp(join(tmpdir(), "qlik-forge-verify-hook-skip-"));
+    temps.push(root);
+
+    // Case 1: user picks Skip
+    const { session: skipSession } = createSession();
+    mocks.planDeploySetup.mockResolvedValue(sampleDeployPlan({ choices: [] }));
+    mocks.runDeploySetup.mockResolvedValue({ clientId: "client-1", problems: [] });
+    mocks.openWorkflowPullRequest.mockResolvedValue({
+      status: "opened",
+      url: "https://github.com/acme/qlik-apps/pull/43",
+    });
+    mocks.warningQueue.push("Set Up");
+    mocks.quickPickQueue.push("Skip");
+    mocks.infoQueue.push(undefined);
+
+    expect(await connectRepository(skipSession, root, "0.19.0", "acme")).toBe(true);
+    expect(mocks.openWorkflowPullRequest).toHaveBeenCalledTimes(1);
+    expect(mocks.openWorkflowPullRequest.mock.calls[0]?.[3]).toBeUndefined();
+
+    // Case 2: user picks Yes, but 0 measures exist in target space
+    vi.clearAllMocks();
+    const emptyCli = new FakeCli((args) => {
+      if (args[0] === "app" && args[1] === "ls") {
+        return { stdout: JSON.stringify([{ resourceId: "app-1", name: "Sales", spaceId: "s1" }]) };
+      }
+      if (args[0] === "app" && args[1] === "measure" && args[2] === "ls") {
+        return { stdout: "[]" };
+      }
+      return { stdout: "{}" };
+    });
+    const { session: emptySession } = createSession({ cli: emptyCli });
+    mocks.planDeploySetup.mockResolvedValue(sampleDeployPlan({ choices: [] }));
+    mocks.runDeploySetup.mockResolvedValue({ clientId: "client-1", problems: [] });
+    mocks.openWorkflowPullRequest.mockResolvedValue({
+      status: "opened",
+      url: "https://github.com/acme/qlik-apps/pull/44",
+    });
+    mocks.warningQueue.push("Set Up");
+    mocks.quickPickQueue.push(0); // Yes, generate qlik-forge.verify.json
+    mocks.infoQueue.push(undefined);
+
+    expect(await connectRepository(emptySession, root, "0.19.0", "acme")).toBe(true);
+    expect(mocks.openWorkflowPullRequest).toHaveBeenCalledTimes(1);
+    expect(mocks.openWorkflowPullRequest.mock.calls[0]?.[3]).toBeUndefined();
+  });
 });
 
 describe("command entry points for Create Context, Create Both, and Create GitHub Integration", () => {

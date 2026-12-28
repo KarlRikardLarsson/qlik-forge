@@ -20,6 +20,7 @@ Commands:
   data-products pull [productId]      Download one data product or every data product
   sandbox <appIdOrName> [--no-reload] Build and reload a personal sandbox copy of the full app
   verify-data [appIdOrName]           Reload a temporary sandbox app, check model health, and diff KPIs
+  verify-data init [flags]            Scan apps for Master Measures and scaffold qlik-forge.verify.json
   agents init                         Add instructions for AI agents to this repository
 
 Global flags:
@@ -41,6 +42,12 @@ Global flags:
   --reload-timeout <sec> verify-data: override reload timeout in seconds
   --partial              verify-data: run a partial reload
   --debug-limit <rows>   verify-data: limit rows loaded via interactive qlik app reload
+  --space <id>           verify-data init: scan apps in a Qlik space (repeatable or comma-separated)
+  --app <id>             verify-data init: scan a specific app ID or local app name (repeatable)
+  --from-workspace       verify-data init: scan workspace apps (default when no --space/--app is passed)
+  --tolerance-pct <n>    verify-data init: default % tolerance for generated measures (default: 0)
+  --output <path>        verify-data init: output config file path (default: qlik-forge.verify.json)
+  --merge                verify-data init: merge new measures into an existing config without wiping rules
   --help, -h             Show this help
   --version, -v          Show the qlik-forge version
 
