@@ -1,3 +1,4 @@
+import { errorMessage } from "../errors";
 import { mapParallel } from "../parallel";
 import type { BatchSummary } from "../types";
 
@@ -29,7 +30,7 @@ export async function downloadBatch<T extends { id: string; name: string }, F>(
       await write(items[index]!, result.value);
       summary.succeeded.push({ name, id, status: "succeeded" });
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
+      const reason = errorMessage(error);
       summary.failed.push({ name, id, status: "failed", reason });
     }
   }

@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
 import { NotTenantAdminError, roleLabels, SHARED_CLIENT_NAME, type ClientSpace } from "../core/cloud/oauthClient";
+import { errorMessage } from "../core/errors";
 import { planTeamLogin, runTeamLogin, type TeamLoginPlan } from "../core/context/teamLogin";
 import {
   NO_APPS_WARNING,
@@ -54,10 +55,10 @@ export async function offerTenantSetup(
     teamPlan = await withProgress("Checking what you can set up", () => planTeamLogin(session.cli(), adminContext));
   } catch (error) {
     if (gitHubPart !== "not-offered") {
-      await showStopped(session, errorText(error));
+      await showStopped(session, errorMessage(error));
     } else if (!(error instanceof NotTenantAdminError)) {
       // Most people are not admins, and connecting worked.
-      session.log(`Could not check what to set up: ${errorText(error)}`);
+      session.log(`Could not check what to set up: ${errorMessage(error)}`);
     }
     return false;
   }
@@ -98,7 +99,7 @@ async function planGitHub(
     if (error instanceof WrongFolderError) {
       return (await askForRightFolder(error.message, error.help, true)) ? "skipped" : undefined;
     }
-    await showStopped(session, errorText(error));
+    await showStopped(session, errorMessage(error));
     return undefined;
   }
 }
@@ -224,10 +225,10 @@ async function runSetup(
       // GitHub would use the same client, so it would most likely fail too.
       await refreshAll();
       if (github) {
-        session.log(`The setup stopped: ${errorText(error)}`);
+        session.log(`The setup stopped: ${errorMessage(error)}`);
         await vscode.window.showErrorMessage("The setup stopped.", {
           modal: true,
-          detail: `Team login: not done. ${errorText(error)}\n\nGitHub integration: not started. Run Create Both again to do both.`,
+          detail: `Team login: not done. ${errorMessage(error)}\n\nGitHub integration: not started. Run Create Both again to do both.`,
         });
       } else {
         session.showError(error);
@@ -252,7 +253,7 @@ async function runSetup(
         links: { ...(url ? { [VIEW_PULL_REQUEST]: url } : {}), ...links },
       };
     } catch (error) {
-      return { isDone: false, text: `not done. ${errorText(error)}`, problems: [], links };
+      return { isDone: false, text: `not done. ${errorMessage(error)}`, problems: [], links };
     }
   };
 
@@ -329,8 +330,4 @@ async function showResult(
     void vscode.window.showInformationMessage(COPIED);
   }
   return false;
-}
-
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

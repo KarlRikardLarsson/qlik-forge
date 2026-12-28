@@ -7,6 +7,7 @@ import {
   requiredGitHubSecrets,
 } from "../src/core/gitops/workflow";
 import { WorkflowExistsError, writeGitHubDeployWorkflow } from "../src/core/gitops/write";
+import { FORBIDDEN_SRC_FILES } from "../src/core/layout/paths";
 
 const temps: string[] = [];
 
@@ -68,10 +69,9 @@ function assertSafeBuildWorkflow(yaml: string): void {
   expect(yaml).toContain("pull_request");
   expect(yaml).toContain("releases/download/v1.2.3/qlik-forge.vsix");
   expect(yaml).toContain("cli.js check --since HEAD^1 --github");
-  expect(yaml).toContain("script.qvs");
-  expect(yaml).toContain("script.txt");
-  expect(yaml).toContain("variables.json");
-  expect(yaml).toContain("variable.json");
+  for (const forbidden of FORBIDDEN_SRC_FILES) {
+    expect(yaml).toContain(forbidden);
+  }
   expect(yaml).toContain("qlik app object properties");
   expect(yaml).toContain("--no-reload");
   expect(yaml).toContain("--measures");

@@ -4,6 +4,7 @@ import { listSpacesWithApps } from "../core/catalog";
 import type { ConnectTenantRequest } from "../core/context/connect";
 import { parseTeamLogin, teamContext } from "../core/context/teamLogin";
 import { defaultContextNameFromTenantUrl, normalizeContextName, normalizeTenantUrl } from "../core/context/tenant";
+import { errorMessage } from "../core/errors";
 import type { BatchSummary, QlikApp, QlikContext } from "../core/types";
 import { downloadedApps, findAppForPath } from "./paths";
 import type { Session } from "./session";
@@ -154,7 +155,7 @@ export async function promptConnectTenant(
           check(value);
           return undefined;
         } catch (error) {
-          return error instanceof Error ? error.message : String(error);
+          return errorMessage(error);
         }
       },
       ...options,

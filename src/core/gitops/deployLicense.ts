@@ -3,6 +3,7 @@ import {
   licenseOverviewArgs,
   licenseSettingsArgs,
 } from "../cli/commands";
+import { errorMessage } from "../errors";
 import { asArray, asRecord, extractJsonPayload, readBoolean, readString } from "../parsers/json";
 import type { CliExecutor } from "../types";
 
@@ -52,7 +53,7 @@ export async function findLicenseProblem(
     }
     return `${problem} Give it Professional ${HOW_TO_ASSIGN}.`;
   } catch (error) {
-    return unknown(clientName, error instanceof Error ? error.message : String(error));
+    return unknown(clientName, errorMessage(error));
   }
 }
 

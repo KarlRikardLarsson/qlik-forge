@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import * as vscode from "vscode";
 import { checkApp, type Severity } from "../core/check/app";
+import { errorMessage } from "../core/errors";
 import { discoverDownloadedApps } from "../core/layout/manifest";
 import type { DownloadedApp } from "../core/types";
 import { readConfig } from "./config";
@@ -95,7 +96,7 @@ export class AppChecks implements vscode.Disposable {
   /** One run at a time, so an older result never replaces a newer one. */
   private enqueue(task: () => Promise<void>): void {
     this.running = this.running.then(task).catch((error: unknown) => {
-      this.session.log(`App checks failed: ${error instanceof Error ? error.message : String(error)}`);
+      this.session.log(`App checks failed: ${errorMessage(error)}`);
     });
   }
 

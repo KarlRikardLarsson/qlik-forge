@@ -1,5 +1,9 @@
 import type { ReloadRecord } from "./types";
 
+export function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 export class QlikForgeError extends Error {
   readonly code: string;
 

@@ -1,5 +1,5 @@
 import { redactSecretsInText } from "../cli/redact";
-import { QlikForgeError } from "../errors";
+import { errorMessage, QlikForgeError } from "../errors";
 import { asArray, asRecord, extractJsonPayload, readString } from "../parsers/json";
 
 /** What the deploy client sees when it signs in the way GitHub Actions will. */
@@ -33,7 +33,7 @@ export function deployClientSignIn(fetcher: typeof fetch = fetch): SignInDeployC
         });
       } catch (error) {
         const cause = (error as { cause?: { message?: string } }).cause?.message;
-        throw signInError(cause ?? (error instanceof Error ? error.message : String(error)));
+        throw signInError(cause ?? errorMessage(error));
       }
     };
 

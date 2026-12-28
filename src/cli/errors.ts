@@ -1,4 +1,4 @@
-import { QlikForgeError, ReloadFailedError } from "../core/errors";
+import { errorMessage, QlikForgeError, ReloadFailedError } from "../core/errors";
 import { EXIT, type ExitCode } from "./exitCodes";
 
 export class UsageError extends QlikForgeError {
@@ -31,7 +31,7 @@ const EXIT_CODES: Record<string, ExitCode> = {
 
 export function mapCliError(error: unknown): MappedCliError {
   if (!(error instanceof QlikForgeError)) {
-    return { code: "ERROR", message: error instanceof Error ? error.message : String(error), exitCode: EXIT.ERROR };
+    return { code: "ERROR", message: errorMessage(error), exitCode: EXIT.ERROR };
   }
   return {
     code: error.code,

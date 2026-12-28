@@ -17,7 +17,7 @@ import {
   type OauthClient,
   type Sleep,
 } from "../cloud/oauthClient";
-import { QlikForgeError } from "../errors";
+import { errorMessage, QlikForgeError } from "../errors";
 import { deployClientSignIn, type SignInDeployClient } from "../gitops/deployClient";
 import { findLicenseProblem } from "../gitops/deployLicense";
 import { asArray, asRecord, extractJsonPayload, readString } from "../parsers/json";
@@ -127,7 +127,7 @@ export async function runTeamLogin(
     }
     throw new QlikForgeError(
       "TEAM_LOGIN_FAILED",
-      `${redactSecretsInText(errorText(error), [client.secret])}. Run the command again to continue with the client "${SHARED_CLIENT_NAME}".`,
+      `${redactSecretsInText(errorMessage(error), [client.secret])}. Run the command again to continue with the client "${SHARED_CLIENT_NAME}".`,
     );
   }
 
@@ -152,7 +152,7 @@ export async function runTeamLogin(
     });
     return { login, contextName: target.name, problems };
   } catch (error) {
-    problems.push(`This computer is not connected with the team login: ${errorText(error)}`);
+    problems.push(`This computer is not connected with the team login: ${errorMessage(error)}`);
     return { login, problems };
   }
 }
@@ -179,7 +179,7 @@ async function addToSpaces(cli: CliExecutor, spaces: ClientSpace[], userId: stri
       await grantAccess(cli, space, userId);
     } catch (error) {
       problems.push(
-        `Add "${SHARED_CLIENT_NAME}" to the space ${space.name} with ${roleLabels(space)}. Qlik Cloud refused it here: ${errorText(error)}`,
+        `Add "${SHARED_CLIENT_NAME}" to the space ${space.name} with ${roleLabels(space)}. Qlik Cloud refused it here: ${errorMessage(error)}`,
       );
     }
   }
@@ -198,8 +198,4 @@ async function findBotUser(cli: CliExecutor, clientId: string): Promise<string> 
     );
   }
   return id;
-}
-
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

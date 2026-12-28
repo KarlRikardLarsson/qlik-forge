@@ -15,7 +15,6 @@ import {
 import { upsertDownloadedApp } from "../layout/manifest";
 import { writeBaseline } from "../compare/baseline";
 import { readSourceItems } from "../compare/items";
-import { readResourceMap } from "../layout/resourceMap";
 import { isAccessDeniedResult } from "../parsers/access";
 import { parseUserMe } from "../parsers/user";
 import type { CliExecutor, QlikUser } from "../types";
@@ -99,7 +98,6 @@ export async function cleanUnbuild(
   await removeForbiddenSrcFiles(layout.srcDir);
 
   if (layout.workspaceRoot && layout.appName && scriptPath) {
-    await readResourceMap(layout.workspaceRoot);
     await upsertDownloadedApp(layout.workspaceRoot, {
       appId: request.appId,
       appName: layout.appName,

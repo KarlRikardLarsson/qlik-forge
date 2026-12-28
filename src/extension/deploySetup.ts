@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import * as vscode from "vscode";
 import { NotTenantAdminError, roleLabels, SHARED_CLIENT_NAME } from "../core/cloud/oauthClient";
+import { errorMessage } from "../core/errors";
 import {
   planDeploySetup,
   runDeploySetup,
@@ -193,11 +194,11 @@ export async function publishWorkflow(
     );
     return { text: await describePullRequest(pullRequest, root), url: pullRequest.url, problems: [] };
   } catch (error) {
-    const problems = [errorText(error)];
+    const problems = [errorMessage(error)];
     try {
       await writeAndOpen(root, "oauth", forgeVersion, true);
     } catch (writeError) {
-      return { text: "The workflow is not in the repository yet.", problems: [...problems, errorText(writeError)] };
+      return { text: "The workflow is not in the repository yet.", problems: [...problems, errorMessage(writeError)] };
     }
     return {
       text: `Wrote ${GITHUB_DEPLOY_WORKFLOW_PATH} to this folder instead of opening a pull request. Commit and push it to turn deployment on.`,
@@ -248,7 +249,7 @@ function replacedGitHubSecrets({ repository }: OnGitHub): string[] {
 }
 
 /** Whether the repository has all the secrets. GitHub does not tell for which tenant. */
-export function isConnected(plan: OnGitHub): boolean {
+function isConnected(plan: OnGitHub): boolean {
   return replacedGitHubSecrets(plan).length === requiredGitHubSecrets("oauth").length;
 }
 
@@ -385,10 +386,4 @@ async function writeAndOpen(
 ): Promise<void> {
   const result = await writeGitHubDeployWorkflow(root, authMode, forgeVersion, { overwrite });
   await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(result.path));
-}
-
-
-
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

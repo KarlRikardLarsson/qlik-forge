@@ -1,5 +1,5 @@
 import { listApps } from "../catalog";
-import { DirtyGitError } from "../errors";
+import { DirtyGitError, errorMessage } from "../errors";
 import { discoverDownloadedApps, resolveAppPaths, type AppPaths } from "../layout/manifest";
 import { relativeWorkspacePath } from "../layout/paths";
 import { mapParallel } from "../parallel";
@@ -142,7 +142,7 @@ async function downloadOneApp(
       name: app.name,
       id: app.id,
       status: "failed",
-      reason: error instanceof Error ? error.message : String(error),
+      reason: errorMessage(error),
     };
   }
 }

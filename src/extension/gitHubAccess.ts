@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
 import { NotTenantAdminError } from "../core/cloud/oauthClient";
+import { errorMessage } from "../core/errors";
 import { WrongFolderError } from "../core/gitops/deploySetup";
 import { GitHubAccessError } from "../core/gitops/github";
 import { isRepositoryName, planPublish, publishFolder, type PublishPlan } from "../core/gitops/publishFolder";
@@ -53,7 +54,7 @@ async function askToFix(
   problem: unknown,
   skip: string,
 ): Promise<"again" | "skipped" | undefined> {
-  const reason = problem instanceof Error ? problem.message : String(problem);
+  const reason = errorMessage(problem);
   session.log(`GitHub is not ready: ${reason}`);
   const { help, actions } = remedy(problem);
   const choice = await vscode.window.showWarningMessage(

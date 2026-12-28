@@ -2,7 +2,7 @@ import * as vscode from "vscode";
 import { listContexts } from "../core/catalog";
 import { findCli } from "../core/cli/detect";
 import { QlikCliRunner } from "../core/cli/runner";
-import { QlikForgeError, ReloadFailedError } from "../core/errors";
+import { errorMessage, QlikForgeError, ReloadFailedError } from "../core/errors";
 import type { QlikContext } from "../core/types";
 import { readConfig } from "./config";
 
@@ -75,7 +75,7 @@ export class Session {
       });
       return;
     }
-    const message = error instanceof Error ? error.message : String(error);
+    const message = errorMessage(error);
     this.output.appendLine(message);
     if (error instanceof QlikForgeError) {
       void vscode.window.showErrorMessage(message);

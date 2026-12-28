@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { generateGitHubDeployWorkflow } from "../src/core/gitops/workflow";
+import { isAccessDeniedText } from "../src/core/parsers/access";
 
 const temps: string[] = [];
 
@@ -152,6 +153,25 @@ describe.skipIf(process.platform === "win32")("generated deploy workflow, execut
     expect(output).toMatch(/^failed .*403 Forbidden\nAccess Denied for app app-1\./s);
     expect(output).toContain("It has the role Can edit");
     expect(output).toContain("It has a Professional license");
+  });
+
+  it("matches core access-denied detection in the generated workflow", async () => {
+    const samples: Array<[string, boolean]> = [
+      ["Access denied", true],
+      ["403 Forbidden", true],
+      ['{"error":{"code":5}}', true],
+      ["Engine returned error code: 5", true],
+      ["500 Internal Server Error", false],
+      ['{"error":{"code":50}}', false],
+    ];
+    for (const [sample, expected] of samples) {
+      expect(isAccessDeniedText(sample)).toBe(expected);
+      const output = await runStep("Safe Build changed apps", {
+        "qlik-deploy-apps.json": JSON.stringify([{ appId: "app-1", appName: "Sales", measures: true }]),
+        qlik: `#!/bin/sh\ncat <<'EOF' >&2\n${sample}\nEOF\nexit 1\n`,
+      });
+      expect(output.includes("Access Denied for app app-1."), sample).toBe(expected);
+    }
   });
 
   /** The files that the detection hands to the next steps, for a history with one commit for each entry. */

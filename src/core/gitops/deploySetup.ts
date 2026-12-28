@@ -18,7 +18,7 @@ import {
 import { listApps, listContexts, listSpaces } from "../catalog";
 import { findTenantMismatch, tenantHost } from "../context/mismatch";
 import { normalizeTenantUrl } from "../context/tenant";
-import { QlikForgeError } from "../errors";
+import { errorMessage, QlikForgeError } from "../errors";
 import { discoverDownloadedApps, readForgeManifest } from "../layout/manifest";
 import type { CliExecutor } from "../types";
 import { deployClientSignIn, type DeployClientSession, type SignInDeployClient } from "./deployClient";
@@ -218,7 +218,7 @@ export async function runDeploySetup(
         done.push(`gave it access to ${space.name}`);
       } catch (error) {
         problems.push(
-          `Add "${plan.clientName}" to the space ${space.name} with ${roleLabels(space)}. Qlik Cloud refused it here: ${errorText(error)}`,
+          `Add "${plan.clientName}" to the space ${space.name} with ${roleLabels(space)}. Qlik Cloud refused it here: ${errorMessage(error)}`,
         );
       }
     }
@@ -272,7 +272,7 @@ export async function runDeploySetup(
       await removeSecret(pinned, client.clientId, client.hint);
     }
     throw new DeploySetupError(
-      redactSecretsInText(errorText(error), [client.secret]),
+      redactSecretsInText(errorMessage(error), [client.secret]),
       plan,
       client.clientId,
       done,
@@ -376,8 +376,4 @@ async function findClosedApps(
   return closed.map(
     (app) => `"${plan.clientName}" cannot open ${app.name}. Check its role in the space of that app.`,
   );
-}
-
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
