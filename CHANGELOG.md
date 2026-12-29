@@ -2,15 +2,11 @@
 
 ## Unreleased
 
-- Fix `qlik-forge verify-data` when `qlik app data metadata` returns 404 for a published baseline app: fall back to `qlik app meta`, `qlik app tables`, Engine `GetTablesAndKeys`, then `NoOfRows('Table')` so model health and row-count anchors can still run.
-- Expand `$(variable)` values before Engine KPI evaluation, and fall back to `qlik app eval` when the session hypercube returns no cell value.
-- Cache evaluated app variable values for the rest of a `verify-data` run, and skip variable loading for `$(=...)` expressions such as `$(=Max(DepthLevel))`.
-- Keep the Engine session when `GetTablesAndKeys` is unavailable, evaluate the original KPI expression first, read variable layouts from `qLayout.qText`, and refuse `qlik app eval` when `$(variable)` is still unexpanded.
-- Open published apps with data (`OpenDoc` qNoData false), fill missing variable values from the Engine, and confirm an Engine `0` with `qlik app eval` so a session opened without data cannot hide the real KPI.
-- When `qlik app variable layout` returns no `qText`, evaluate `=$(variable)` so KPI expressions such as `/ $(vV_SelectedScale)` and nested `$($(vD_SelectedRange))` can expand.
-- If a KPI expression still contains `$(variable)` after expansion, evaluate the original expression so the Engine or `qlik app eval` can expand it.
-- Make `qlik-forge verify-data` KPI checks meaningful: copy app variables from `src/` or the baseline app into the sandbox, read hypercube cell values instead of session object ids, add table-row and numeric-field anchors, support per-measure `dimension` and `selections`, and report empty-in-both measures as `NOT_CHECKED` instead of a pass.
-- Fix `qlik-forge verify-data` DataFiles copy for load scripts that build `lib://DataFiles/` paths from `$1`..`$9` parameters or `$(variable)` expansion, as in `SET vXLSXfile = 'lib://DataFiles/$1.xlsx'` and `FROM '$(vXLSXfile(KPI_Structure))'`. Unresolved dynamic paths and statically named files missing from the baseline space are warnings, and the summary lists copied and skipped files.
+## 0.21.1
+
+- Fix `qlik-forge verify-data` DataFiles copy for load scripts that build `lib://DataFiles/` paths from `$1`..`$9` parameters or `$(variable)` expansion, as in `SET vXLSXfile = 'lib://DataFiles/$1.xlsx'` and `FROM '$(vXLSXfile(KPI_Structure))'`. Unresolved dynamic paths and statically named files missing from the baseline space are warnings, and the summary lists copied and skipped files. ([#61](https://github.com/KarlRikardLarsson/qlik-forge/pull/61))
+- Make `qlik-forge verify-data` KPI checks meaningful: copy app variables from `src/` or the baseline app into the sandbox, read hypercube cell values instead of session object ids, add table-row and numeric-field anchors, support per-measure `dimension` and `selections`, and report empty-in-both measures as `NOT_CHECKED` instead of a pass. ([#62](https://github.com/KarlRikardLarsson/qlik-forge/pull/62))
+- Fix live `qlik-forge verify-data` against a published baseline app: fall back when `qlik app data metadata` returns 404, open the app with data, expand or evaluate `$(variable)` expressions, and keep Engine sessions available for KPI checks. ([#63](https://github.com/KarlRikardLarsson/qlik-forge/pull/63))
 
 ## 0.21.0
 
