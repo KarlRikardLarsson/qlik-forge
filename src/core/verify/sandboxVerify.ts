@@ -692,16 +692,37 @@ async function fetchDataModelMetadata(
   existingEngine?: EngineEvalSession,
   onProgress?: (message: string) => void,
 ): Promise<DataModelMetadata> {
+  let engineMetadata: DataModelMetadata | undefined;
   if (existingEngine) {
     try {
-      const engineMetadata = await existingEngine.getDataModelMetadata();
-      if (engineMetadata.tables.length > 0) {
-        return engineMetadata;
+      const parsed = await existingEngine.getDataModelMetadata();
+      if (parsed.tables.length > 0) {
+        engineMetadata = parsed;
       }
     } catch {
       // Fall through to CLI metadata commands.
     }
   }
+  const cliMetadata = await fetchCliDataModelMetadata(cli, appId, env, onProgress, Boolean(engineMetadata));
+  if (engineMetadata && cliMetadata) {
+    return mergeDataModelMetadata(engineMetadata, cliMetadata);
+  }
+  if (engineMetadata) {
+    return engineMetadata;
+  }
+  if (cliMetadata) {
+    return cliMetadata;
+  }
+  throw new CliCommandError("qlik app data metadata", `No table metadata returned for app ${appId}.`);
+}
+
+async function fetchCliDataModelMetadata(
+  cli: CliExecutor,
+  appId: string,
+  env: NodeJS.ProcessEnv,
+  onProgress: ((message: string) => void) | undefined,
+  allowMissing: boolean,
+): Promise<DataModelMetadata | undefined> {
   let restResult = await cli.run(appDataMetadataArgs(appId), { timeoutMs: 60_000 });
   if (isAccessDeniedResult(restResult.stdout, restResult.stderr, restResult.exitCode)) {
     throw new AccessDeniedError(appId, combinedOutput(restResult));
@@ -778,6 +799,10 @@ async function fetchDataModelMetadata(
     return parseDataModelMetadata(restResult.stdout || restResult.stderr) ?? { tables: [], fields: [] };
   }
 
+  if (allowMissing) {
+    return undefined;
+  }
+
   throw new CliCommandError(
     "qlik app data metadata",
     [
@@ -789,6 +814,27 @@ async function fetchDataModelMetadata(
       .filter(Boolean)
       .join("; "),
   );
+}
+
+function mergeDataModelMetadata(primary: DataModelMetadata, secondary: DataModelMetadata): DataModelMetadata {
+  const tables = [...primary.tables];
+  for (const table of secondary.tables) {
+    const index = tables.findIndex((entry) => entry.name === table.name);
+    if (index < 0) {
+      tables.push(table);
+      continue;
+    }
+    if (tables[index]!.rowCount <= 0 && table.rowCount > 0) {
+      tables[index] = table;
+    }
+  }
+  const fields = [...primary.fields];
+  for (const field of secondary.fields) {
+    if (!fields.some((entry) => entry.name === field.name)) {
+      fields.push(field);
+    }
+  }
+  return { tables, fields };
 }
 
 function delay(ms: number): Promise<void> {
@@ -1039,10 +1085,7 @@ async function evalMeasure(
   if (engine) {
     try {
       const engineValue = await engine.evalMeasure(expression, evalOptions);
-      if (engineValue.numeric !== null && !engineValue.evaluationError) {
-        return engineValue;
-      }
-      if (!engineValue.evaluationError && engineValue.text && engineValue.text !== "-") {
+      if (engineEvalCompleted(engineValue)) {
         return engineValue;
       }
     } catch {
@@ -1059,7 +1102,7 @@ async function evalMeasure(
   if (engine && resolved !== expression) {
     try {
       const engineValue = await engine.evalMeasure(resolved, evalOptions);
-      if (engineValue.numeric !== null && !engineValue.evaluationError) {
+      if (engineEvalCompleted(engineValue)) {
         return engineValue;
       }
     } catch {
@@ -1123,14 +1166,18 @@ async function loadVariableValuesForEval(
     }
   }
   for (const name of names) {
+    const fromEngine = engine ? await evaluateVariableValue(cli, appId, name, engine) : undefined;
+    if (fromEngine) {
+      values[name] = fromEngine;
+      if (/^[A-Za-z_][\w]*$/.test(fromEngine) && (values[fromEngine] === undefined || values[fromEngine] === "")) {
+        names.add(fromEngine);
+      }
+      continue;
+    }
     if (values[name] !== undefined && values[name] !== "") {
       continue;
     }
-    const fromEngine = engine ? await engine.getVariableValue(name).catch(() => undefined) : undefined;
-    const text =
-      fromEngine && fromEngine !== ""
-        ? fromEngine
-        : await evaluateVariableValue(cli, appId, name, engine);
+    const text = await evaluateVariableValue(cli, appId, name, engine);
     if (text !== undefined && text !== "") {
       values[name] = text;
       if (/^[A-Za-z_][\w]*$/.test(text) && (values[text] === undefined || values[text] === "")) {
@@ -1173,6 +1220,10 @@ function variableValueFromEval(value: EvalValue | undefined): string | undefined
     return String(value.numeric);
   }
   return undefined;
+}
+
+function engineEvalCompleted(value: EvalValue): boolean {
+  return !value.evaluationError;
 }
 
 function summarizeEvalCrash(output: string): string {
