@@ -196,7 +196,7 @@ Exit codes: `3` dirty git, `4` Access Denied, `5` stray app, `6` forbidden file,
 
 ## Contribute
 
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md). Design principles: [docs/design-principles.md](docs/design-principles.md).
 
 ## Limitations
 
