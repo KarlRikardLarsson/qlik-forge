@@ -11,7 +11,19 @@ import { asArray, asRecord, extractJsonPayload, readString } from "../parsers/js
 import type { CliExecutor } from "../types";
 
 const PLAIN_DOLLAR = /\$\(([A-Za-z_][\w]*)\)/g;
+const NESTED_DOLLAR = /\$\(\$\(/;
 const LOCAL_VARIABLE_FILES = ["variables.json", "variable.json"] as const;
+const variableValueCache = new WeakMap<CliExecutor, Map<string, Promise<Record<string, string>>>>();
+
+/** True when an expression needs evaluated app variable values, not $(=...) dollar expansions. */
+export function expressionNeedsVariableValues(expression: string): boolean {
+  PLAIN_DOLLAR.lastIndex = 0;
+  return PLAIN_DOLLAR.test(expression) || NESTED_DOLLAR.test(expression);
+}
+
+export function namedVariableRefs(expression: string): string[] {
+  return [...expression.matchAll(/\$\(([A-Za-z_][\w]*)\)/g)].map((match) => match[1]!);
+}
 
 export interface AppVariableDefinition {
   name: string;
@@ -46,6 +58,24 @@ export async function loadAppVariableValues(
   cli: CliExecutor,
   appId: string,
 ): Promise<Record<string, string>> {
+  let byApp = variableValueCache.get(cli);
+  if (!byApp) {
+    byApp = new Map();
+    variableValueCache.set(cli, byApp);
+  }
+  const cached = byApp.get(appId);
+  if (cached) {
+    return cached;
+  }
+  const pending = readAppVariableValues(cli, appId);
+  byApp.set(appId, pending);
+  return pending;
+}
+
+async function readAppVariableValues(
+  cli: CliExecutor,
+  appId: string,
+): Promise<Record<string, string>> {
   const listed = await cli.run(appVariableListArgs(appId), { timeoutMs: 60_000 });
   if (listed.exitCode !== 0) {
     return {};
@@ -64,11 +94,8 @@ export async function loadAppVariableValues(
       continue;
     }
     const layout = await cli.run(appVariableLayoutArgs(name, appId), { timeoutMs: 30_000 });
-    const layoutRecord = asRecord(extractJsonPayload(layout.stdout || layout.stderr));
-    const text =
-      readString(layoutRecord, ["qText", "text"]) ??
-      readString(asRecord(layoutRecord?.qLayout), ["qText"]) ??
-      readString(record, ["qText", "definition", "qDefinition"]);
+    const text = readVariableLayoutText(layout.stdout || layout.stderr) ??
+      readString(record, ["qText", "text"]);
     if (text !== undefined) {
       values[name] = text;
     }
@@ -197,4 +224,25 @@ function parseVariableRecord(entry: unknown): AppVariableDefinition | undefined 
 
 function isReservedVariable(name: string): boolean {
   return name.startsWith("$") || name.trim().length === 0;
+}
+
+export function readVariableLayoutText(output: string): string | undefined {
+  const payload = extractJsonPayload(output);
+  const record = asRecord(payload);
+  if (!record) {
+    return undefined;
+  }
+  const layout = asRecord(record.qLayout) ?? record;
+  const text = readString(layout, ["qText", "text"]);
+  if (text !== undefined) {
+    return text;
+  }
+  const num = layout.qNum;
+  if (typeof num === "number" && Number.isFinite(num)) {
+    return String(num);
+  }
+  if (typeof num === "string" && num.trim() && num !== "NaN" && Number.isFinite(Number(num))) {
+    return num;
+  }
+  return undefined;
 }

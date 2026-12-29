@@ -227,6 +227,12 @@ export function appMetaArgs(appId: string): string[] {
   return args;
 }
 
+export function appTablesArgs(appId: string): string[] {
+  const args = ["app", "tables", "--app", appId, "--json"];
+  assertNoDataFlagAbsent(args);
+  return args;
+}
+
 export function appEvalArgs(
   appId: string,
   expression: string,

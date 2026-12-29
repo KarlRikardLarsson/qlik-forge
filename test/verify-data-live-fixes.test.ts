@@ -1,4 +1,7 @@
+import { createHash } from "node:crypto";
 import { chmod, cp, mkdir, mkdtemp, rm, unlink, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { type AddressInfo, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -626,6 +629,15 @@ describe("verify-data live tenant paths", () => {
           args,
         };
       }
+      if (args[0] === "app" && args[1] === "variable" && args[2] === "layout") {
+        return {
+          stdout: JSON.stringify({ qLayout: { qText: "1", qNum: 1 } }),
+          stderr: "",
+          exitCode: 0,
+          command: "qlik",
+          args,
+        };
+      }
       if (args[0] === "app" && args[1] === "variable" && args[2] === "set") {
         written.push(args[3] ?? "");
         return { stdout: "ok", stderr: "", exitCode: 0, command: "qlik", args };
@@ -746,4 +758,716 @@ function mockLifecycleCli(options: {
     }
     return { stdout: "{}" };
   });
+}
+
+describe("verify-data metadata 404 fallbacks", () => {
+  it("does not abort when baseline qlik app data metadata returns 404", async () => {
+    const root = await mkdtemp(join(tmpdir(), "qlik-forge-verify-meta-404-"));
+    temps.push(root);
+    const src = join(root, "apps", "Sales", "src");
+    await mkdir(src, { recursive: true });
+    await mkdir(join(root, "qlik cloud"), { recursive: true });
+    await mkdir(join(root, ".qlik-forge"), { recursive: true });
+    await cp(fixtureDir, src, { recursive: true });
+    await unlink(join(src, "script.qvs")).catch(() => undefined);
+    await unlink(join(src, "variables.json")).catch(() => undefined);
+    await writeFile(join(root, "qlik cloud", "Sales.app.qvs"), "Orders:\nLOAD 1 AS OrderID AUTOGENERATE 10;\n", "utf8");
+    await writeFile(
+      join(root, ".qlik-forge", "manifest.json"),
+      `${JSON.stringify({
+        version: 1,
+        defaults: { autoPublish: false },
+        apps: [
+          {
+            appId: "live-app-1",
+            appName: "Sales",
+            srcPath: "apps/Sales/src",
+            scriptPath: "qlik cloud/Sales.app.qvs",
+          },
+        ],
+      })}\n`,
+      "utf8",
+    );
+    await writeFile(
+      join(root, VERIFY_CONFIG_FILE),
+      `${JSON.stringify(
+        {
+          app: "Sales",
+          baselineAppId: "prod-base-1",
+          modelHealth: { expectedTables: ["Orders"] },
+          anchors: [{ name: "Orders rows", kind: "rowCount", table: "Orders", tolerancePct: 0 }],
+          measures: [{ name: "Revenue", expression: "Sum(Revenue)", tolerancePct: 0 }],
+        },
+        null,
+        2,
+      )}\n`,
+      "utf8",
+    );
+
+    const tables = {
+      qtr: [{ qName: "Orders", qNoOfRows: 100, qNoOfFields: 4, qNoOfKeyFields: 1, qLoose: false }],
+      qk: [],
+    };
+    const cli = new FakeCli((args) => {
+      if (args[0] === "app" && args[1] === "create") {
+        return { stdout: JSON.stringify({ attributes: { id: "temp-sbx-1", name: args[3] } }) };
+      }
+      if (args[0] === "app" && args[1] === "script" && args[2] === "set") {
+        return { stdout: "ok" };
+      }
+      if (args[0] === "app" && args[1] === "get") {
+        return { stdout: JSON.stringify({ attributes: { id: args[2], name: "App", spaceId: "space-prod" } }) };
+      }
+      if (args.includes("properties")) {
+        return { stdout: '{"qInfo":{"qId":"appprops"}}' };
+      }
+      if (args[0] === "app" && args[1] === "build") {
+        return { stdout: "built" };
+      }
+      if (args[0] === "reload" && args[1] === "create") {
+        return { stdout: '{"id":"rel-1","status":"QUEUED","appId":"temp-sbx-1"}' };
+      }
+      if (args[0] === "reload" && args[1] === "get") {
+        return { stdout: JSON.stringify({ id: "rel-1", status: "SUCCEEDED" }) };
+      }
+      if (args[0] === "app" && args[1] === "data" && args[2] === "metadata") {
+        const appId = args[args.indexOf("--appId") + 1];
+        if (appId === "prod-base-1") {
+          return { exitCode: 1, stderr: "404 Not Found" };
+        }
+        return {
+          stdout: JSON.stringify({
+            tables: [{ name: "Orders", no_of_rows: 100, no_of_fields: 4, no_of_key_fields: 1, is_system: false, is_loose: false }],
+            fields: [],
+          }),
+        };
+      }
+      if (args[0] === "app" && args[1] === "meta") {
+        const appId = args[args.indexOf("--app") + 1];
+        if (appId === "prod-base-1") {
+          return { exitCode: 1, stderr: "404 Not Found" };
+        }
+        return { stdout: JSON.stringify(tables) };
+      }
+      if (args[0] === "app" && args[1] === "tables") {
+        return { stdout: JSON.stringify(tables) };
+      }
+      if (args[0] === "app" && args[1] === "eval") {
+        return { stdout: JSON.stringify([{ "Sum(Revenue)": 1000 }]) };
+      }
+      if (args[0] === "app" && args[1] === "variable") {
+        return { stdout: "[]" };
+      }
+      if (args[0] === "data-file") {
+        return { stdout: "[]" };
+      }
+      if (args[0] === "app" && args[1] === "rm") {
+        return { stdout: "" };
+      }
+      return { stdout: "{}" };
+    });
+
+    const report = await verifySandboxData(cli, root, {
+      reloadOptions: { pollIntervalMs: 1, sleep: async () => undefined },
+    });
+
+    expect(report.passed).toBe(true);
+    expect(report.apps[0]?.reload.passed).toBe(true);
+    expect(report.apps[0]?.modelHealth?.passed).toBe(true);
+    expect(report.apps[0]?.anchors?.[0]).toMatchObject({
+      name: "Orders rows",
+      status: "PASS",
+      baselineValue: 100,
+      sandboxValue: 100,
+    });
+    expect(report.apps[0]?.sandboxCleanedUp).toBe(true);
+    expect(cli.invocations().some((line) => line.startsWith("app tables --app prod-base-1"))).toBe(true);
+  });
+
+  it("reads baseline row-count anchors with NoOfRows when metadata commands 404", async () => {
+    const root = await mkdtemp(join(tmpdir(), "qlik-forge-verify-norows-"));
+    temps.push(root);
+    const src = join(root, "apps", "Sales", "src");
+    await mkdir(src, { recursive: true });
+    await mkdir(join(root, "qlik cloud"), { recursive: true });
+    await mkdir(join(root, ".qlik-forge"), { recursive: true });
+    await cp(fixtureDir, src, { recursive: true });
+    await unlink(join(src, "script.qvs")).catch(() => undefined);
+    await unlink(join(src, "variables.json")).catch(() => undefined);
+    await writeFile(join(root, "qlik cloud", "Sales.app.qvs"), "Orders:\nLOAD 1 AS OrderID AUTOGENERATE 10;\n", "utf8");
+    await writeFile(
+      join(root, ".qlik-forge", "manifest.json"),
+      `${JSON.stringify({
+        version: 1,
+        defaults: { autoPublish: false },
+        apps: [
+          {
+            appId: "live-app-1",
+            appName: "Sales",
+            srcPath: "apps/Sales/src",
+            scriptPath: "qlik cloud/Sales.app.qvs",
+          },
+        ],
+      })}\n`,
+      "utf8",
+    );
+    await writeFile(
+      join(root, VERIFY_CONFIG_FILE),
+      `${JSON.stringify(
+        {
+          app: "Sales",
+          baselineAppId: "prod-base-1",
+          modelHealth: { expectedTables: ["Orders"] },
+          anchors: [{ name: "Orders rows", kind: "rowCount", table: "Orders", tolerancePct: 0 }],
+          measures: [{ name: "Revenue", expression: "Sum(Revenue)", tolerancePct: 0 }],
+        },
+        null,
+        2,
+      )}\n`,
+      "utf8",
+    );
+
+    const cli = new FakeCli((args) => {
+      if (args[0] === "app" && args[1] === "create") {
+        return { stdout: JSON.stringify({ attributes: { id: "temp-sbx-1", name: args[3] } }) };
+      }
+      if (args[0] === "app" && args[1] === "script" && args[2] === "set") {
+        return { stdout: "ok" };
+      }
+      if (args[0] === "app" && args[1] === "get") {
+        return { stdout: JSON.stringify({ attributes: { id: args[2], name: "App", spaceId: "space-prod" } }) };
+      }
+      if (args.includes("properties")) {
+        return { stdout: '{"qInfo":{"qId":"appprops"}}' };
+      }
+      if (args[0] === "app" && args[1] === "build") {
+        return { stdout: "built" };
+      }
+      if (args[0] === "reload" && args[1] === "create") {
+        return { stdout: '{"id":"rel-1","status":"QUEUED","appId":"temp-sbx-1"}' };
+      }
+      if (args[0] === "reload" && args[1] === "get") {
+        return { stdout: JSON.stringify({ id: "rel-1", status: "SUCCEEDED" }) };
+      }
+      if (args[0] === "app" && args[1] === "data" && args[2] === "metadata") {
+        const appId = args[args.indexOf("--appId") + 1];
+        if (appId === "prod-base-1") {
+          return { exitCode: 1, stderr: "404 Not Found" };
+        }
+        return {
+          stdout: JSON.stringify({
+            tables: [{ name: "Orders", no_of_rows: 100, no_of_fields: 4, no_of_key_fields: 1, is_system: false, is_loose: false }],
+            fields: [],
+          }),
+        };
+      }
+      if (args[0] === "app" && (args[1] === "meta" || args[1] === "tables")) {
+        const appId = args[args.indexOf("--app") + 1];
+        if (appId === "prod-base-1") {
+          return { exitCode: 1, stderr: "404 Not Found" };
+        }
+        return {
+          stdout: JSON.stringify({
+            qtr: [{ qName: "Orders", qNoOfRows: 100, qNoOfFields: 4, qNoOfKeyFields: 1 }],
+            qk: [],
+          }),
+        };
+      }
+      if (args[0] === "app" && args[1] === "eval") {
+        const expr = args[2] ?? "";
+        if (expr === "NoOfRows('Orders')") {
+          return { stdout: JSON.stringify([{ "NoOfRows('Orders')": 100 }]) };
+        }
+        return { stdout: JSON.stringify([{ "Sum(Revenue)": 1000 }]) };
+      }
+      if (args[0] === "app" && args[1] === "variable") {
+        return { stdout: "[]" };
+      }
+      if (args[0] === "data-file") {
+        return { stdout: "[]" };
+      }
+      if (args[0] === "app" && args[1] === "rm") {
+        return { stdout: "" };
+      }
+      return { stdout: "{}" };
+    });
+
+    const report = await verifySandboxData(cli, root, {
+      reloadOptions: { pollIntervalMs: 1, sleep: async () => undefined },
+    });
+
+    expect(report.passed).toBe(true);
+    expect(report.apps[0]?.anchors?.[0]).toMatchObject({
+      name: "Orders rows",
+      status: "PASS",
+      baselineValue: 100,
+      sandboxValue: 100,
+    });
+    expect(cli.invocations().some((line) => line.includes("NoOfRows('Orders')") && line.includes("prod-base-1"))).toBe(
+      true,
+    );
+  });
+
+  it("falls back to expanded qlik app eval when the engine hypercube has no cell value", async () => {
+    const root = await mkdtemp(join(tmpdir(), "qlik-forge-verify-engine-fallback-"));
+    temps.push(root);
+    const src = join(root, "apps", "Sales", "src");
+    await mkdir(src, { recursive: true });
+    await mkdir(join(root, "qlik cloud"), { recursive: true });
+    await mkdir(join(root, ".qlik-forge"), { recursive: true });
+    await cp(fixtureDir, src, { recursive: true });
+    await unlink(join(src, "script.qvs")).catch(() => undefined);
+    await unlink(join(src, "variables.json")).catch(() => undefined);
+    await writeFile(join(root, "qlik cloud", "Sales.app.qvs"), "LOAD 1 AS n AUTOGENERATE 1;\n", "utf8");
+    await writeFile(
+      join(root, ".qlik-forge", "manifest.json"),
+      `${JSON.stringify({
+        version: 1,
+        defaults: { autoPublish: false },
+        apps: [
+          {
+            appId: "live-app-1",
+            appName: "Sales",
+            srcPath: "apps/Sales/src",
+            scriptPath: "qlik cloud/Sales.app.qvs",
+          },
+        ],
+      })}\n`,
+      "utf8",
+    );
+    await writeFile(
+      join(root, VERIFY_CONFIG_FILE),
+      `${JSON.stringify(
+        {
+          app: "Sales",
+          baselineAppId: "prod-base-1",
+          measures: [{ name: "BS", expression: 'Sum({<Date={"$(vD_CM)"}>} #Amount)', tolerancePct: 0 }],
+        },
+        null,
+        2,
+      )}\n`,
+      "utf8",
+    );
+    const engine = await startEmptyHypercubeEngine();
+    const home = await mkdtemp(join(tmpdir(), "qlik-forge-engine-home-"));
+    temps.push(home);
+    await writeFile(
+      join(home, "contexts.yml"),
+      `current-context: local\ncontexts:\n  local:\n    server: http://127.0.0.1:${engine.port}\n    api-key: test-token\n`,
+      "utf8",
+    );
+    const cli = mockLifecycleCli({
+      evalImpl: (expression) => {
+        if (expression.includes("$(")) {
+          return { exitCode: 2, stderr: "panic: unexpanded variable" };
+        }
+        return { stdout: JSON.stringify([{ [expression]: 42 }]) };
+      },
+    });
+    const original = cli.run.bind(cli);
+    cli.run = async (args, options) => {
+      if (args[0] === "app" && args[1] === "variable" && args[2] === "ls") {
+        return {
+          stdout: JSON.stringify([{ qName: "vD_CM", qInfo: { qId: "vD_CM" } }]),
+          stderr: "",
+          exitCode: 0,
+          command: "qlik",
+          args,
+        };
+      }
+      if (args[0] === "app" && args[1] === "variable" && args[2] === "layout") {
+        return {
+          stdout: JSON.stringify({ qName: "vD_CM", qText: "2026-12-01" }),
+          stderr: "",
+          exitCode: 0,
+          command: "qlik",
+          args,
+        };
+      }
+      return original(args, options);
+    };
+
+    const report = await verifySandboxData(cli, root, {
+      env: { QLIK_BASELINE_APP_ID: "prod-base-1", QLIK_CLI_USER_HOME_DIR: home },
+      reloadOptions: { pollIntervalMs: 1, sleep: async () => undefined },
+    });
+    await engine.close();
+
+    expect(report.passed).toBe(true);
+    expect(report.apps[0]?.measures[0]).toMatchObject({
+      status: "PASS",
+      sandboxValue: 42,
+      baselineValue: 42,
+    });
+  });
+
+  it("loads app variable values once per app and skips $(=...) expressions", async () => {
+    const root = await mkdtemp(join(tmpdir(), "qlik-forge-verify-var-cache-"));
+    temps.push(root);
+    const src = join(root, "apps", "Sales", "src");
+    await mkdir(src, { recursive: true });
+    await mkdir(join(root, "qlik cloud"), { recursive: true });
+    await mkdir(join(root, ".qlik-forge"), { recursive: true });
+    await cp(fixtureDir, src, { recursive: true });
+    await unlink(join(src, "script.qvs")).catch(() => undefined);
+    await unlink(join(src, "variables.json")).catch(() => undefined);
+    await writeFile(join(root, "qlik cloud", "Sales.app.qvs"), "LOAD 1 AS n AUTOGENERATE 1;\n", "utf8");
+    await writeFile(
+      join(root, ".qlik-forge", "manifest.json"),
+      `${JSON.stringify({
+        version: 1,
+        defaults: { autoPublish: false },
+        apps: [
+          {
+            appId: "live-app-1",
+            appName: "Sales",
+            srcPath: "apps/Sales/src",
+            scriptPath: "qlik cloud/Sales.app.qvs",
+          },
+        ],
+      })}\n`,
+      "utf8",
+    );
+    await writeFile(
+      join(root, VERIFY_CONFIG_FILE),
+      `${JSON.stringify(
+        {
+          app: "Sales",
+          baselineAppId: "prod-base-1",
+          measures: [
+            { name: "BS", expression: 'Sum({<Date={"$(vD_CM)"}>} #Amount)', tolerancePct: 0 },
+            { name: "AC", expression: 'Sum({<Date={"$(vD_CM)"}>} #Amount)/$(vV_SelectedScale)', tolerancePct: 0 },
+            { name: "Net Sales", expression: "{<DepthLevel={$(=Max(DepthLevel))}>} AC", tolerancePct: 0 },
+          ],
+        },
+        null,
+        2,
+      )}\n`,
+      "utf8",
+    );
+
+    const cli = mockLifecycleCli({
+      evalImpl: (expression) => ({ stdout: JSON.stringify([{ [expression]: 10 }]) }),
+    });
+    const original = cli.run.bind(cli);
+    let layoutCalls = 0;
+    cli.run = async (args, options) => {
+      if (args[0] === "app" && args[1] === "variable" && args[2] === "ls") {
+        return {
+          stdout: JSON.stringify([
+            { qName: "vD_CM", qInfo: { qId: "vD_CM" } },
+            { qName: "vV_SelectedScale", qInfo: { qId: "vV_SelectedScale" } },
+          ]),
+          stderr: "",
+          exitCode: 0,
+          command: "qlik",
+          args,
+        };
+      }
+      if (args[0] === "app" && args[1] === "variable" && args[2] === "layout") {
+        layoutCalls += 1;
+        const name = args[3];
+        return {
+          stdout: JSON.stringify({ qName: name, qText: name === "vD_CM" ? "2026-12-01" : "1000" }),
+          stderr: "",
+          exitCode: 0,
+          command: "qlik",
+          args,
+        };
+      }
+      return original(args, options);
+    };
+
+    const report = await verifySandboxData(cli, root, {
+      env: { QLIK_BASELINE_APP_ID: "prod-base-1" },
+      reloadOptions: { pollIntervalMs: 1, sleep: async () => undefined },
+    });
+
+    expect(report.passed).toBe(true);
+    // Two definition layouts while copying baseline variables, then two value
+    // layouts per app. Repeated $(v) measures reuse the cached values, and
+    // $(=Max(...)) does not load variables at all.
+    expect(layoutCalls).toBe(6);
+  });
+
+  it("evaluates $(=variable) when layout has no qText", async () => {
+    const root = await mkdtemp(join(tmpdir(), "qlik-forge-verify-var-eval-"));
+    temps.push(root);
+    const src = join(root, "apps", "Sales", "src");
+    await mkdir(src, { recursive: true });
+    await mkdir(join(root, "qlik cloud"), { recursive: true });
+    await mkdir(join(root, ".qlik-forge"), { recursive: true });
+    await cp(fixtureDir, src, { recursive: true });
+    await unlink(join(src, "script.qvs")).catch(() => undefined);
+    await unlink(join(src, "variables.json")).catch(() => undefined);
+    await writeFile(join(root, "qlik cloud", "Sales.app.qvs"), "LOAD 1 AS n AUTOGENERATE 1;\n", "utf8");
+    await writeFile(
+      join(root, ".qlik-forge", "manifest.json"),
+      `${JSON.stringify({
+        version: 1,
+        defaults: { autoPublish: false },
+        apps: [
+          {
+            appId: "live-app-1",
+            appName: "Sales",
+            srcPath: "apps/Sales/src",
+            scriptPath: "qlik cloud/Sales.app.qvs",
+          },
+        ],
+      })}\n`,
+      "utf8",
+    );
+    await writeFile(
+      join(root, VERIFY_CONFIG_FILE),
+      `${JSON.stringify(
+        {
+          app: "Sales",
+          baselineAppId: "prod-base-1",
+          measures: [
+            {
+              name: "Scaled",
+              expression: 'Sum({<Date={"$($(vD_SelectedRange))"}>} Amount) / $(vV_SelectedScale)',
+              tolerancePct: 0,
+            },
+          ],
+        },
+        null,
+        2,
+      )}\n`,
+      "utf8",
+    );
+    const cli = mockLifecycleCli({
+      evalImpl: (expression) => {
+        if (expression === "=$(vV_SelectedScale)") {
+          return { stdout: JSON.stringify([{ qText: "1000", qNum: 1000 }]) };
+        }
+        if (expression === "=$(vD_SelectedRange)") {
+          return { stdout: JSON.stringify([{ qText: "vD_CM", qNum: "NaN" }]) };
+        }
+        if (expression === "=$(vD_CM)") {
+          return { stdout: JSON.stringify([{ qText: "2026-12-01", qNum: "NaN" }]) };
+        }
+        return { stdout: JSON.stringify([{ value: 12 }]) };
+      },
+    });
+    const original = cli.run.bind(cli);
+    cli.run = async (args, options) => {
+      if (args[0] === "app" && args[1] === "variable" && args[2] === "ls") {
+        return {
+          stdout: JSON.stringify([
+            { qName: "vD_CM", qInfo: { qId: "vD_CM" } },
+            { qName: "vD_SelectedRange", qInfo: { qId: "vD_SelectedRange" } },
+            { qName: "vV_SelectedScale", qInfo: { qId: "vV_SelectedScale" } },
+          ]),
+          stderr: "",
+          exitCode: 0,
+          command: "qlik",
+          args,
+        };
+      }
+      if (args[0] === "app" && args[1] === "variable" && args[2] === "layout") {
+        return {
+          stdout: JSON.stringify({
+            qInfo: { qId: args[3], qType: "variable" },
+            qNum: "NaN",
+            tags: [],
+          }),
+          stderr: "",
+          exitCode: 0,
+          command: "qlik",
+          args,
+        };
+      }
+      if (args[0] === "app" && args[1] === "variable" && args[2] === "properties") {
+        return {
+          stdout: JSON.stringify({ qName: args[3], qDefinition: "" }),
+          stderr: "",
+          exitCode: 0,
+          command: "qlik",
+          args,
+        };
+      }
+      return original(args, options);
+    };
+
+    const report = await verifySandboxData(cli, root, {
+      env: { QLIK_BASELINE_APP_ID: "prod-base-1" },
+      reloadOptions: { pollIntervalMs: 1, sleep: async () => undefined },
+    });
+
+    expect(report.apps[0]?.measures[0]?.status).toBe("PASS");
+    expect(report.passed).toBe(true);
+  });
+
+  it("evaluates the original KPI expression when variables cannot be expanded", async () => {
+    const root = await mkdtemp(join(tmpdir(), "qlik-forge-verify-var-original-"));
+    temps.push(root);
+    const src = join(root, "apps", "Sales", "src");
+    await mkdir(src, { recursive: true });
+    await mkdir(join(root, "qlik cloud"), { recursive: true });
+    await mkdir(join(root, ".qlik-forge"), { recursive: true });
+    await cp(fixtureDir, src, { recursive: true });
+    await unlink(join(src, "script.qvs")).catch(() => undefined);
+    await unlink(join(src, "variables.json")).catch(() => undefined);
+    await writeFile(join(root, "qlik cloud", "Sales.app.qvs"), "LOAD 1 AS n AUTOGENERATE 1;\n", "utf8");
+    await writeFile(
+      join(root, ".qlik-forge", "manifest.json"),
+      `${JSON.stringify({
+        version: 1,
+        defaults: { autoPublish: false },
+        apps: [
+          {
+            appId: "live-app-1",
+            appName: "Sales",
+            srcPath: "apps/Sales/src",
+            scriptPath: "qlik cloud/Sales.app.qvs",
+          },
+        ],
+      })}\n`,
+      "utf8",
+    );
+    await writeFile(
+      join(root, VERIFY_CONFIG_FILE),
+      `${JSON.stringify(
+        {
+          app: "Sales",
+          baselineAppId: "prod-base-1",
+          measures: [
+            {
+              name: "Scaled",
+              expression: "Sum(Amount) / $(vV_SelectedScale)",
+              tolerancePct: 0,
+            },
+          ],
+        },
+        null,
+        2,
+      )}\n`,
+      "utf8",
+    );
+
+    const cli = mockLifecycleCli({
+      evalImpl: (expression) => {
+        if (expression === "=$(vV_SelectedScale)") {
+          return { stdout: JSON.stringify([{ qText: "-", qNum: "NaN", qIsNull: true }]) };
+        }
+        if (expression.includes("$(vV_SelectedScale)")) {
+          return { stdout: JSON.stringify([{ value: 12 }]) };
+        }
+        return { stdout: JSON.stringify([{ value: 12 }]) };
+      },
+    });
+    const original = cli.run.bind(cli);
+    cli.run = async (args, options) => {
+      if (args[0] === "app" && args[1] === "variable" && args[2] === "ls") {
+        return {
+          stdout: JSON.stringify([{ qName: "vV_SelectedScale", qInfo: { qId: "vV_SelectedScale" } }]),
+          stderr: "",
+          exitCode: 0,
+          command: "qlik",
+          args,
+        };
+      }
+      if (args[0] === "app" && args[1] === "variable" && args[2] === "layout") {
+        return {
+          stdout: JSON.stringify({ qInfo: { qId: "vV_SelectedScale", qType: "variable" }, qNum: "NaN" }),
+          stderr: "",
+          exitCode: 0,
+          command: "qlik",
+          args,
+        };
+      }
+      return original(args, options);
+    };
+
+    const report = await verifySandboxData(cli, root, {
+      env: { QLIK_BASELINE_APP_ID: "prod-base-1" },
+      reloadOptions: { pollIntervalMs: 1, sleep: async () => undefined },
+    });
+
+    expect(report.apps[0]?.measures[0]?.status).toBe("PASS");
+    expect(report.passed).toBe(true);
+  });
+});
+
+async function startEmptyHypercubeEngine(): Promise<{ port: number; close: () => Promise<void> }> {
+  const server = createServer();
+  const sockets = new Set<Socket>();
+  server.on("upgrade", (request, socket) => {
+    const conn = socket as Socket;
+    sockets.add(conn);
+    conn.on("close", () => sockets.delete(conn));
+    const key = request.headers["sec-websocket-key"];
+    const accept = createHash("sha1")
+      .update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
+      .digest("base64");
+    socket.write(
+      `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`,
+    );
+    let buffer = Buffer.alloc(0);
+    socket.on("data", (chunk) => {
+      buffer = Buffer.concat([buffer, chunk]);
+      while (true) {
+        const frame = decodeClientFrame(buffer);
+        if (!frame) break;
+        buffer = buffer.subarray(frame.bytes);
+        const message = JSON.parse(frame.payload.toString("utf8")) as { id: number; method: string };
+        const result =
+          message.method === "OpenDoc"
+            ? { qReturn: { qHandle: 1 } }
+            : message.method === "CreateSessionObject"
+              ? { qReturn: { qHandle: 2, qGenericId: "kpi-1" } }
+              : message.method === "GetLayout"
+                ? { qLayout: { qInfo: { qId: "kpi-1" }, qHyperCube: { qSize: { qcx: 1, qcy: 0 }, qDataPages: [] } } }
+                : message.method === "GetHyperCubeData"
+                  ? [{ qMatrix: [] }]
+                  : message.method === "GetTablesAndKeys"
+                    ? { qtr: [{ qName: "Orders", qNoOfRows: 100 }], qk: [] }
+                    : {};
+        socket.write(encodeServerFrame(JSON.stringify({ jsonrpc: "2.0", id: message.id, result })));
+      }
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return {
+    port: (server.address() as AddressInfo).port,
+    close: () =>
+      new Promise((resolve, reject) => {
+        for (const socket of sockets) socket.destroy();
+        server.close((error) => (error ? reject(error) : resolve()));
+      }),
+  };
+}
+
+function encodeServerFrame(text: string): Buffer {
+  const payload = Buffer.from(text, "utf8");
+  if (payload.length < 126) {
+    const header = Buffer.alloc(2);
+    header[0] = 0x81;
+    header[1] = payload.length;
+    return Buffer.concat([header, payload]);
+  }
+  const header = Buffer.alloc(4);
+  header[0] = 0x81;
+  header[1] = 126;
+  header.writeUInt16BE(payload.length, 2);
+  return Buffer.concat([header, payload]);
+}
+
+function decodeClientFrame(buffer: Buffer): { payload: Buffer; bytes: number } | undefined {
+  if (buffer.length < 2) return undefined;
+  let length = buffer[1]! & 0x7f;
+  let offset = 2;
+  if (length === 126) {
+    if (buffer.length < 4) return undefined;
+    length = buffer.readUInt16BE(2);
+    offset = 4;
+  }
+  if (buffer.length < offset + 4 + length) return undefined;
+  const mask = buffer.subarray(offset, offset + 4);
+  const payload = Buffer.alloc(length);
+  for (let i = 0; i < length; i += 1) {
+    payload[i] = buffer[offset + 4 + i]! ^ mask[i % 4]!;
+  }
+  return { payload, bytes: offset + 4 + length };
 }

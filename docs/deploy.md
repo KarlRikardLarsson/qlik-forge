@@ -147,6 +147,8 @@ Before reload, `verify-data` copies every `lib://DataFiles/` file named in the l
 
 App variables are copied into the sandbox from `apps/<App>/src/variables.json` when that file is present, otherwise from the baseline app. Copy happens before reload when the load script references those variables, and again before KPI evaluation. The summary lists the copied names.
 
+Model health and row-count anchors read table metadata from `qlik app data metadata`. When that REST call returns 404, as published baseline apps can, verification falls back to `qlik app meta`, then `qlik app tables`, then Engine `GetTablesAndKeys`.
+
 KPI values come from an Engine session hypercube. Evaluation reads the numeric or text cell, never a session object id. A GUID or other non-value is `EVAL_ERROR`, not drift. Optional per-measure `dimension` evaluates one row per field value (capped, default 50) and compares row by row. Optional `selections` applies field values in the session before that measure runs.
 
 Anchor checks compare table row counts and `Sum()` of numeric fact fields. They do not depend on master measures.

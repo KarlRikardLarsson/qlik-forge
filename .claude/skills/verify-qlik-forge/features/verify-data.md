@@ -10,6 +10,7 @@
 - App variables are copied from the baseline app into the sandbox; `$(variable)` measures use those values
 - A hypercube layout that only exposes a session object id is `EVAL_ERROR`, not a KPI value
 - Anchor checks compare table row counts and `Sum()` of numeric fields
+- When `qlik app data metadata` returns 404, verification falls back to `qlik app meta`, `qlik app tables`, then Engine `GetTablesAndKeys`
 - A measure may set `dimension` and `selections`; rows are compared per dimension value
 - Identical empty baseline and sandbox values are `NOT_CHECKED` (need context), not a pass
 - A `DRIFT_KPI` marker in the local load script exits 14 and shows the delta
@@ -39,4 +40,5 @@ Preconditions: an empty git workspace. The journey runs `dist/cli.js` from the i
 - Reload fails when the script reads `lib://DataFiles/` and that file is missing from the app's space.
 - `qlik app eval` panics on unexpanded `$(variable)` the same way live qlik-cli 4.1.0 does.
 - `qlik app rm` deletes the app from the simulated tenant. An unknown command still fails.
-- The journey also calls `qlik data-file ls`, `qlik data-file connection ls`, `qlik data-file create`, and `qlik app variable layout`.
+- The journey also calls `qlik data-file ls`, `qlik data-file connection ls`, `qlik data-file create`, `qlik app variable layout`, `qlik app meta`, and `qlik app tables`.
+- Published baseline apps answer `qlik app data metadata` and `qlik app meta` with 404, so row-count anchors use `qlik app tables`.

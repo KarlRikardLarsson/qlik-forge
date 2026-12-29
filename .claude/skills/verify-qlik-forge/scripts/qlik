@@ -197,14 +197,16 @@ function run() {
     return found ? print(found) : fail(`404 not found: ${text}`);
   }
   if (starts("app data metadata")) {
-    const rows = Math.max(1, parseInlineTables(content.script ?? "").reduce((acc, table) => acc + table.rows.length, 0));
-    return print({
-      tables: [{ name: "Data", no_of_rows: rows, no_of_fields: 2, no_of_key_fields: 0, is_system: false, is_loose: false }],
-      fields: [
-        { name: "Amount", src_tables: ["Data"], is_system: false, tags: ["$numeric"] },
-        { name: "Region", src_tables: ["Data"], is_system: false, tags: ["$text"] },
-      ],
-    });
+    // Published apps can 404 REST data metadata even when Engine table listing still works.
+    if (app.spaceId === "s-prod") fail("404 Not Found");
+    return print(restMetadata(content.script ?? ""));
+  }
+  if (starts("app meta")) {
+    if (app.spaceId === "s-prod") fail("404 Not Found");
+    return print(engineMetadata(content.script ?? ""));
+  }
+  if (starts("app tables")) {
+    return print(engineMetadata(content.script ?? ""));
   }
   if (starts("app variable ls")) {
     const variables = content.variables ?? {};
@@ -316,6 +318,29 @@ function unbuild(title, content, target) {
   for (const [name, { published: _published, ...object }] of Object.entries(content.objects)) {
     write(`objects/${name}.json`, object);
   }
+}
+
+function inlineRowCount(script) {
+  return Math.max(1, parseInlineTables(script).reduce((acc, table) => acc + table.rows.length, 0));
+}
+
+function restMetadata(script) {
+  const rows = inlineRowCount(script);
+  return {
+    tables: [{ name: "Data", no_of_rows: rows, no_of_fields: 2, no_of_key_fields: 0, is_system: false, is_loose: false }],
+    fields: [
+      { name: "Amount", src_tables: ["Data"], is_system: false, tags: ["$numeric"] },
+      { name: "Region", src_tables: ["Data"], is_system: false, tags: ["$text"] },
+    ],
+  };
+}
+
+function engineMetadata(script) {
+  const rows = inlineRowCount(script);
+  return {
+    qtr: [{ qName: "Data", qNoOfRows: rows, qNoOfFields: 2, qNoOfKeyFields: 0, qLoose: false }],
+    qk: [],
+  };
 }
 
 /** Parse Qlik INLINE tables from a load script into field names and row objects. */

@@ -68,4 +68,4 @@ Each journey stops the editor and browser that it started and deletes its tempor
 - The desktop apps. code-server runs the same extension host as VS Code, but Cursor, Windows, and macOS need a manual check.
 - Installing a new release with the Update button, and publishing.
 - The generated deploy workflow on GitHub. `test/deploy-workflow-run.test.ts` runs its steps locally.
-- Live `qlik-forge verify-data` against Qlik Cloud. The `verify-data` journey uses simulated `qlik app eval`, `qlik app rm`, `qlik app variable ls/properties/set/layout`, and `qlik data-file` copy.
+- Live `qlik-forge verify-data` against Qlik Cloud. The `verify-data` journey uses simulated `qlik app eval`, `qlik app rm`, `qlik app variable ls/properties/set/layout`, `qlik app meta`, `qlik app tables`, and `qlik data-file` copy.

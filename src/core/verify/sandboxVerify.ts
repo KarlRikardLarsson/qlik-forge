@@ -12,6 +12,7 @@ import {
   appReloadArgs,
   appRemoveArgs,
   appScriptSetArgs,
+  appTablesArgs,
 } from "../cli/commands";
 import { combinedOutput, runChecked } from "../cli/runner";
 import {
@@ -53,8 +54,10 @@ import {
 import {
   copyVariablesToSandbox,
   expandDollarSignExpressions,
+  expressionNeedsVariableValues,
   loadAppVariableDefinitions,
   loadAppVariableValues,
+  namedVariableRefs,
   readLocalSrcVariables,
   scriptDependsOnVariables,
   type CopiedVariable,
@@ -346,12 +349,21 @@ async function verifySingleApp(
       );
     } else {
       options.onProgress?.(`Checking data model health for ${sandboxAppName}`);
-      const metadata = await fetchDataModelMetadata(cli, sandboxAppId);
-      modelHealth = evaluateModelHealth(metadata, config.modelHealth);
-      for (const check of modelHealth.checks) {
-        if (!check.passed) {
-          failures.push(`Model health [${check.id}]: ${check.details}`);
+      let metadata: DataModelMetadata;
+      try {
+        metadata = await fetchDataModelMetadata(cli, sandboxAppId, options.env ?? process.env);
+        modelHealth = evaluateModelHealth(metadata, config.modelHealth);
+        for (const check of modelHealth.checks) {
+          if (!check.passed) {
+            failures.push(`Model health [${check.id}]: ${check.details}`);
+          }
         }
+      } catch (error) {
+        if (error instanceof AccessDeniedError) {
+          throw error;
+        }
+        metadata = { tables: [], fields: [] };
+        failures.push(`Model health: ${errorMessage(error)}`);
       }
 
       if (variablesToCopy.length > 0 && copiedVariables.length === 0) {
@@ -364,10 +376,31 @@ async function verifySingleApp(
         copiedVariables = names.map((name) => ({ name, source: variableSource }));
       }
 
+      const sandboxEngine =
+        options.evaluateMeasure || options.evaluateMeasureRows
+          ? undefined
+          : await openEngineSessionWithData(sandboxAppId, options.env ?? process.env);
+      const baselineEngine =
+        !options.evaluateMeasure && !options.evaluateMeasureRows && config.baselineAppId
+          ? await openEngineSessionWithData(config.baselineAppId, options.env ?? process.env)
+          : undefined;
+      if (sandboxEngine) engineSessions.push(sandboxEngine);
+      if (baselineEngine) engineSessions.push(baselineEngine);
+
       if (config.anchors.length > 0) {
         options.onProgress?.(`Checking ${config.anchors.length} anchor(s)`);
         const baselineMetadata = config.baselineAppId
-          ? await fetchDataModelMetadata(cli, config.baselineAppId)
+          ? await fetchDataModelMetadata(
+              cli,
+              config.baselineAppId,
+              options.env ?? process.env,
+              baselineEngine,
+            ).catch((error) => {
+              if (error instanceof AccessDeniedError) {
+                throw error;
+              }
+              return undefined;
+            })
           : undefined;
         for (const anchor of config.anchors) {
           const result = await evaluateAnchor(
@@ -378,6 +411,8 @@ async function verifySingleApp(
             anchor,
             config,
             options,
+            sandboxEngine,
+            baselineEngine,
           );
           anchors.push(result);
           if (result.status === "EVAL_ERROR") {
@@ -391,16 +426,6 @@ async function verifySingleApp(
 
       if (config.measures.length > 0) {
         options.onProgress?.(`Evaluating ${config.measures.length} measure(s)`);
-        const sandboxEngine = options.evaluateMeasure || options.evaluateMeasureRows
-          ? undefined
-          : await openEngineEvalSession(sandboxAppId, options.env ?? process.env);
-        const baselineEngine =
-          !options.evaluateMeasure && !options.evaluateMeasureRows && config.baselineAppId
-            ? await openEngineEvalSession(config.baselineAppId, options.env ?? process.env)
-            : undefined;
-        if (sandboxEngine) engineSessions.push(sandboxEngine);
-        if (baselineEngine) engineSessions.push(baselineEngine);
-
         for (const measureConfig of config.measures) {
           const result = await evaluateConfiguredMeasure(
             cli,
@@ -546,11 +571,44 @@ async function runSandboxReload(
   }
 }
 
+async function openEngineSessionWithData(
+  appId: string,
+  env: NodeJS.ProcessEnv,
+): Promise<EngineEvalSession | undefined> {
+  const session = await openEngineEvalSession(appId, env);
+  if (!session) {
+    return undefined;
+  }
+  try {
+    const metadata = await session.getDataModelMetadata();
+    if (metadata.tables.length > 0) {
+      return session;
+    }
+  } catch {
+    // Published apps can refuse GetTablesAndKeys; keep the session for KPI eval.
+    return session;
+  }
+  await session.close().catch(() => undefined);
+  return undefined;
+}
+
 async function fetchDataModelMetadata(
   cli: CliExecutor,
   appId: string,
+  env: NodeJS.ProcessEnv = process.env,
+  existingEngine?: EngineEvalSession,
 ): Promise<DataModelMetadata> {
-  const restResult = await cli.run(appDataMetadataArgs(appId), { timeoutMs: 60_000 });
+  if (existingEngine) {
+    try {
+      const engineMetadata = await existingEngine.getDataModelMetadata();
+      if (engineMetadata.tables.length > 0) {
+        return engineMetadata;
+      }
+    } catch {
+      // Fall through to CLI metadata commands.
+    }
+  }
+  let restResult = await cli.run(appDataMetadataArgs(appId), { timeoutMs: 60_000 });
   if (isAccessDeniedResult(restResult.stdout, restResult.stderr, restResult.exitCode)) {
     throw new AccessDeniedError(appId, combinedOutput(restResult));
   }
@@ -559,6 +617,21 @@ async function fetchDataModelMetadata(
     if (parsed && parsed.tables.length > 0) {
       return parsed;
     }
+  } else if (/\b404\b/.test(combinedOutput(restResult))) {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      await delay(1_000);
+      restResult = await cli.run(appDataMetadataArgs(appId), { timeoutMs: 60_000 });
+      if (isAccessDeniedResult(restResult.stdout, restResult.stderr, restResult.exitCode)) {
+        throw new AccessDeniedError(appId, combinedOutput(restResult));
+      }
+      if (restResult.exitCode === 0) {
+        const parsed = parseDataModelMetadata(restResult.stdout || restResult.stderr);
+        if (parsed && parsed.tables.length > 0) {
+          return parsed;
+        }
+        break;
+      }
+    }
   }
 
   // Fallback to Engine `qlik app meta` when REST data metadata is empty or unavailable.
@@ -566,21 +639,72 @@ async function fetchDataModelMetadata(
   if (isAccessDeniedResult(metaResult.stdout, metaResult.stderr, metaResult.exitCode)) {
     throw new AccessDeniedError(appId, combinedOutput(metaResult));
   }
-  if (metaResult.exitCode === 0) {
-    const parsed = parseDataModelMetadata(metaResult.stdout || metaResult.stderr);
-    if (parsed) {
-      return parsed;
-    }
+  const metaParsed =
+    metaResult.exitCode === 0 ? parseDataModelMetadata(metaResult.stdout || metaResult.stderr) : undefined;
+  if (metaParsed && metaParsed.tables.length > 0) {
+    return metaParsed;
   }
 
+  // Published apps can 404 REST metadata and `qlik app meta`; `qlik app tables` still lists rows.
+  const tablesResult = await cli.run(appTablesArgs(appId), { timeoutMs: 60_000 });
+  if (isAccessDeniedResult(tablesResult.stdout, tablesResult.stderr, tablesResult.exitCode)) {
+    throw new AccessDeniedError(appId, combinedOutput(tablesResult));
+  }
+  const tablesParsed =
+    tablesResult.exitCode === 0 ? parseDataModelMetadata(tablesResult.stdout || tablesResult.stderr) : undefined;
+  if (tablesParsed && tablesParsed.tables.length > 0) {
+    return tablesParsed;
+  }
+
+  let engineError: string | undefined;
+  const engine = await openEngineEvalSession(appId, env);
+  if (engine) {
+    try {
+      const engineMetadata = await engine.getDataModelMetadata();
+      if (engineMetadata.tables.length > 0) {
+        return engineMetadata;
+      }
+      engineError = "Engine GetTablesAndKeys returned no tables.";
+    } catch (error) {
+      engineError = errorMessage(error);
+    } finally {
+      await engine.close().catch(() => undefined);
+    }
+  } else {
+    engineError = "Engine websocket was not available.";
+  }
+
+  if (metaParsed) {
+    return metaParsed;
+  }
+  if (tablesParsed) {
+    return tablesParsed;
+  }
   if (restResult.exitCode === 0) {
     return parseDataModelMetadata(restResult.stdout || restResult.stderr) ?? { tables: [], fields: [] };
   }
 
   throw new CliCommandError(
     "qlik app data metadata",
-    combinedOutput(restResult) || combinedOutput(metaResult) || `exit ${restResult.exitCode}`,
+    [
+      `REST: ${combinedOutput(restResult) || `exit ${restResult.exitCode}`}`,
+      `meta: ${combinedOutput(metaResult) || `exit ${metaResult.exitCode}`}`,
+      `tables: ${combinedOutput(tablesResult) || `exit ${tablesResult.exitCode}`}`,
+      engineError ? `engine: ${engineError}` : undefined,
+    ]
+      .filter(Boolean)
+      .join("; "),
   );
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+function noOfRowsExpression(table: string): string {
+  return `NoOfRows('${table.replace(/'/g, "''")}')`;
 }
 
 async function buildSandboxObjects(cli: CliExecutor, appId: string, srcDirectory: string): Promise<void> {
@@ -612,28 +736,54 @@ async function evaluateAnchor(
   anchor: AnchorAssertionConfig,
   config: AppVerifyConfig,
   options: VerifyDataOptions,
+  sandboxEngine?: EngineEvalSession,
+  baselineEngine?: EngineEvalSession,
 ): Promise<ReturnType<typeof evaluateAnchorAssertion>> {
   if (anchor.kind === "rowCount") {
-    const sandboxRows = sandboxMetadata.tables.find((table) => table.name === anchor.table)?.rowCount;
-    const baselineRows = baselineMetadata?.tables.find((table) => table.name === anchor.table)?.rowCount;
-    return evaluateAnchorAssertion(
-      anchor,
-      sandboxRows === undefined
-        ? { numeric: null, evaluationError: `Sandbox table "${anchor.table}" was not found.` }
-        : { numeric: sandboxRows, text: String(sandboxRows) },
-      config.baselineAppId
-        ? baselineRows === undefined
-          ? { numeric: null, evaluationError: `Baseline table "${anchor.table}" was not found.` }
-          : { numeric: baselineRows, text: String(baselineRows) }
-        : undefined,
+    const sandboxEval = await readTableRowCount(
+      cli,
+      sandboxAppId,
+      anchor.table,
+      sandboxMetadata,
+      options,
+      sandboxEngine,
     );
+    const baselineEval = config.baselineAppId
+      ? await readTableRowCount(
+          cli,
+          config.baselineAppId,
+          anchor.table,
+          baselineMetadata,
+          options,
+          baselineEngine,
+        )
+      : undefined;
+    return evaluateAnchorAssertion(anchor, sandboxEval, baselineEval);
   }
   const expression = anchor.expression ?? `Sum([${anchor.field}])`;
-  const sandboxEval = await evalMeasure(cli, sandboxAppId, expression, options);
+  const sandboxEval = await evalMeasure(cli, sandboxAppId, expression, options, sandboxEngine);
   const baselineEval = config.baselineAppId
-    ? await evalMeasure(cli, config.baselineAppId, expression, options)
+    ? await evalMeasure(cli, config.baselineAppId, expression, options, baselineEngine)
     : undefined;
   return evaluateAnchorAssertion(anchor, sandboxEval, baselineEval);
+}
+
+async function readTableRowCount(
+  cli: CliExecutor,
+  appId: string,
+  table: string | undefined,
+  metadata: DataModelMetadata | undefined,
+  options: VerifyDataOptions,
+  engine?: EngineEvalSession,
+): Promise<EvalValue> {
+  if (!table) {
+    return { numeric: null, evaluationError: "Row-count anchor is missing a table name." };
+  }
+  const fromMetadata = metadata?.tables.find((entry) => entry.name === table)?.rowCount;
+  if (fromMetadata !== undefined) {
+    return { numeric: fromMetadata, text: String(fromMetadata) };
+  }
+  return evalMeasure(cli, appId, noOfRowsExpression(table), options, engine);
 }
 
 async function evaluateConfiguredMeasure(
@@ -718,7 +868,7 @@ async function evalMeasureRows(
   }
   if (evalOptions.dimension) {
     let resolved = expression;
-    if (expression.includes("$(")) {
+    if (expressionNeedsVariableValues(expression)) {
       const values = await loadAppVariableValues(cli, appId);
       resolved = expandDollarSignExpressions(expression, values);
     }
@@ -756,20 +906,41 @@ async function evalMeasure(
 
   if (engine) {
     try {
-      return await engine.evalMeasure(expression, evalOptions);
-    } catch (error) {
-      return { numeric: null, evaluationError: errorMessage(error) };
+      const engineValue = await engine.evalMeasure(expression, evalOptions);
+      if (engineValue.numeric !== null && engineValue.numeric !== 0 && !engineValue.evaluationError) {
+        return engineValue;
+      }
+      if (engineValue.numeric === 0 && !engineValue.evaluationError) {
+        // A published baseline session can open without data and report 0; confirm with CLI eval.
+      } else if (engineValue.numeric !== null && !engineValue.evaluationError) {
+        return engineValue;
+      }
+    } catch {
+      // Expand variables and retry when the raw expression has no cell value.
     }
   }
 
   let resolved = expression;
-  if (expression.includes("$(")) {
-    const values = await loadAppVariableValues(cli, appId);
+  if (expressionNeedsVariableValues(expression)) {
+    const values = await loadVariableValuesForEval(cli, appId, expression, engine);
     resolved = expandDollarSignExpressions(expression, values);
   }
 
+  if (engine && resolved !== expression) {
+    try {
+      const engineValue = await engine.evalMeasure(resolved, evalOptions);
+      if (engineValue.numeric !== null && !engineValue.evaluationError) {
+        return engineValue;
+      }
+    } catch {
+      // Fall back to qlik app eval when the session hypercube has no cell value.
+    }
+  }
+
+  const cliExpression = expressionNeedsVariableValues(resolved) ? expression : resolved;
+
   const result = await cli.run(
-    appEvalArgs(appId, resolved, {
+    appEvalArgs(appId, cliExpression, {
       ...(evalOptions?.dimension ? { dimension: evalOptions.dimension } : {}),
       ...(evalOptions?.selections ? { selections: evalOptions.selections } : {}),
     }),
@@ -785,7 +956,73 @@ async function evalMeasure(
       evaluationError: `qlik app eval failed: ${summarizeEvalCrash(output) || `exit ${result.exitCode}`}`,
     };
   }
-  return parseEvalOutput(result.stdout || result.stderr, resolved);
+  return parseEvalOutput(result.stdout || result.stderr, cliExpression);
+}
+
+async function loadVariableValuesForEval(
+  cli: CliExecutor,
+  appId: string,
+  expression: string,
+  engine?: EngineEvalSession,
+): Promise<Record<string, string>> {
+  const values = { ...(await loadAppVariableValues(cli, appId)) };
+  const names = new Set(namedVariableRefs(expression));
+  for (const value of Object.values(values)) {
+    if (/^[A-Za-z_][\w]*$/.test(value)) {
+      names.add(value);
+    }
+  }
+  for (const name of names) {
+    if (values[name] !== undefined && values[name] !== "") {
+      continue;
+    }
+    const fromEngine = engine ? await engine.getVariableValue(name).catch(() => undefined) : undefined;
+    const text =
+      fromEngine && fromEngine !== ""
+        ? fromEngine
+        : await evaluateVariableValue(cli, appId, name, engine);
+    if (text !== undefined && text !== "") {
+      values[name] = text;
+      if (/^[A-Za-z_][\w]*$/.test(text) && (values[text] === undefined || values[text] === "")) {
+        names.add(text);
+      }
+    }
+  }
+  return values;
+}
+
+async function evaluateVariableValue(
+  cli: CliExecutor,
+  appId: string,
+  name: string,
+  engine?: EngineEvalSession,
+): Promise<string | undefined> {
+  const expression = `=$(${name})`;
+  if (engine) {
+    const engineValue = await engine.evalMeasure(expression).catch(() => undefined);
+    const fromEngine = variableValueFromEval(engineValue);
+    if (fromEngine) {
+      return fromEngine;
+    }
+  }
+  const result = await cli.run(appEvalArgs(appId, expression), { timeoutMs: 60_000 });
+  if (result.exitCode !== 0) {
+    return undefined;
+  }
+  return variableValueFromEval(parseEvalOutput(result.stdout || result.stderr, expression));
+}
+
+function variableValueFromEval(value: EvalValue | undefined): string | undefined {
+  if (!value || value.evaluationError) {
+    return undefined;
+  }
+  if (value.text && value.text !== "-" && value.text !== "NaN") {
+    return value.text;
+  }
+  if (value.numeric !== null && Number.isFinite(value.numeric)) {
+    return String(value.numeric);
+  }
+  return undefined;
 }
 
 function summarizeEvalCrash(output: string): string {

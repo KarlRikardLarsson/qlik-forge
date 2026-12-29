@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { parseDataModelMetadata, type DataModelMetadata } from "../parsers/dataModel";
 import { parseEvalOutput, parseEvalRows, type EvalRow, type EvalValue } from "../parsers/eval";
 import { asRecord } from "../parsers/json";
 import { DEFAULT_DIMENSION_CAP } from "./config";
@@ -15,6 +16,8 @@ export interface EngineEvalOptions {
 export interface EngineEvalSession {
   evalMeasure(expression: string, options?: EngineEvalOptions): Promise<EvalValue>;
   evalMeasureRows(expression: string, options?: EngineEvalOptions): Promise<EvalRow[]>;
+  getDataModelMetadata(): Promise<DataModelMetadata>;
+  getVariableValue(name: string): Promise<string | undefined>;
   close(): Promise<void>;
 }
 
@@ -191,7 +194,7 @@ class EngineSession implements EngineEvalSession {
     const url = engineUrl(credentials.server, appId);
     const socket = await openJsonRpcSocket(url, { Authorization: `Bearer ${credentials.token}` });
     const session = new EngineSession(socket, -1);
-    const opened = asRecord(await session.rpc(-1, "OpenDoc", [appId]));
+    const opened = asRecord(await session.rpc(-1, "OpenDoc", [appId, "", "", "", false]));
     const handle = Number(asRecord(opened?.qReturn)?.qHandle);
     if (!Number.isFinite(handle)) {
       socket.close();
@@ -199,6 +202,37 @@ class EngineSession implements EngineEvalSession {
     }
     session.docHandle = handle;
     return session;
+  }
+
+  async getVariableValue(name: string): Promise<string | undefined> {
+    const opened = asRecord(await this.rpc(this.docHandle, "GetVariableByName", [name]));
+    const handle = Number(asRecord(opened?.qReturn)?.qHandle);
+    if (!Number.isFinite(handle)) {
+      return undefined;
+    }
+    const layout = asRecord(await this.rpc(handle, "GetLayout", []));
+    const qLayout = asRecord(layout?.qLayout) ?? layout;
+    const text = qLayout?.qText;
+    if (typeof text === "string") {
+      return text;
+    }
+    const num = qLayout?.qNum;
+    return typeof num === "number" && Number.isFinite(num) ? String(num) : undefined;
+  }
+
+  async getDataModelMetadata(): Promise<DataModelMetadata> {
+    const result = await this.rpc(this.docHandle, "GetTablesAndKeys", [
+      { qcx: 0, qcy: 0 },
+      { qcx: 0, qcy: 0 },
+      0,
+      false,
+      false,
+    ]);
+    const parsed = parseDataModelMetadata(JSON.stringify(result));
+    if (!parsed) {
+      throw new Error("Engine GetTablesAndKeys returned no table metadata.");
+    }
+    return parsed;
   }
 
   async evalMeasure(expression: string, options: EngineEvalOptions = {}): Promise<EvalValue> {

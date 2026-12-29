@@ -35,9 +35,51 @@ describe("Engine session hypercube KPI evaluation", () => {
     expect(value.numeric).toBe(1234.5);
     await session!.close();
   });
+
+  it("reads table row counts through GetTablesAndKeys", async () => {
+    const { port } = await startEngineMock();
+    const home = await mkdtemp(join(tmpdir(), "qlik-forge-engine-"));
+    temps.push(home);
+    await mkdir(home, { recursive: true });
+    await writeFile(
+      join(home, "contexts.yml"),
+      `current-context: local\ncontexts:\n  local:\n    server: http://127.0.0.1:${port}\n    api-key: test-token\n`,
+      "utf8",
+    );
+
+    const session = await openEngineEvalSession("app-1", {
+      QLIK_CLI_USER_HOME_DIR: home,
+    });
+    expect(session).toBeDefined();
+    const metadata = await session!.getDataModelMetadata();
+    expect(metadata.tables).toEqual([
+      expect.objectContaining({ name: "Orders", rowCount: 100 }),
+    ]);
+    await session!.close();
+  });
+
+  it("keeps the engine session when GetTablesAndKeys is unavailable", async () => {
+    const { port } = await startEngineMock({ tablesAndKeys: false });
+    const home = await mkdtemp(join(tmpdir(), "qlik-forge-engine-"));
+    temps.push(home);
+    await mkdir(home, { recursive: true });
+    await writeFile(
+      join(home, "contexts.yml"),
+      `current-context: local\ncontexts:\n  local:\n    server: http://127.0.0.1:${port}\n    api-key: test-token\n`,
+      "utf8",
+    );
+
+    const session = await openEngineEvalSession("app-1", {
+      QLIK_CLI_USER_HOME_DIR: home,
+    });
+    expect(session).toBeDefined();
+    const value = await session!.evalMeasure("Sum([#Amount])");
+    expect(value.numeric).toBe(1234.5);
+    await session!.close();
+  });
 });
 
-async function startEngineMock(): Promise<{ port: number }> {
+async function startEngineMock(options: { tablesAndKeys?: boolean } = {}): Promise<{ port: number }> {
   const server = createServer();
   const sockets = new Set<Socket>();
   server.on("upgrade", (request, socket) => {
@@ -61,7 +103,19 @@ async function startEngineMock(): Promise<{ port: number }> {
         const message = JSON.parse(frame.payload.toString("utf8")) as {
           id: number;
           method: string;
+          params?: unknown[];
         };
+        if (message.method === "OpenDoc") {
+          expect(message.params?.[4]).toBe(false);
+        }
+        if (message.method === "GetTablesAndKeys" && options.tablesAndKeys === false) {
+          socket.write(
+            encodeServerFrame(
+              JSON.stringify({ jsonrpc: "2.0", id: message.id, error: { message: "GetTablesAndKeys unavailable" } }),
+            ),
+          );
+          continue;
+        }
         const result =
           message.method === "OpenDoc"
             ? { qReturn: { qHandle: 1 } }
@@ -79,6 +133,8 @@ async function startEngineMock(): Promise<{ port: number }> {
                   }
                 : message.method === "GetHyperCubeData"
                   ? [{ qMatrix: [[{ qText: "1,234.50", qNum: 1234.5 }]] }]
+                : message.method === "GetTablesAndKeys"
+                  ? { qtr: [{ qName: "Orders", qNoOfRows: 100, qNoOfFields: 4, qNoOfKeyFields: 1 }], qk: [] }
                 : message.method === "ClearAll"
                   ? true
                 : {};
