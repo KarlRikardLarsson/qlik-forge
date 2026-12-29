@@ -108,13 +108,19 @@ export interface VerifyDataOptions {
   ) => Promise<EvalRow[]>;
 }
 
+const sandboxesPendingCleanup = new WeakMap<CliExecutor, Set<string>>();
+
 export async function verifySandboxData(
   cli: CliExecutor,
   workspaceRoot: string,
   options: VerifyDataOptions = {},
 ): Promise<VerifyDataReport> {
   const timeoutSec = options.verifyTimeoutSec ?? DEFAULT_VERIFY_TIMEOUT_SEC;
-  return await withVerifyTimeout(runVerifySandboxData(cli, workspaceRoot, options), timeoutSec);
+  return await withVerifyTimeout(runVerifySandboxData(cli, workspaceRoot, options), timeoutSec, async () => {
+    if (!options.keepSandbox) {
+      await cleanupRememberedSandboxes(cli, options.onProgress);
+    }
+  });
 }
 
 async function runVerifySandboxData(
@@ -162,16 +168,22 @@ function withCliProgress(
   };
 }
 
-async function withVerifyTimeout<T>(work: Promise<T>, timeoutSec: number): Promise<T> {
+async function withVerifyTimeout<T>(
+  work: Promise<T>,
+  timeoutSec: number,
+  onTimeout?: () => Promise<void>,
+): Promise<T> {
   if (!Number.isFinite(timeoutSec) || timeoutSec <= 0) {
     return work;
   }
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let timedOut = false;
   try {
     return await Promise.race([
       work,
       new Promise<T>((_, reject) => {
         timer = setTimeout(() => {
+          timedOut = true;
           reject(
             new Error(
               `verify-data timed out after ${timeoutSec}s while waiting for Qlik Engine or qlik-cli.`,
@@ -180,10 +192,44 @@ async function withVerifyTimeout<T>(work: Promise<T>, timeoutSec: number): Promi
         }, timeoutSec * 1000);
       }),
     ]);
+  } catch (error) {
+    if (timedOut && onTimeout) {
+      await onTimeout().catch(() => undefined);
+    }
+    throw error;
   } finally {
     if (timer) {
       clearTimeout(timer);
     }
+  }
+}
+
+function rememberSandbox(cli: CliExecutor, appId: string): void {
+  let pending = sandboxesPendingCleanup.get(cli);
+  if (!pending) {
+    pending = new Set();
+    sandboxesPendingCleanup.set(cli, pending);
+  }
+  pending.add(appId);
+}
+
+function forgetSandbox(cli: CliExecutor, appId: string): void {
+  sandboxesPendingCleanup.get(cli)?.delete(appId);
+}
+
+async function cleanupRememberedSandboxes(
+  cli: CliExecutor,
+  onProgress?: (message: string) => void,
+): Promise<void> {
+  const pending = [...(sandboxesPendingCleanup.get(cli) ?? [])];
+  for (const appId of pending) {
+    onProgress?.(`Cleaning up temporary sandbox app ${appId}`);
+    try {
+      await cli.run(appRemoveArgs(appId), { timeoutMs: 30_000 });
+    } catch {
+      // The workflow always() step is the last resort if this delete cannot finish.
+    }
+    forgetSandbox(cli, appId);
   }
 }
 
@@ -332,6 +378,7 @@ async function verifySingleApp(
   if (!sandboxAppId) {
     throw new CliCommandError("qlik app create", "Could not parse the temporary sandbox app id.");
   }
+  rememberSandbox(cli, sandboxAppId);
 
   let scriptPushed = false;
   let objectsBuilt = false;
@@ -508,13 +555,13 @@ async function verifySingleApp(
           await sandboxEngine.setContext({
             ...(evalContext.bookmarkId ? { bookmarkId: evalContext.bookmarkId } : {}),
             ...(Object.keys(evalContext.selections).length > 0 ? { selections: evalContext.selections } : {}),
-          }).catch(() => undefined);
+          });
         }
         if (baselineEngine) {
           await baselineEngine.setContext({
             ...(evalContext.bookmarkId ? { bookmarkId: evalContext.bookmarkId } : {}),
             ...(Object.keys(evalContext.selections).length > 0 ? { selections: evalContext.selections } : {}),
-          }).catch(() => undefined);
+          });
         }
         for (const measureConfig of config.measures) {
           const result = await evaluateConfiguredMeasure(
@@ -554,6 +601,9 @@ async function verifySingleApp(
       } catch (error) {
         cleanupError = errorMessage(error);
       }
+    }
+    if (sandboxKept || sandboxCleanedUp) {
+      forgetSandbox(cli, sandboxAppId);
     }
   }
 
@@ -1083,7 +1133,7 @@ async function evalMeasureRows(
   if (evalOptions.dimension) {
     let resolved = expression;
     if (expressionNeedsVariableValues(expression)) {
-      const values = await loadAppVariableValues(cli, appId);
+      const values = await loadVariableValuesForEval(cli, appId, expression, engine);
       resolved = expandDollarSignExpressions(expression, values);
     }
     const result = await runAppEval(cli, appId, resolved, evalOptions);
@@ -1114,12 +1164,11 @@ async function evalMeasure(
 
   if (engine) {
     try {
-      const engineValue = await engine.evalMeasure(expression, evalOptions);
-      if (engineEvalCompleted(engineValue)) {
-        return engineValue;
-      }
-    } catch {
-      // Expand variables and retry when the raw expression has no cell value.
+      // The Engine session already has the bookmark or island selections.
+      // Keep whatever GetHyperCubeData returned, including a null cell.
+      return await engine.evalMeasure(expression, evalOptions);
+    } catch (error) {
+      return { numeric: null, evaluationError: errorMessage(error) };
     }
   }
 
@@ -1127,17 +1176,6 @@ async function evalMeasure(
   if (expressionNeedsVariableValues(expression)) {
     const values = await loadVariableValuesForEval(cli, appId, expression, engine);
     resolved = expandDollarSignExpressions(expression, values);
-  }
-
-  if (engine && resolved !== expression) {
-    try {
-      const engineValue = await engine.evalMeasure(resolved, evalOptions);
-      if (engineEvalCompleted(engineValue)) {
-        return engineValue;
-      }
-    } catch {
-      // Fall back to qlik app eval when the session hypercube has no cell value.
-    }
   }
 
   const cliExpression = expressionNeedsVariableValues(resolved) ? expression : resolved;
@@ -1188,7 +1226,7 @@ async function loadVariableValuesForEval(
   expression: string,
   engine?: EngineEvalSession,
 ): Promise<Record<string, string>> {
-  const values = { ...(await loadAppVariableValues(cli, appId)) };
+  const values = engine ? {} : { ...(await loadAppVariableValues(cli, appId)) };
   const names = new Set(namedVariableRefs(expression));
   for (const value of Object.values(values)) {
     if (/^[A-Za-z_][\w]*$/.test(value)) {
@@ -1196,17 +1234,6 @@ async function loadVariableValuesForEval(
     }
   }
   for (const name of names) {
-    const fromEngine = engine ? await evaluateVariableValue(cli, appId, name, engine) : undefined;
-    if (fromEngine) {
-      values[name] = fromEngine;
-      if (/^[A-Za-z_][\w]*$/.test(fromEngine) && (values[fromEngine] === undefined || values[fromEngine] === "")) {
-        names.add(fromEngine);
-      }
-      continue;
-    }
-    if (values[name] !== undefined && values[name] !== "") {
-      continue;
-    }
     const text = await evaluateVariableValue(cli, appId, name, engine);
     if (text !== undefined && text !== "") {
       values[name] = text;
@@ -1226,11 +1253,12 @@ async function evaluateVariableValue(
 ): Promise<string | undefined> {
   const expression = `=$(${name})`;
   if (engine) {
-    const engineValue = await engine.evalMeasure(expression).catch(() => undefined);
-    const fromEngine = variableValueFromEval(engineValue);
-    if (fromEngine) {
-      return fromEngine;
+    const fromLayout = await engine.getVariableValue(name).catch(() => undefined);
+    if (fromLayout !== undefined && fromLayout !== "" && fromLayout !== "-" && fromLayout !== "NaN") {
+      return fromLayout;
     }
+    const engineValue = await engine.evalMeasure(expression).catch(() => undefined);
+    return variableValueFromEval(engineValue);
   }
   const result = await cli.run(appEvalArgs(appId, expression), { timeoutMs: 60_000 });
   if (result.exitCode !== 0) {
@@ -1250,10 +1278,6 @@ function variableValueFromEval(value: EvalValue | undefined): string | undefined
     return String(value.numeric);
   }
   return undefined;
-}
-
-function engineEvalCompleted(value: EvalValue): boolean {
-  return !value.evaluationError;
 }
 
 function summarizeEvalCrash(output: string): string {

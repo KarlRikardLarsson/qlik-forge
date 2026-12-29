@@ -626,6 +626,10 @@ ${secretChecks}
           ./qlik version </dev/null
 
 ${verifyAuthStep}
+      - name: Delete leftover verify sandbox apps
+        if: steps.verify_config.outputs.run == 'true'
+        run: |
+${renderVerifySandboxCleanupScript()}
       - name: Run sandbox data verification
         if: steps.verify_config.outputs.run == 'true'
         run: |
@@ -633,7 +637,63 @@ ${verifyAuthStep}
           curl -fsSL -o /tmp/qlik-forge.vsix "https://github.com/KarlRikardLarsson/qlik-forge/releases/download/v${forgeVersion}/qlik-forge.vsix"
           python3 -m zipfile -e /tmp/qlik-forge.vsix /tmp/qlik-forge
           node /tmp/qlik-forge/extension/dist/cli.js verify-data --qlik "$PWD/qlik" --summary-file "$GITHUB_STEP_SUMMARY" </dev/null
+
+      - name: Delete leftover verify sandbox apps after verification
+        if: always() && steps.verify_config.outputs.run == 'true'
+        run: |
+${renderVerifySandboxCleanupScript()}
 `;
+}
+
+function renderVerifySandboxCleanupScript(): string {
+  return `          set -euo pipefail
+          if ! test -x ./qlik; then
+            echo "Skipping sandbox cleanup: qlik-cli is not installed."
+            exit 0
+          fi
+          list_args=(app ls --json --limit 10000)
+          if [ -n "\${QLIK_SANDBOX_SPACE_ID:-}" ]; then
+            list_args+=(--spaceId "$QLIK_SANDBOX_SPACE_ID")
+          fi
+          ./qlik "\${list_args[@]}" </dev/null > /tmp/verify-apps.json
+          python3 - <<'PY'
+          import json
+          import os
+          import subprocess
+
+          sandbox_space = (os.environ.get("QLIK_SANDBOX_SPACE_ID") or "").strip()
+          baseline = (os.environ.get("QLIK_BASELINE_APP_ID") or "").strip()
+          raw = json.loads(open("/tmp/verify-apps.json", encoding="utf-8").read() or "[]")
+          apps = raw if isinstance(raw, list) else raw.get("data") or raw.get("apps") or []
+          deleted = 0
+          for app in apps:
+              if not isinstance(app, dict):
+                  continue
+              attrs = app.get("attributes") if isinstance(app.get("attributes"), dict) else {}
+              name = str(app.get("name") or attrs.get("name") or "")
+              app_id = str(app.get("resourceId") or attrs.get("id") or "")
+              if not app_id:
+                  candidate = str(app.get("id") or "")
+                  if len(candidate) == 36 and candidate.count("-") == 4:
+                      app_id = candidate
+              space_id = str(app.get("spaceId") or attrs.get("spaceId") or "")
+              if not name.startswith("[Verify] "):
+                  continue
+              if not app_id or (baseline and app_id == baseline):
+                  continue
+              if sandbox_space and space_id != sandbox_space:
+                  continue
+              print(f"Deleting leftover sandbox app {name} ({app_id})")
+              removed = subprocess.run(["./qlik", "app", "rm", app_id], check=False, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+              if removed.returncode != 0:
+                  detail = (removed.stderr or removed.stdout or "").strip()
+                  if "404" in detail or "Not Found" in detail:
+                      print(f"Leftover sandbox app {app_id} was already gone.")
+                      continue
+                  raise SystemExit(detail or f"qlik app rm {app_id} failed")
+              deleted += 1
+          print(f"Deleted {deleted} leftover [Verify] sandbox app(s).")
+          PY`;
 }
 
 function renderAuthStep(

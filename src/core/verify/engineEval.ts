@@ -246,6 +246,7 @@ class EngineSession implements EngineEvalSession {
   }
 
   async getVariableValue(name: string): Promise<string | undefined> {
+    await this.applyContext();
     const opened = asRecord(await this.rpc(this.docHandle, "GetVariableByName", [name]));
     const handle = Number(asRecord(opened?.qReturn)?.qHandle);
     if (!Number.isFinite(handle)) {

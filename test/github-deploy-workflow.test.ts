@@ -111,6 +111,8 @@ function assertVerifyDataWorkflow(yaml: string): void {
   expect(yaml).toContain("QLIK_BASELINE_APP_ID");
   expect(yaml).toContain('cli.js verify-data --qlik "$PWD/qlik" --summary-file "$GITHUB_STEP_SUMMARY" </dev/null');
   expect(yaml).toContain("./qlik context use qlik-forge-ci </dev/null");
+  expect(yaml).toContain("if: always() && steps.verify_config.outputs.run == 'true'");
+  expect(yaml).toContain("Delete leftover verify sandbox apps after verification");
 }
 
 function assertAutoPublishWorkflow(yaml: string): void {

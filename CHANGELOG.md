@@ -8,6 +8,7 @@
 - Fix live `qlik-forge verify-data` after Engine evaluation started working: keep completed empty Engine KPI cells instead of falling back to `qlik app eval` with unselected variable values, and merge `qlik app tables` into published-app metadata so island tables omitted by `GetTablesAndKeys` still get row-count anchors.
 - Retry sandbox `qlik app build` when Qlik Cloud closes the Engine websocket with a transient protocol error.
 - Treat a null Engine or `qlik app eval` hypercube cell as empty, and expand `$($(variable))` to the variable's evaluated value so a blank grand-total measure is compared instead of reported as `EVAL_ERROR`.
+- Keep Engine hypercube results as the only KPI and variable values after a selection context is applied. A completed null cell is compared under the both-blank rule, and an Engine error is `EVAL_ERROR`. `qlik app eval` is not used once that context is in place. Temporary sandbox apps are deleted in a `finally` path, including after the 40-minute command timeout, and the generated verification job deletes leftover `[Verify]` apps again with `if: always()`.
 
 ## 0.21.1
 
