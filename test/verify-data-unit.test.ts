@@ -249,6 +249,13 @@ describe("data model metadata and eval parsers", () => {
     expect(parseEvalOutput('[{"Sum(Bad)": "-"}]', "Sum(Bad)").numeric).toBeNull();
     expect(parseEvalOutput('[{"Sum(Bad)": "NaN"}]', "Sum(Bad)").numeric).toBeNull();
     expect(parseEvalOutput("").numeric).toBeNull();
+    expect(
+      parseEvalOutput(
+        JSON.stringify({
+          qHyperCube: { qDataPages: [{ qMatrix: [[{ qIsNull: true }]] }] },
+        }),
+      ),
+    ).toEqual({ numeric: null, text: "-" });
   });
 
   it("reads the hypercube cell value and never a session object id", () => {

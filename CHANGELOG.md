@@ -7,6 +7,7 @@
 - Fix live Engine reads that timed out on large replies: assemble fragmented Engine websocket messages, and keep the session open after one timed-out call so later KPI checks do not each wait 30 seconds. The 40-minute command timeout now exits instead of leaving the process running until the GitHub job is cancelled.
 - Fix live `qlik-forge verify-data` after Engine evaluation started working: keep completed empty Engine KPI cells instead of falling back to `qlik app eval` with unselected variable values, and merge `qlik app tables` into published-app metadata so island tables omitted by `GetTablesAndKeys` still get row-count anchors.
 - Retry sandbox `qlik app build` when Qlik Cloud closes the Engine websocket with a transient protocol error.
+- Treat a null Engine or `qlik app eval` hypercube cell as empty, and expand `$($(variable))` to the variable's evaluated value so a blank grand-total measure is compared instead of reported as `EVAL_ERROR`.
 
 ## 0.21.1
 

@@ -214,7 +214,7 @@ function extractHyperCubeCell(record: Record<string, unknown>): Record<string, u
   const grandTotal = Array.isArray(hyperCube.qGrandTotalRow) ? hyperCube.qGrandTotalRow : undefined;
   if (grandTotal && grandTotal.length > 0) {
     const measureCell = asRecord(grandTotal[grandTotal.length - 1]) ?? asRecord(grandTotal[0]);
-    if (measureCell && ("qNum" in measureCell || "qText" in measureCell)) {
+    if (isEvalCell(measureCell)) {
       return measureCell;
     }
   }
@@ -230,10 +230,14 @@ function extractHyperCubeCell(record: Record<string, unknown>): Record<string, u
   }
   const row = matrix[0];
   const cell = asRecord(row[row.length - 1]) ?? asRecord(row[0]);
-  if (cell && ("qNum" in cell || "qText" in cell)) {
+  if (isEvalCell(cell)) {
     return cell;
   }
   return undefined;
+}
+
+function isEvalCell(cell: Record<string, unknown> | undefined): cell is Record<string, unknown> {
+  return Boolean(cell && ("qNum" in cell || "qText" in cell || cell.qIsNull === true));
 }
 
 function extractCell(cell: Record<string, unknown>): EvalValue {
@@ -250,6 +254,9 @@ function extractCell(cell: Record<string, unknown>): EvalValue {
   }
   if (text !== undefined) {
     return parseNumericText(text);
+  }
+  if (cell.qIsNull === true) {
+    return { numeric: null, text: "-" };
   }
   return { numeric: null, evaluationError: "Cell returned by qlik app eval has no numeric or text value." };
 }

@@ -11,13 +11,14 @@ import { asArray, asRecord, extractJsonPayload, readString } from "../parsers/js
 import type { CliExecutor } from "../types";
 
 const PLAIN_DOLLAR = /\$\(([A-Za-z_][\w]*)\)/g;
-const NESTED_DOLLAR = /\$\(\$\(/;
+const NESTED_DOLLAR = /\$\(\$\(([A-Za-z_][\w]*)\)\)/g;
 const LOCAL_VARIABLE_FILES = ["variables.json", "variable.json"] as const;
 const variableValueCache = new WeakMap<CliExecutor, Map<string, Promise<Record<string, string>>>>();
 
 /** True when an expression needs evaluated app variable values, not $(=...) dollar expansions. */
 export function expressionNeedsVariableValues(expression: string): boolean {
   PLAIN_DOLLAR.lastIndex = 0;
+  NESTED_DOLLAR.lastIndex = 0;
   return PLAIN_DOLLAR.test(expression) || NESTED_DOLLAR.test(expression);
 }
 
@@ -43,7 +44,15 @@ export function expandDollarSignExpressions(
 ): string {
   let current = expression;
   for (let pass = 0; pass < 8; pass += 1) {
-    const next = current.replace(PLAIN_DOLLAR, (whole, name: string) =>
+    const nested = current.replace(NESTED_DOLLAR, (whole, name: string) => {
+      const value = values[name];
+      if (value === undefined) {
+        return whole;
+      }
+      const resolved = values[value] ?? value;
+      return resolved;
+    });
+    const next = nested.replace(PLAIN_DOLLAR, (whole, name: string) =>
       values[name] !== undefined ? values[name]! : whole,
     );
     if (next === current) {
