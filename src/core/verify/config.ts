@@ -6,6 +6,8 @@ import { asRecord } from "../parsers/json";
 export const VERIFY_CONFIG_FILE = "qlik-forge.verify.json";
 export const DEFAULT_RELOAD_TIMEOUT_SEC = 300;
 export const DEFAULT_DIMENSION_CAP = 50;
+/** Fail the command before the 45-minute GitHub job timeout. */
+export const DEFAULT_VERIFY_TIMEOUT_SEC = 40 * 60;
 
 export interface ModelHealthConfig {
   forbidSyntheticKeys: boolean;

@@ -102,6 +102,7 @@ function assertSafeBuildWorkflow(yaml: string): void {
 
 function assertVerifyDataWorkflow(yaml: string): void {
   expect(yaml).toContain("  verify-data:\n");
+  expect(yaml).toContain("    timeout-minutes: 45\n");
   expect(yaml).toContain("github.event.pull_request.head.repo.full_name == github.repository");
   expect(yaml).toContain("qlik-forge.verify.json");
   expect(yaml).toContain("QLIK_SANDBOX_SPACE_ID");

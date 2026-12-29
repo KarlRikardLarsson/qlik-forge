@@ -428,6 +428,9 @@ async function runVerifyData({ parsed, cli, workspaceRoot }: Context): Promise<O
     sandboxSpaceId: parsed.sandboxSpaceId,
     baselineAppId: parsed.baselineAppId,
     keepSandbox: parsed.keepSandbox,
+    onProgress: (message) => {
+      process.stderr.write(`${message}\n`);
+    },
     ...(reloadTimeoutSec !== undefined ? { reloadTimeoutSec } : {}),
     ...(parsed.partial ? { partial: true } : {}),
     ...(debugLimit !== undefined ? { debugLimit } : {}),

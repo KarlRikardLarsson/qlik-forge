@@ -39,9 +39,14 @@ export class QlikCliRunner implements CliExecutor {
       let stdout = "";
       let stderr = "";
       let settled = false;
+      let killTimer: ReturnType<typeof setTimeout> | undefined;
 
       const timer = setTimeout(() => {
         child.kill("SIGTERM");
+        // A hung qlik-cli that ignores SIGTERM would keep this process alive.
+        killTimer = setTimeout(() => {
+          child.kill("SIGKILL");
+        }, 5_000);
         if (!settled) {
           settled = true;
           reject(new Error(`${formatRedactedCliInvocation(args)} timed out after ${timeoutMs}ms`));
@@ -60,6 +65,9 @@ export class QlikCliRunner implements CliExecutor {
 
       child.on("error", (error: NodeJS.ErrnoException) => {
         clearTimeout(timer);
+        if (killTimer) {
+          clearTimeout(killTimer);
+        }
         if (settled) {
           return;
         }
@@ -74,6 +82,9 @@ export class QlikCliRunner implements CliExecutor {
 
       child.on("close", (code) => {
         clearTimeout(timer);
+        if (killTimer) {
+          clearTimeout(killTimer);
+        }
         if (settled) {
           return;
         }

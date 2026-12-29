@@ -605,6 +605,28 @@ describe("verifySandboxData lifecycle and guaranteed cleanup", () => {
     expect(cli.invocations()).toContain("app rm temp-sbx-1");
   });
 
+  it("fails with a clear message when verification exceeds the command timeout", async () => {
+    const root = await createWorkspace({ app: "Sales" });
+    const cli = {
+      path: "qlik",
+      run: () =>
+        new Promise<{ stdout: string; stderr: string; exitCode: number; command: string; args: string[] }>(
+          (resolve) => {
+            setTimeout(() => {
+              resolve({ stdout: "", stderr: "hung", exitCode: 1, command: "qlik", args: [] });
+            }, 500);
+          },
+        ),
+    };
+
+    await expect(
+      verifySandboxData(cli, root, {
+        verifyTimeoutSec: 0.05,
+        env: { QLIK_SANDBOX_SPACE_ID: "space-ci" },
+      }),
+    ).rejects.toThrow(/verify-data timed out after 0.05s while waiting for Qlik Engine or qlik-cli/);
+  });
+
   it("always deletes temporary sandbox app even when an unexpected CLI error is thrown mid-flight", async () => {
     const root = await createWorkspace({ app: "Sales" });
     const cli = mockVerifyCli({ failScriptSet: true });

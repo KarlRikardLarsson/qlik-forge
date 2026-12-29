@@ -37,6 +37,7 @@ import {
 } from "./checks";
 import {
   DEFAULT_DIMENSION_CAP,
+  DEFAULT_VERIFY_TIMEOUT_SEC,
   loadVerifyConfig,
   type AnchorAssertionConfig,
   type AppVerifyConfig,
@@ -86,6 +87,8 @@ export interface VerifyDataOptions {
   partial?: boolean;
   /** Override interactive debug row limit. */
   debugLimit?: number;
+  /** Fail the whole command if it is still running after this many seconds. */
+  verifyTimeoutSec?: number;
   /** Environment variables source (defaults to process.env). */
   env?: NodeJS.ProcessEnv;
   /** Reload polling options (primarily for tests). */
@@ -109,6 +112,15 @@ export async function verifySandboxData(
   workspaceRoot: string,
   options: VerifyDataOptions = {},
 ): Promise<VerifyDataReport> {
+  const timeoutSec = options.verifyTimeoutSec ?? DEFAULT_VERIFY_TIMEOUT_SEC;
+  return await withVerifyTimeout(runVerifySandboxData(cli, workspaceRoot, options), timeoutSec);
+}
+
+async function runVerifySandboxData(
+  cli: CliExecutor,
+  workspaceRoot: string,
+  options: VerifyDataOptions,
+): Promise<VerifyDataReport> {
   const loaded = await loadVerifyConfig(workspaceRoot, options.configPath);
   const env = options.env ?? process.env;
   const downloadedApps = await discoverDownloadedApps(workspaceRoot);
@@ -131,6 +143,31 @@ export async function verifySandboxData(
     ...baseReport,
     markdown: formatVerifySummaryMarkdown(baseReport),
   };
+}
+
+async function withVerifyTimeout<T>(work: Promise<T>, timeoutSec: number): Promise<T> {
+  if (!Number.isFinite(timeoutSec) || timeoutSec <= 0) {
+    return work;
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => {
+          reject(
+            new Error(
+              `verify-data timed out after ${timeoutSec}s while waiting for Qlik Engine or qlik-cli.`,
+            ),
+          );
+        }, timeoutSec * 1000);
+      }),
+    ]);
+  } finally {
+    if (timer) {
+      clearTimeout(timer);
+    }
+  }
 }
 
 interface ResolvedTarget {

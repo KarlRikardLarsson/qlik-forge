@@ -77,9 +77,34 @@ describe("Engine session hypercube KPI evaluation", () => {
     expect(value.numeric).toBe(1234.5);
     await session!.close();
   });
+
+  it("fails with a clear message when the Engine never answers a websocket call", async () => {
+    const { port } = await startEngineMock({ hangAfterOpen: true });
+    const home = await mkdtemp(join(tmpdir(), "qlik-forge-engine-"));
+    temps.push(home);
+    await mkdir(home, { recursive: true });
+    await writeFile(
+      join(home, "contexts.yml"),
+      `current-context: local\ncontexts:\n  local:\n    server: http://127.0.0.1:${port}\n    api-key: test-token\n`,
+      "utf8",
+    );
+
+    const session = await openEngineEvalSession(
+      "app-1",
+      { QLIK_CLI_USER_HOME_DIR: home },
+      { rpcTimeoutMs: 200 },
+    );
+    expect(session).toBeDefined();
+    await expect(session!.evalMeasure("Sum([#Amount])")).rejects.toThrow(
+      /Engine \w+ timed out after 200ms/,
+    );
+    await session!.close();
+  });
 });
 
-async function startEngineMock(options: { tablesAndKeys?: boolean } = {}): Promise<{ port: number }> {
+async function startEngineMock(
+  options: { tablesAndKeys?: boolean; hangAfterOpen?: boolean } = {},
+): Promise<{ port: number }> {
   const server = createServer();
   const sockets = new Set<Socket>();
   server.on("upgrade", (request, socket) => {
@@ -107,6 +132,9 @@ async function startEngineMock(options: { tablesAndKeys?: boolean } = {}): Promi
         };
         if (message.method === "OpenDoc") {
           expect(message.params?.[4]).toBe(false);
+        }
+        if (options.hangAfterOpen && message.method !== "OpenDoc") {
+          continue;
         }
         if (message.method === "GetTablesAndKeys" && options.tablesAndKeys === false) {
           socket.write(

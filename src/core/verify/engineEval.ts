@@ -7,10 +7,18 @@ import { asRecord } from "../parsers/json";
 import { DEFAULT_DIMENSION_CAP } from "./config";
 import { openJsonRpcSocket, type JsonRpcSocket } from "./wsClient";
 
+export const ENGINE_RPC_TIMEOUT_MS = 30_000;
+export const ENGINE_CONNECT_TIMEOUT_MS = 15_000;
+
 export interface EngineEvalOptions {
   dimension?: string;
   selections?: Record<string, string[]>;
   dimensionCap?: number;
+}
+
+export interface EngineSessionOptions {
+  rpcTimeoutMs?: number;
+  connectTimeoutMs?: number;
 }
 
 export interface EngineEvalContext {
@@ -47,13 +55,14 @@ interface EngineCredentials {
 export async function openEngineEvalSession(
   appId: string,
   env: NodeJS.ProcessEnv = process.env,
+  options: EngineSessionOptions = {},
 ): Promise<EngineEvalSession | undefined> {
   const credentials = await resolveEngineCredentials(env);
   if (!credentials) {
     return undefined;
   }
   try {
-    return await EngineSession.connect(credentials, appId);
+    return await EngineSession.connect(credentials, appId, options);
   } catch {
     return undefined;
   }
@@ -195,6 +204,7 @@ class EngineSession implements EngineEvalSession {
   private constructor(
     private readonly socket: JsonRpcSocket,
     private docHandle: number,
+    private readonly rpcTimeoutMs: number,
   ) {
     this.socket.onMessage((text) => this.onMessage(text));
     this.socket.onClose(() => {
@@ -205,10 +215,18 @@ class EngineSession implements EngineEvalSession {
     });
   }
 
-  static async connect(credentials: EngineCredentials, appId: string): Promise<EngineSession> {
+  static async connect(
+    credentials: EngineCredentials,
+    appId: string,
+    options: EngineSessionOptions = {},
+  ): Promise<EngineSession> {
     const url = engineUrl(credentials.server, appId);
-    const socket = await openJsonRpcSocket(url, { Authorization: `Bearer ${credentials.token}` });
-    const session = new EngineSession(socket, -1);
+    const socket = await openJsonRpcSocket(
+      url,
+      { Authorization: `Bearer ${credentials.token}` },
+      options.connectTimeoutMs ?? ENGINE_CONNECT_TIMEOUT_MS,
+    );
+    const session = new EngineSession(socket, -1, options.rpcTimeoutMs ?? ENGINE_RPC_TIMEOUT_MS);
     const opened = asRecord(await session.rpc(-1, "OpenDoc", [appId, "", "", "", false]));
     const handle = Number(asRecord(opened?.qReturn)?.qHandle);
     if (!Number.isFinite(handle)) {
@@ -451,8 +469,13 @@ class EngineSession implements EngineEvalSession {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        reject(new Error(`Engine ${method} timed out.`));
-      }, 30_000);
+        try {
+          this.socket.close();
+        } catch {
+          // Already closed.
+        }
+        reject(new Error(`Engine ${method} timed out after ${this.rpcTimeoutMs}ms.`));
+      }, this.rpcTimeoutMs);
       this.pending.set(id, {
         resolve: (value) => {
           clearTimeout(timer);

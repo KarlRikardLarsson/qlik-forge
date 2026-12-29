@@ -169,6 +169,14 @@ describe("safe build and reload", () => {
     });
   });
 
+  it("times out a hung CLI process that ignores SIGTERM", async () => {
+    const script =
+      "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000);";
+    await expect(
+      new QlikCliRunner(process.execPath).run(["-e", script], { timeoutMs: 200 }),
+    ).rejects.toThrow(/timed out after 200ms/);
+  }, 10_000);
+
   it("keeps multi-byte characters that are split between output chunks", async () => {
     const script =
       "const b = Buffer.from('å'); process.stdout.write(b.subarray(0, 1)); setTimeout(() => process.stdout.write(b.subarray(1)), 50)";
