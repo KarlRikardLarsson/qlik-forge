@@ -227,8 +227,18 @@ export function appMetaArgs(appId: string): string[] {
   return args;
 }
 
-export function appEvalArgs(appId: string, expression: string): string[] {
+export function appEvalArgs(
+  appId: string,
+  expression: string,
+  options: { dimension?: string; selections?: Record<string, string[]> } = {},
+): string[] {
   const args = ["app", "eval", expression, "--app", appId, "--json"];
+  if (options.dimension) {
+    args.push("--dimension", options.dimension);
+  }
+  if (options.selections && Object.keys(options.selections).length > 0) {
+    args.push("--selections", JSON.stringify(options.selections));
+  }
   assertNoDataFlagAbsent(args);
   return args;
 }
@@ -241,6 +251,18 @@ export function appVariableListArgs(appId: string): string[] {
 
 export function appVariableLayoutArgs(name: string, appId: string): string[] {
   const args = ["app", "variable", "layout", name, "--app", appId, "--json"];
+  assertNoDataFlagAbsent(args);
+  return args;
+}
+
+export function appVariablePropertiesArgs(name: string, appId: string): string[] {
+  const args = ["app", "variable", "properties", name, "--app", appId, "--json"];
+  assertNoDataFlagAbsent(args);
+  return args;
+}
+
+export function appVariableSetArgs(filePath: string, appId: string): string[] {
+  const args = ["app", "variable", "set", filePath, "--app", appId];
   assertNoDataFlagAbsent(args);
   return args;
 }

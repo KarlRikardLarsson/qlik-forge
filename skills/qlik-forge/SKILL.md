@@ -29,7 +29,7 @@ Before you add or edit an app file, read `.qlik-forge/FORMAT.md`. If it is missi
 Stop here and report, unless the person asked you to change Qlik Cloud. Then use:
 
 - `qlik-forge sandbox <appId> --json`: test everything in a private copy and reload it. The app itself is not touched. Prefer this for trying out a change.
-- `qlik-forge verify-data [appIdOrName] --json`: copy `lib://DataFiles/` files into the sandbox space, including paths resolved from static variables and `$1`..`$9` parameters, reload a temporary sandbox app, check model health (`$Syn` keys, circular loops, non-empty/expected tables), compare KPIs against a baseline app, and delete the temporary app automatically. Identical non-numeric KPI values are `n/a = n/a`. A measure evaluation crash is `EVAL_ERROR`, not drift.
+- `qlik-forge verify-data [appIdOrName] --json`: copy `lib://DataFiles/` files and app variables into the sandbox, reload a temporary sandbox app, check model health and anchors, compare KPIs against a baseline app, and delete the temporary app automatically. Empty-in-both measures are `NOT_CHECKED`. A GUID or evaluation crash is `EVAL_ERROR`, not drift.
 - `qlik-forge build <appId> --files <path...> --json`: send changed measures, dimensions, and objects to the app. It never sends the load script.
 - `qlik-forge push-script <appId> --json`: show how the load script in the cloud would change. It replaces the script only with `--approved`.
 - `qlik-forge reload <appId> --wait --json`: run the load script. Needed only when the script or data must change. If it fails, the cause is at the end of `error.log`.

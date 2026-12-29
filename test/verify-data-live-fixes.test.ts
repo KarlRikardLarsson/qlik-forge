@@ -151,15 +151,37 @@ describe("DataFiles referenced by the load script", () => {
 });
 
 describe("KPI n/a matches and evaluation errors", () => {
-  it("treats identical non-numeric baseline and sandbox values as a match", () => {
+  it("treats identical empty baseline and sandbox values as not checked", () => {
     const result = evaluateMeasureAssertion(
       { name: "Total Assets", expression: "{<[Structure Line]={'SUMMA TILLGÅNGAR'}>}BS", tolerancePct: 0 },
       { numeric: null, text: "-" },
       { numeric: null, text: "-" },
     );
     expect(result.passed).toBe(true);
-    expect(result.status).toBe("MATCH_NA");
+    expect(result.status).toBe("NOT_CHECKED");
     expect(result.failures).toEqual([]);
+  });
+
+  it("fails not-checked measures when failOnNotChecked is true", () => {
+    const result = evaluateMeasureAssertion(
+      { name: "Total Assets", expression: "BS", tolerancePct: 0 },
+      { numeric: null, text: "-" },
+      { numeric: null, text: "-" },
+      { failOnNotChecked: true },
+    );
+    expect(result.passed).toBe(false);
+    expect(result.status).toBe("NOT_CHECKED");
+  });
+
+  it("treats a GUID cell value as an evaluation error, not drift", () => {
+    const result = evaluateMeasureAssertion(
+      { name: "BS", expression: "Sum(#Amount)", tolerancePct: 0 },
+      { numeric: null, text: "-" },
+      { numeric: null, text: "e6fa1028-dc8a-49af-8699-296ea4541b9f" },
+    );
+    expect(result.status).toBe("EVAL_ERROR");
+    expect(result.failures.join(" ")).toMatch(/object id/i);
+    expect(result.failures.join(" ")).not.toMatch(/drift/i);
   });
 
   it("fails when only one side is non-numeric", () => {
@@ -558,7 +580,7 @@ describe("verify-data live tenant paths", () => {
     expect(report.apps[0]?.failures.join("\n")).not.toMatch(/drift/i);
   });
 
-  it("passes when baseline and sandbox KPI values are both n/a", async () => {
+  it("does not fail the job when baseline and sandbox KPI values are both empty", async () => {
     const root = await createWorkspace("LOAD 1 AS n AUTOGENERATE 1;\n", [
       { name: "Total Assets", expression: "{<[Structure Line]={'X'}>}BS", tolerancePct: 0 },
     ]);
@@ -572,8 +594,54 @@ describe("verify-data live tenant paths", () => {
     });
 
     expect(report.passed).toBe(true);
-    expect(report.apps[0]?.measures[0]?.status).toBe("MATCH_NA");
-    expect(report.markdown).toMatch(/n\/a/);
+    expect(report.apps[0]?.measures[0]?.status).toBe("NOT_CHECKED");
+    expect(report.markdown).toMatch(/Checked 0 \/ 1 measures, 1 not checked \(need context\)/);
+  });
+
+  it("copies baseline variables into the sandbox and lists them in the summary", async () => {
+    const root = await createWorkspace("LOAD 1 AS n AUTOGENERATE 1;\n", [
+      { name: "Scaled", expression: "Sum(Amount)*$(vScale)", tolerancePct: 0 },
+    ]);
+    const written: string[] = [];
+    const cli = mockLifecycleCli({
+      evalImpl: () => ({ stdout: JSON.stringify([{ value: 1 }]) }),
+    });
+    const original = cli.run.bind(cli);
+    cli.run = async (args, options) => {
+      if (args[0] === "app" && args[1] === "variable" && args[2] === "ls") {
+        return {
+          stdout: JSON.stringify([{ qName: "vScale", qInfo: { qId: "vScale" } }]),
+          stderr: "",
+          exitCode: 0,
+          command: "qlik",
+          args,
+        };
+      }
+      if (args[0] === "app" && args[1] === "variable" && args[2] === "properties") {
+        return {
+          stdout: JSON.stringify({ qName: "vScale", qDefinition: "1" }),
+          stderr: "",
+          exitCode: 0,
+          command: "qlik",
+          args,
+        };
+      }
+      if (args[0] === "app" && args[1] === "variable" && args[2] === "set") {
+        written.push(args[3] ?? "");
+        return { stdout: "ok", stderr: "", exitCode: 0, command: "qlik", args };
+      }
+      return original(args, options);
+    };
+
+    const report = await verifySandboxData(cli, root, {
+      env: { QLIK_BASELINE_APP_ID: "prod-base-1" },
+      reloadOptions: { pollIntervalMs: 1, sleep: async () => undefined },
+    });
+
+    expect(written.length).toBeGreaterThan(0);
+    expect(report.apps[0]?.copiedVariables).toEqual([{ name: "vScale", source: "baseline" }]);
+    expect(report.markdown).toMatch(/Variables copied:.*vScale/);
+    expect(report.passed).toBe(true);
   });
 });
 
@@ -599,7 +667,7 @@ describe("Markdown summary for n/a and evaluation errors", () => {
               name: "Total Assets",
               expression: "BS",
               passed: true,
-              status: "MATCH_NA",
+              status: "NOT_CHECKED",
               sandboxValue: null,
               sandboxText: "-",
               baselineValue: null,
@@ -622,9 +690,10 @@ describe("Markdown summary for n/a and evaluation errors", () => {
         },
       ],
     });
-    expect(md).toContain("n/a");
+    expect(md).toContain("NOT_CHECKED");
     expect(md).toContain("EVAL_ERROR");
     expect(md).toContain("1 evaluation error");
+    expect(md).toContain("Checked 1 / 2 measures, 1 not checked (need context)");
   });
 });
 

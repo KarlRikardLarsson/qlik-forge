@@ -179,6 +179,8 @@ qlik-forge verify-data init [--space <id>] [--app <id>] [--merge] --json
 qlik-forge verify-data [app-id-or-name] --json
 ```
 
+`verify-data` copies app variables into the temporary sandbox, checks anchor row counts and numeric field sums, and diffs configured KPIs. Empty-in-both measures are `NOT_CHECKED` unless `failOnNotChecked` is true. See [Opt-in PR sandbox data verification](docs/deploy.md#opt-in-pr-sandbox-data-verification).
+
 `build` and `push-script` compare with the cloud app first and exit with `10` if they would overwrite changes you have not downloaded. Run `qlik-forge compare <app-id> --json` to see them, and pass `--force` to push anyway. `push-script` also exits with `12` and shows the change until you pass `--approved`.
 
 If a reload fails, `reload --wait` and `sandbox` print the last 20 lines of the script log. With `--json`, `error.log` holds the full log.

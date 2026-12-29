@@ -5,6 +5,7 @@ import { asRecord } from "../parsers/json";
 
 export const VERIFY_CONFIG_FILE = "qlik-forge.verify.json";
 export const DEFAULT_RELOAD_TIMEOUT_SEC = 300;
+export const DEFAULT_DIMENSION_CAP = 50;
 
 export interface ModelHealthConfig {
   forbidSyntheticKeys: boolean;
@@ -20,6 +21,24 @@ export interface MeasureAssertionConfig {
   toleranceAbs?: number;
   min?: number;
   max?: number;
+  /** Evaluate the measure once per value of this field and compare row by row. */
+  dimension?: string;
+  /** Field selections applied in the evaluation session before this measure runs. */
+  selections?: Record<string, string[]>;
+  /** Maximum dimension values to compare (default 50). */
+  dimensionCap?: number;
+}
+
+export type AnchorKind = "rowCount" | "sum";
+
+export interface AnchorAssertionConfig {
+  name: string;
+  kind: AnchorKind;
+  table?: string;
+  field?: string;
+  expression?: string;
+  tolerancePct?: number;
+  toleranceAbs?: number;
 }
 
 export interface AppVerifyConfig {
@@ -29,8 +48,10 @@ export interface AppVerifyConfig {
   reloadTimeoutSec: number;
   partial: boolean;
   debugLimit?: number;
+  failOnNotChecked: boolean;
   modelHealth: ModelHealthConfig;
   measures: MeasureAssertionConfig[];
+  anchors: AnchorAssertionConfig[];
 }
 
 export interface LoadedVerifyConfig {
@@ -130,6 +151,11 @@ function parseAppEntry(
     readPositiveInteger(record, "debugLimit", configPath, path("debugLimit")) ??
     defaults?.debugLimit;
 
+  const failOnNotChecked =
+    readOptionalBoolean(record, "failOnNotChecked", configPath, path("failOnNotChecked")) ??
+    defaults?.failOnNotChecked ??
+    false;
+
   const modelHealth = parseModelHealth(
     record.modelHealth,
     configPath,
@@ -142,6 +168,11 @@ function parseAppEntry(
       ? parseMeasures(record.measures, configPath, path("measures"))
       : (defaults?.measures ?? []);
 
+  const anchors =
+    record.anchors !== undefined
+      ? parseAnchors(record.anchors, configPath, path("anchors"))
+      : (defaults?.anchors ?? []);
+
   return {
     app,
     sandboxSpaceId,
@@ -149,8 +180,10 @@ function parseAppEntry(
     reloadTimeoutSec,
     partial,
     debugLimit,
+    failOnNotChecked,
     modelHealth,
     measures,
+    anchors,
   };
 }
 
@@ -224,6 +257,9 @@ function parseMeasures(
     if (min !== undefined && max !== undefined && min > max) {
       throw new VerifyConfigError(configPath, `"${itemPath}" has min (${min}) greater than max (${max}).`);
     }
+    const dimension = readOptionalString(record, "dimension", configPath, `${itemPath}.dimension`);
+    const selections = parseSelections(record.selections, configPath, `${itemPath}.selections`);
+    const dimensionCap = readPositiveInteger(record, "dimensionCap", configPath, `${itemPath}.dimensionCap`);
     return {
       name,
       expression,
@@ -231,6 +267,88 @@ function parseMeasures(
       ...(toleranceAbs !== undefined ? { toleranceAbs } : {}),
       ...(min !== undefined ? { min } : {}),
       ...(max !== undefined ? { max } : {}),
+      ...(dimension ? { dimension } : {}),
+      ...(selections ? { selections } : {}),
+      ...(dimensionCap !== undefined ? { dimensionCap } : {}),
+    };
+  });
+}
+
+function parseSelections(
+  value: unknown,
+  configPath: string,
+  fieldPath: string,
+): Record<string, string[]> | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  const record = asRecord(value);
+  if (!record) {
+    throw new VerifyConfigError(configPath, `"${fieldPath}" must be an object of field names to value arrays.`);
+  }
+  const selections: Record<string, string[]> = {};
+  for (const [field, raw] of Object.entries(record)) {
+    if (!field.trim()) {
+      throw new VerifyConfigError(configPath, `"${fieldPath}" field names must be non-empty.`);
+    }
+    if (!Array.isArray(raw) || raw.length === 0) {
+      throw new VerifyConfigError(configPath, `"${fieldPath}.${field}" must be a non-empty array of values.`);
+    }
+    selections[field] = raw.map((item, index) => {
+      if (typeof item !== "string" && typeof item !== "number") {
+        throw new VerifyConfigError(
+          configPath,
+          `"${fieldPath}.${field}[${index}]" must be a string or number.`,
+        );
+      }
+      const text = String(item).trim();
+      if (!text) {
+        throw new VerifyConfigError(configPath, `"${fieldPath}.${field}[${index}]" must be a non-empty value.`);
+      }
+      return text;
+    });
+  }
+  return selections;
+}
+
+function parseAnchors(
+  value: unknown,
+  configPath: string,
+  fieldPath: string,
+): AnchorAssertionConfig[] {
+  if (!Array.isArray(value)) {
+    throw new VerifyConfigError(configPath, `"${fieldPath}" must be an array.`);
+  }
+  return value.map((item, index) => {
+    const itemPath = `${fieldPath}[${index}]`;
+    const record = asRecord(item);
+    if (!record) {
+      throw new VerifyConfigError(configPath, `"${itemPath}" must be a JSON object.`);
+    }
+    const name = readRequiredString(record, "name", configPath, `${itemPath}.name`);
+    const kindRaw = readRequiredString(record, "kind", configPath, `${itemPath}.kind`);
+    if (kindRaw !== "rowCount" && kindRaw !== "sum") {
+      throw new VerifyConfigError(configPath, `"${itemPath}.kind" must be "rowCount" or "sum".`);
+    }
+    const table = readOptionalString(record, "table", configPath, `${itemPath}.table`);
+    const field = readOptionalString(record, "field", configPath, `${itemPath}.field`);
+    const expression = readOptionalString(record, "expression", configPath, `${itemPath}.expression`);
+    if (kindRaw === "rowCount" && !table) {
+      throw new VerifyConfigError(configPath, `"${itemPath}.table" is required when kind is "rowCount".`);
+    }
+    if (kindRaw === "sum" && !field && !expression) {
+      throw new VerifyConfigError(configPath, `"${itemPath}" needs "field" or "expression" when kind is "sum".`);
+    }
+    const tolerancePct = readNonNegativeNumber(record, "tolerancePct", configPath, `${itemPath}.tolerancePct`);
+    const toleranceAbs = readNonNegativeNumber(record, "toleranceAbs", configPath, `${itemPath}.toleranceAbs`);
+    return {
+      name,
+      kind: kindRaw,
+      ...(table ? { table } : {}),
+      ...(field ? { field } : {}),
+      ...(expression ? { expression } : {}),
+      ...(tolerancePct !== undefined ? { tolerancePct } : {}),
+      ...(toleranceAbs !== undefined ? { toleranceAbs } : {}),
     };
   });
 }

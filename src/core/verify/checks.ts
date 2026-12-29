@@ -3,8 +3,8 @@ import {
   type DataModelMetadata,
   type DataModelTable,
 } from "../parsers/dataModel";
-import type { EvalValue } from "../parsers/eval";
-import type { MeasureAssertionConfig, ModelHealthConfig } from "./config";
+import { isEmptyEval, isObjectIdText, type EvalValue } from "../parsers/eval";
+import type { AnchorAssertionConfig, MeasureAssertionConfig, ModelHealthConfig } from "./config";
 
 export interface ModelHealthCheckItem {
   id: "synthetic-keys" | "circular-loops" | "non-empty-tables" | "expected-tables";
@@ -24,7 +24,17 @@ export interface ModelHealthResult {
   totalRows: number;
 }
 
-export type MeasureStatus = "PASS" | "FAIL" | "MATCH_NA" | "EVAL_ERROR";
+export type MeasureStatus = "PASS" | "FAIL" | "NOT_CHECKED" | "EVAL_ERROR";
+
+export interface MeasureRowResult {
+  dimensionValue: string;
+  sandboxValue: number | null;
+  baselineValue?: number | null;
+  deltaAbs?: number | null;
+  deltaPct?: number | null;
+  status: MeasureStatus;
+  failures: string[];
+}
 
 export interface MeasureAssertionResult {
   name: string;
@@ -35,6 +45,22 @@ export interface MeasureAssertionResult {
   sandboxText?: string;
   baselineValue?: number | null;
   baselineText?: string;
+  deltaAbs?: number | null;
+  deltaPct?: number | null;
+  rules: string[];
+  failures: string[];
+  dimension?: string;
+  rows?: MeasureRowResult[];
+}
+
+export interface AnchorAssertionResult {
+  name: string;
+  kind: AnchorAssertionConfig["kind"];
+  expression: string;
+  passed: boolean;
+  status: "PASS" | "FAIL" | "EVAL_ERROR";
+  sandboxValue: number | null;
+  baselineValue?: number | null;
   deltaAbs?: number | null;
   deltaPct?: number | null;
   rules: string[];
@@ -239,16 +265,19 @@ export function evaluateMeasureAssertion(
   config: MeasureAssertionConfig,
   sandbox: EvalValue,
   baseline?: EvalValue,
+  options: { failOnNotChecked?: boolean } = {},
 ): MeasureAssertionResult {
   const rules = describeMeasureRules(config);
   const failures: string[] = [];
 
-  if (sandbox.evaluationError || baseline?.evaluationError) {
-    if (sandbox.evaluationError) {
-      failures.push(`Evaluation error: ${sandbox.evaluationError}`);
+  const sandboxEvalError = evaluationErrorOf(sandbox);
+  const baselineEvalError = baseline ? evaluationErrorOf(baseline) : undefined;
+  if (sandboxEvalError || baselineEvalError) {
+    if (sandboxEvalError) {
+      failures.push(`Evaluation error: ${sandboxEvalError}`);
     }
-    if (baseline?.evaluationError) {
-      failures.push(`Evaluation error: ${baseline.evaluationError}`);
+    if (baselineEvalError) {
+      failures.push(`Evaluation error: ${baselineEvalError}`);
     }
     return {
       name: config.name,
@@ -271,18 +300,16 @@ export function evaluateMeasureAssertion(
   }
 
   const sandboxValue = sandbox.numeric;
-  const identicalNa =
-    baseline !== undefined &&
-    sandboxValue === null &&
-    baseline.numeric === null &&
-    sameNaText(sandbox, baseline);
+  const bothEmpty =
+    baseline !== undefined && isEmptyEval(sandbox) && isEmptyEval(baseline);
 
-  if (identicalNa) {
+  if (bothEmpty) {
+    const fail = Boolean(options.failOnNotChecked);
     return {
       name: config.name,
       expression: config.expression,
-      passed: true,
-      status: "MATCH_NA",
+      passed: !fail,
+      status: "NOT_CHECKED",
       sandboxValue: null,
       sandboxText: sandbox.text ?? "n/a",
       baselineValue: null,
@@ -290,7 +317,7 @@ export function evaluateMeasureAssertion(
       deltaAbs: null,
       deltaPct: null,
       rules,
-      failures: [],
+      failures: fail ? ["Measure was empty in both baseline and sandbox (need context)."] : [],
     };
   }
 
@@ -366,15 +393,137 @@ export function evaluateMeasureAssertion(
   };
 }
 
-function sameNaText(left: EvalValue, right: EvalValue): boolean {
-  const normalize = (value: EvalValue): string => {
-    const text = (value.text ?? "").trim();
-    if (!text || text === "-" || /^n\/a$/i.test(text) || /^null$/i.test(text) || /^nan$/i.test(text)) {
-      return "n/a";
-    }
-    return text;
+function evaluationErrorOf(value: EvalValue): string | undefined {
+  if (value.evaluationError) {
+    return value.evaluationError;
+  }
+  if (isObjectIdText(value.text)) {
+    return `Engine returned object id "${value.text}" instead of a cell value.`;
+  }
+  return undefined;
+}
+
+export function evaluateAnchorAssertion(
+  config: AnchorAssertionConfig,
+  sandbox: EvalValue,
+  baseline?: EvalValue,
+): AnchorAssertionResult {
+  const expression =
+    config.expression ??
+    (config.kind === "rowCount" ? `NoOfRows('${config.table}')` : `Sum([${config.field}])`);
+  const rules = describeMeasureRules({
+    name: config.name,
+    expression,
+    ...(config.tolerancePct !== undefined ? { tolerancePct: config.tolerancePct } : {}),
+    ...(config.toleranceAbs !== undefined ? { toleranceAbs: config.toleranceAbs } : {}),
+  });
+  const measure = evaluateMeasureAssertion(
+    {
+      name: config.name,
+      expression,
+      ...(config.tolerancePct !== undefined ? { tolerancePct: config.tolerancePct } : { tolerancePct: 0 }),
+      ...(config.toleranceAbs !== undefined ? { toleranceAbs: config.toleranceAbs } : {}),
+    },
+    sandbox,
+    baseline,
+  );
+  const empty = measure.status === "NOT_CHECKED" || sandbox.numeric === null;
+  const failures = empty
+    ? [sandbox.evaluationError ?? sandbox.error ?? "Anchor did not produce a real number."]
+    : measure.failures;
+  const status: AnchorAssertionResult["status"] =
+    measure.status === "EVAL_ERROR" || empty ? (measure.status === "EVAL_ERROR" ? "EVAL_ERROR" : "FAIL") : measure.passed ? "PASS" : "FAIL";
+  return {
+    name: config.name,
+    kind: config.kind,
+    expression,
+    passed: status === "PASS",
+    status,
+    sandboxValue: sandbox.numeric,
+    ...(baseline !== undefined
+      ? {
+          baselineValue: baseline.numeric,
+          deltaAbs: measure.deltaAbs ?? null,
+          deltaPct: measure.deltaPct ?? null,
+        }
+      : {}),
+    rules,
+    failures: status === "PASS" ? [] : failures,
   };
-  return normalize(left) === normalize(right);
+}
+
+export function evaluateDimensionRows(
+  config: MeasureAssertionConfig,
+  sandboxRows: Array<{ dimension?: string; value: EvalValue }>,
+  baselineRows: Array<{ dimension?: string; value: EvalValue }> | undefined,
+  options: { failOnNotChecked?: boolean; cap: number } ,
+): MeasureAssertionResult {
+  if (sandboxRows.length > options.cap || (baselineRows && baselineRows.length > options.cap)) {
+    return {
+      name: config.name,
+      expression: config.expression,
+      passed: false,
+      status: "FAIL",
+      sandboxValue: null,
+      rules: describeMeasureRules(config),
+      failures: [`Dimension "${config.dimension}" exceeded the cap of ${options.cap} values.`],
+      ...(config.dimension ? { dimension: config.dimension } : {}),
+    };
+  }
+
+  const keys = new Set<string>();
+  for (const row of sandboxRows) {
+    keys.add(row.dimension ?? "");
+  }
+  for (const row of baselineRows ?? []) {
+    keys.add(row.dimension ?? "");
+  }
+
+  const rows: MeasureRowResult[] = [];
+  const failures: string[] = [];
+  for (const key of [...keys].sort()) {
+    const sandbox = sandboxRows.find((row) => (row.dimension ?? "") === key)?.value ?? {
+      numeric: null,
+      text: "-",
+    };
+    const baseline = baselineRows
+      ? (baselineRows.find((row) => (row.dimension ?? "") === key)?.value ?? { numeric: null, text: "-" })
+      : undefined;
+    const compared = evaluateMeasureAssertion(config, sandbox, baseline, options);
+    rows.push({
+      dimensionValue: key,
+      sandboxValue: compared.sandboxValue,
+      ...(compared.baselineValue !== undefined ? { baselineValue: compared.baselineValue } : {}),
+      ...(compared.deltaAbs !== undefined ? { deltaAbs: compared.deltaAbs } : {}),
+      ...(compared.deltaPct !== undefined ? { deltaPct: compared.deltaPct } : {}),
+      status: compared.status,
+      failures: compared.failures,
+    });
+    for (const reason of compared.failures) {
+      failures.push(`${key || "(blank)"}: ${reason}`);
+    }
+  }
+
+  const checked = rows.filter((row) => row.status !== "NOT_CHECKED");
+  const status: MeasureStatus = rows.some((row) => row.status === "EVAL_ERROR")
+    ? "EVAL_ERROR"
+    : failures.length > 0
+      ? "FAIL"
+      : checked.length === 0
+        ? "NOT_CHECKED"
+        : "PASS";
+
+  return {
+    name: config.name,
+    expression: config.expression,
+    passed: status === "PASS" || (status === "NOT_CHECKED" && !options.failOnNotChecked),
+    status,
+    sandboxValue: null,
+    rules: describeMeasureRules(config),
+    failures,
+    ...(config.dimension ? { dimension: config.dimension } : {}),
+    rows,
+  };
 }
 
 function describeMeasureRules(config: MeasureAssertionConfig): string[] {

@@ -180,6 +180,11 @@ if (argv[0] === "app" && argv[1] === "data" && argv[2] === "metadata") {
   process.exit(0);
 }
 
+if (argv[0] === "app" && argv[1] === "variable") {
+  print([]);
+  process.exit(0);
+}
+
 if (argv[0] === "app" && argv[1] === "eval") {
   const expr = argv[2];
   const appId = flag("--app");

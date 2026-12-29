@@ -15,6 +15,7 @@ export interface DataModelField {
   srcTables: string[];
   isSystem: boolean;
   isSynthetic: boolean;
+  tags?: string[];
 }
 
 export interface DataModelMetadata {
@@ -124,11 +125,13 @@ function parseField(entry: unknown): DataModelField | undefined {
     isSyntheticName(name);
   const isSystem =
     readBoolean(record, ["is_system", "isSystem", "qIsSystem"]) ?? isSynthetic;
+  const tags = readStringArray(record, ["tags", "qTags", "qFieldTags"]);
   return {
     name,
     srcTables,
     isSystem,
     isSynthetic,
+    tags,
   };
 }
 
@@ -150,6 +153,7 @@ function parseKeyEntryAsFields(entry: unknown): DataModelField[] {
       srcTables: tables,
       isSystem: isSynthetic,
       isSynthetic,
+      tags: [],
     };
   });
 }

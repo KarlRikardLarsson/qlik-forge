@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
-import { access, readFile } from "node:fs/promises";
+import { access, cp, mkdtemp, readdir, readFile, rm, unlink } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { logLines, reloadApp, type ReloadOptions } from "../build/reload";
 import { safeBuild } from "../build/safeBuild";
@@ -21,23 +22,43 @@ import {
   VerifyConfigError,
 } from "../errors";
 import { discoverDownloadedApps } from "../layout/manifest";
-import { relativeWorkspacePath, toPosixPath } from "../layout/paths";
+import { FORBIDDEN_SRC_FILES, relativeWorkspacePath, toPosixPath } from "../layout/paths";
 import { isAccessDeniedResult } from "../parsers/access";
 import { parseApp, parseAppId } from "../parsers/apps";
 import { parseDataModelMetadata, type DataModelMetadata } from "../parsers/dataModel";
-import { parseEvalOutput, type EvalValue } from "../parsers/eval";
+import { parseEvalOutput, parseEvalRows, type EvalRow, type EvalValue } from "../parsers/eval";
 import type { CliExecutor, DownloadedApp } from "../types";
-import { evaluateMeasureAssertion, evaluateModelHealth } from "./checks";
-import { loadVerifyConfig, type AppVerifyConfig, type LoadedVerifyConfig } from "./config";
+import {
+  evaluateAnchorAssertion,
+  evaluateDimensionRows,
+  evaluateMeasureAssertion,
+  evaluateModelHealth,
+} from "./checks";
+import {
+  DEFAULT_DIMENSION_CAP,
+  loadVerifyConfig,
+  type AnchorAssertionConfig,
+  type AppVerifyConfig,
+  type LoadedVerifyConfig,
+  type MeasureAssertionConfig,
+} from "./config";
 import { copyScriptDataFiles, type CopiedDataFile, type SkippedDataFile } from "./dataFiles";
-import { openEngineEvalSession, type EngineEvalSession } from "./engineEval";
+import { openEngineEvalSession, type EngineEvalOptions, type EngineEvalSession } from "./engineEval";
 import {
   formatVerifySummaryMarkdown,
   type AppVerifyResult,
   type ReloadVerificationResult,
   type VerifyDataReport,
 } from "./summary";
-import { expandDollarSignExpressions, loadAppVariableValues } from "./variables";
+import {
+  copyVariablesToSandbox,
+  expandDollarSignExpressions,
+  loadAppVariableDefinitions,
+  loadAppVariableValues,
+  readLocalSrcVariables,
+  scriptDependsOnVariables,
+  type CopiedVariable,
+} from "./variables";
 
 export interface VerifyDataOptions {
   /** Positional app selector (appId, appName, or path) to verify one app. */
@@ -62,7 +83,16 @@ export interface VerifyDataOptions {
   reloadOptions?: Pick<ReloadOptions, "pollIntervalMs" | "sleep">;
   onProgress?: (message: string) => void;
   /** Test override for KPI evaluation. */
-  evaluateMeasure?: (appId: string, expression: string) => Promise<EvalValue>;
+  evaluateMeasure?: (
+    appId: string,
+    expression: string,
+    options?: EngineEvalOptions,
+  ) => Promise<EvalValue>;
+  evaluateMeasureRows?: (
+    appId: string,
+    expression: string,
+    options?: EngineEvalOptions,
+  ) => Promise<EvalRow[]>;
 }
 
 export async function verifySandboxData(
@@ -250,7 +280,9 @@ async function verifySingleApp(
   };
   let modelHealth: AppVerifyResult["modelHealth"];
   const measures: AppVerifyResult["measures"] = [];
+  const anchors: NonNullable<AppVerifyResult["anchors"]> = [];
   const failures: string[] = [];
+  let copiedVariables: CopiedVariable[] = [];
   let sandboxCleanedUp = false;
   let cleanupError: string | undefined;
   const sandboxKept = Boolean(options.keepSandbox);
@@ -273,13 +305,25 @@ async function verifySingleApp(
     }
 
     const srcDirectory = join(workspaceRoot, app.srcPath);
+    const localVariables = (await pathExists(srcDirectory))
+      ? await readLocalSrcVariables(srcDirectory)
+      : [];
     if (await pathExists(srcDirectory)) {
       options.onProgress?.(`Building app objects into ${sandboxAppName}`);
-      await safeBuild(cli, {
-        appId: sandboxAppId,
-        directory: srcDirectory,
-      });
+      await buildSandboxObjects(cli, sandboxAppId, srcDirectory);
       objectsBuilt = true;
+    }
+
+    const baselineVariables =
+      localVariables.length === 0 && config.baselineAppId
+        ? await loadAppVariableDefinitions(cli, config.baselineAppId)
+        : [];
+    const variablesToCopy = localVariables.length > 0 ? localVariables : baselineVariables;
+    const variableSource: CopiedVariable["source"] = localVariables.length > 0 ? "src" : "baseline";
+    if (variablesToCopy.length > 0 && scriptDependsOnVariables(scriptText, variablesToCopy)) {
+      options.onProgress?.(`Copying ${variablesToCopy.length} app variable(s) into ${sandboxAppName} before reload`);
+      const names = await copyVariablesToSandbox(cli, sandboxAppId, variablesToCopy);
+      copiedVariables = names.map((name) => ({ name, source: variableSource }));
     }
 
     if (scriptText) {
@@ -310,33 +354,69 @@ async function verifySingleApp(
         }
       }
 
+      if (variablesToCopy.length > 0 && copiedVariables.length === 0) {
+        options.onProgress?.(`Copying ${variablesToCopy.length} app variable(s) into ${sandboxAppName}`);
+        const names = await copyVariablesToSandbox(cli, sandboxAppId, variablesToCopy);
+        copiedVariables = names.map((name) => ({ name, source: variableSource }));
+      } else if (variablesToCopy.length > 0) {
+        // Reload recreates script SET/LET variables; copy again so UI variables stay available for KPI eval.
+        const names = await copyVariablesToSandbox(cli, sandboxAppId, variablesToCopy);
+        copiedVariables = names.map((name) => ({ name, source: variableSource }));
+      }
+
+      if (config.anchors.length > 0) {
+        options.onProgress?.(`Checking ${config.anchors.length} anchor(s)`);
+        const baselineMetadata = config.baselineAppId
+          ? await fetchDataModelMetadata(cli, config.baselineAppId)
+          : undefined;
+        for (const anchor of config.anchors) {
+          const result = await evaluateAnchor(
+            cli,
+            sandboxAppId,
+            metadata,
+            baselineMetadata,
+            anchor,
+            config,
+            options,
+          );
+          anchors.push(result);
+          if (result.status === "EVAL_ERROR") {
+            evaluationErrorCount += 1;
+          }
+          for (const reason of result.failures) {
+            failures.push(`Anchor "${result.name}": ${reason}`);
+          }
+        }
+      }
+
       if (config.measures.length > 0) {
         options.onProgress?.(`Evaluating ${config.measures.length} measure(s)`);
-        const sandboxEngine = options.evaluateMeasure
+        const sandboxEngine = options.evaluateMeasure || options.evaluateMeasureRows
           ? undefined
           : await openEngineEvalSession(sandboxAppId, options.env ?? process.env);
         const baselineEngine =
-          !options.evaluateMeasure && config.baselineAppId
+          !options.evaluateMeasure && !options.evaluateMeasureRows && config.baselineAppId
             ? await openEngineEvalSession(config.baselineAppId, options.env ?? process.env)
             : undefined;
         if (sandboxEngine) engineSessions.push(sandboxEngine);
         if (baselineEngine) engineSessions.push(baselineEngine);
 
         for (const measureConfig of config.measures) {
-          const sandboxEval = await evalMeasure(
+          const result = await evaluateConfiguredMeasure(
             cli,
             sandboxAppId,
-            measureConfig.expression,
+            measureConfig,
+            config,
             options,
             sandboxEngine,
+            baselineEngine,
           );
-          const baselineEval = config.baselineAppId
-            ? await evalMeasure(cli, config.baselineAppId, measureConfig.expression, options, baselineEngine)
-            : undefined;
-          const result = evaluateMeasureAssertion(measureConfig, sandboxEval, baselineEval);
           measures.push(result);
           if (result.status === "EVAL_ERROR") {
             evaluationErrorCount += 1;
+          }
+          if (result.status === "NOT_CHECKED" && !config.failOnNotChecked) {
+            continue;
           }
           for (const reason of result.failures) {
             failures.push(`Measure "${result.name}": ${reason}`);
@@ -381,9 +461,13 @@ async function verifySingleApp(
     reload,
     ...(modelHealth ? { modelHealth } : {}),
     measures,
+    ...(anchors.length > 0 ? { anchors } : {}),
+    ...(copiedVariables.length > 0 ? { copiedVariables } : {}),
     ...(dataFilesCopied.length > 0 ? { dataFilesCopied } : {}),
     ...(dataFilesSkipped.length > 0 ? { dataFilesSkipped } : {}),
     ...(evaluationErrorCount > 0 ? { evaluationErrorCount } : {}),
+    notCheckedCount: measures.filter((measure) => measure.status === "NOT_CHECKED").length,
+    checkedMeasureCount: measures.filter((measure) => measure.status !== "NOT_CHECKED").length,
     failures,
   };
 }
@@ -499,16 +583,172 @@ async function fetchDataModelMetadata(
   );
 }
 
+async function buildSandboxObjects(cli: CliExecutor, appId: string, srcDirectory: string): Promise<void> {
+  const entries = await readdir(srcDirectory).catch(() => [] as string[]);
+  const hasForbidden = entries.some((name) =>
+    (FORBIDDEN_SRC_FILES as readonly string[]).includes(name.toLowerCase()),
+  );
+  if (!hasForbidden) {
+    await safeBuild(cli, { appId, directory: srcDirectory });
+    return;
+  }
+  const staged = await mkdtemp(join(tmpdir(), "qlik-forge-verify-src-"));
+  try {
+    await cp(srcDirectory, staged, { recursive: true });
+    for (const name of FORBIDDEN_SRC_FILES) {
+      await unlink(join(staged, name)).catch(() => undefined);
+    }
+    await safeBuild(cli, { appId, directory: staged });
+  } finally {
+    await rm(staged, { recursive: true, force: true });
+  }
+}
+
+async function evaluateAnchor(
+  cli: CliExecutor,
+  sandboxAppId: string,
+  sandboxMetadata: DataModelMetadata,
+  baselineMetadata: DataModelMetadata | undefined,
+  anchor: AnchorAssertionConfig,
+  config: AppVerifyConfig,
+  options: VerifyDataOptions,
+): Promise<ReturnType<typeof evaluateAnchorAssertion>> {
+  if (anchor.kind === "rowCount") {
+    const sandboxRows = sandboxMetadata.tables.find((table) => table.name === anchor.table)?.rowCount;
+    const baselineRows = baselineMetadata?.tables.find((table) => table.name === anchor.table)?.rowCount;
+    return evaluateAnchorAssertion(
+      anchor,
+      sandboxRows === undefined
+        ? { numeric: null, evaluationError: `Sandbox table "${anchor.table}" was not found.` }
+        : { numeric: sandboxRows, text: String(sandboxRows) },
+      config.baselineAppId
+        ? baselineRows === undefined
+          ? { numeric: null, evaluationError: `Baseline table "${anchor.table}" was not found.` }
+          : { numeric: baselineRows, text: String(baselineRows) }
+        : undefined,
+    );
+  }
+  const expression = anchor.expression ?? `Sum([${anchor.field}])`;
+  const sandboxEval = await evalMeasure(cli, sandboxAppId, expression, options);
+  const baselineEval = config.baselineAppId
+    ? await evalMeasure(cli, config.baselineAppId, expression, options)
+    : undefined;
+  return evaluateAnchorAssertion(anchor, sandboxEval, baselineEval);
+}
+
+async function evaluateConfiguredMeasure(
+  cli: CliExecutor,
+  sandboxAppId: string,
+  measureConfig: MeasureAssertionConfig,
+  config: AppVerifyConfig,
+  options: VerifyDataOptions,
+  sandboxEngine?: EngineEvalSession,
+  baselineEngine?: EngineEvalSession,
+): Promise<ReturnType<typeof evaluateMeasureAssertion>> {
+  const evalOptions: EngineEvalOptions = {
+    ...(measureConfig.dimension ? { dimension: measureConfig.dimension } : {}),
+    ...(measureConfig.selections ? { selections: measureConfig.selections } : {}),
+    dimensionCap: measureConfig.dimensionCap ?? DEFAULT_DIMENSION_CAP,
+  };
+  if (measureConfig.dimension) {
+    const sandboxRows = await evalMeasureRows(
+      cli,
+      sandboxAppId,
+      measureConfig.expression,
+      options,
+      sandboxEngine,
+      evalOptions,
+    );
+    const baselineRows = config.baselineAppId
+      ? await evalMeasureRows(
+          cli,
+          config.baselineAppId,
+          measureConfig.expression,
+          options,
+          baselineEngine,
+          evalOptions,
+        )
+      : undefined;
+    return evaluateDimensionRows(measureConfig, sandboxRows, baselineRows, {
+      failOnNotChecked: config.failOnNotChecked,
+      cap: evalOptions.dimensionCap ?? DEFAULT_DIMENSION_CAP,
+    });
+  }
+  const sandboxEval = await evalMeasure(
+    cli,
+    sandboxAppId,
+    measureConfig.expression,
+    options,
+    sandboxEngine,
+    evalOptions,
+  );
+  const baselineEval = config.baselineAppId
+    ? await evalMeasure(cli, config.baselineAppId, measureConfig.expression, options, baselineEngine, evalOptions)
+    : undefined;
+  return evaluateMeasureAssertion(measureConfig, sandboxEval, baselineEval, {
+    failOnNotChecked: config.failOnNotChecked,
+  });
+}
+
+async function evalMeasureRows(
+  cli: CliExecutor,
+  appId: string,
+  expression: string,
+  options: VerifyDataOptions,
+  engine: EngineEvalSession | undefined,
+  evalOptions: EngineEvalOptions,
+): Promise<EvalRow[]> {
+  if (options.evaluateMeasureRows) {
+    try {
+      return await options.evaluateMeasureRows(appId, expression, evalOptions);
+    } catch (error) {
+      return [{ value: { numeric: null, evaluationError: errorMessage(error) } }];
+    }
+  }
+  if (options.evaluateMeasure) {
+    const value = await evalMeasure(cli, appId, expression, options, engine, evalOptions);
+    return [{ value }];
+  }
+  if (engine) {
+    try {
+      return await engine.evalMeasureRows(expression, evalOptions);
+    } catch (error) {
+      return [{ value: { numeric: null, evaluationError: errorMessage(error) } }];
+    }
+  }
+  if (evalOptions.dimension) {
+    let resolved = expression;
+    if (expression.includes("$(")) {
+      const values = await loadAppVariableValues(cli, appId);
+      resolved = expandDollarSignExpressions(expression, values);
+    }
+    const result = await cli.run(
+      appEvalArgs(appId, resolved, {
+        dimension: evalOptions.dimension,
+        ...(evalOptions.selections ? { selections: evalOptions.selections } : {}),
+      }),
+      { timeoutMs: 60_000 },
+    );
+    if (result.exitCode !== 0) {
+      return [{ value: { numeric: null, evaluationError: combinedOutput(result) || `exit ${result.exitCode}` } }];
+    }
+    return parseEvalRows(result.stdout || result.stderr, { dimension: true });
+  }
+  const value = await evalMeasure(cli, appId, expression, options, engine, evalOptions);
+  return [{ value }];
+}
+
 async function evalMeasure(
   cli: CliExecutor,
   appId: string,
   expression: string,
   options: VerifyDataOptions,
   engine?: EngineEvalSession,
+  evalOptions?: EngineEvalOptions,
 ): Promise<EvalValue> {
   if (options.evaluateMeasure) {
     try {
-      return await options.evaluateMeasure(appId, expression);
+      return await options.evaluateMeasure(appId, expression, evalOptions);
     } catch (error) {
       return { numeric: null, evaluationError: errorMessage(error) };
     }
@@ -516,7 +756,7 @@ async function evalMeasure(
 
   if (engine) {
     try {
-      return await engine.evalMeasure(expression);
+      return await engine.evalMeasure(expression, evalOptions);
     } catch (error) {
       return { numeric: null, evaluationError: errorMessage(error) };
     }
@@ -528,7 +768,13 @@ async function evalMeasure(
     resolved = expandDollarSignExpressions(expression, values);
   }
 
-  const result = await cli.run(appEvalArgs(appId, resolved), { timeoutMs: 60_000 });
+  const result = await cli.run(
+    appEvalArgs(appId, resolved, {
+      ...(evalOptions?.dimension ? { dimension: evalOptions.dimension } : {}),
+      ...(evalOptions?.selections ? { selections: evalOptions.selections } : {}),
+    }),
+    { timeoutMs: 60_000 },
+  );
   if (isAccessDeniedResult(result.stdout, result.stderr, result.exitCode)) {
     throw new AccessDeniedError(appId, combinedOutput(result));
   }

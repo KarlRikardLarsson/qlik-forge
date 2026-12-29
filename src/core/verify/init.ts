@@ -26,11 +26,13 @@ import {
   DEFAULT_RELOAD_TIMEOUT_SEC,
   parseVerifyConfig,
   VERIFY_CONFIG_FILE,
+  type AnchorAssertionConfig,
   type AppVerifyConfig,
   type LoadedVerifyConfig,
   type MeasureAssertionConfig,
   type ModelHealthConfig,
 } from "./config";
+import { generateAnchors } from "./anchors";
 
 /**
  * Default percentage drift tolerance assigned to auto-generated Master Measure evals.
@@ -104,6 +106,7 @@ export interface ScannedAppSummary {
   skippedEmptyMeasures: number;
   skippedDuplicateMeasures: number;
   expectedTables: string[];
+  anchors: AnchorAssertionConfig[];
 }
 
 export interface VerifyConfigAppEntry {
@@ -113,8 +116,10 @@ export interface VerifyConfigAppEntry {
   reloadTimeoutSec?: number;
   partial?: boolean;
   debugLimit?: number;
+  failOnNotChecked?: boolean;
   modelHealth?: Partial<ModelHealthConfig>;
   measures?: MeasureAssertionConfig[];
+  anchors?: AnchorAssertionConfig[];
 }
 
 export interface VerifyConfigFileDocument extends VerifyConfigAppEntry {
@@ -151,6 +156,7 @@ interface ScannedAppData {
   skippedEmptyMeasures: number;
   skippedDuplicateMeasures: number;
   expectedTables: string[];
+  anchors: AnchorAssertionConfig[];
 }
 
 export async function initVerifyConfig(
@@ -255,6 +261,7 @@ export async function initVerifyConfig(
       (validated.apps.length === 1 ? validated.apps[0] : undefined);
     const finalMeasures = matchedValidated?.measures.length ?? scanned.measures.length;
     const finalTables = matchedValidated?.modelHealth.expectedTables ?? scanned.expectedTables;
+    const finalAnchors = matchedValidated?.anchors ?? scanned.anchors;
     return {
       app: scanned.target.selector,
       ...(scanned.target.appId ? { appId: scanned.target.appId } : {}),
@@ -267,6 +274,7 @@ export async function initVerifyConfig(
       skippedEmptyMeasures: scanned.skippedEmptyMeasures,
       skippedDuplicateMeasures: scanned.skippedDuplicateMeasures,
       expectedTables: finalTables,
+      anchors: finalAnchors,
     };
   });
 
@@ -364,6 +372,7 @@ export function mergeVerifyConfigs(
       expectedTables: [...entry.modelHealth.expectedTables],
     },
     measures: entry.measures.map((measure) => ({ ...measure })),
+    anchors: entry.anchors.map((anchor) => ({ ...anchor })),
   }));
 
   for (const item of scanned) {
@@ -391,6 +400,15 @@ export function mergeVerifyConfigs(
         }
       }
 
+      const existingAnchors = new Set(current.anchors.map((anchor) => anchor.name.trim().toLowerCase()));
+      for (const anchor of item.anchors) {
+        if (existingAnchors.has(anchor.name.toLowerCase())) {
+          continue;
+        }
+        existingAnchors.add(anchor.name.toLowerCase());
+        current.anchors.push({ ...anchor });
+      }
+
       if (!current.app) {
         current.app = item.target.selector;
       }
@@ -409,11 +427,13 @@ export function mergeVerifyConfigs(
         ...(options.baselineAppId ? { baselineAppId: options.baselineAppId } : {}),
         reloadTimeoutSec: DEFAULT_RELOAD_TIMEOUT_SEC,
         partial: false,
+        failOnNotChecked: false,
         modelHealth: {
           ...DEFAULT_MODEL_HEALTH,
           expectedTables: [...item.expectedTables],
         },
         measures: item.measures.map((measure) => ({ ...measure })),
+        anchors: item.anchors.map((anchor) => ({ ...anchor })),
       });
       stats.set(targetKey(item.target), { added: item.measures.length, preserved: 0 });
     }
@@ -450,7 +470,7 @@ export function formatInitSummary(result: InitVerifyResult): string {
     ].filter(Boolean);
     const skipNote = skippedParts.length > 0 ? ` (${skippedParts.join(", ")})` : "";
     lines.push(
-      `- ${app.appName}${idNote}: ${app.measureCount} measure(s) [source: ${app.measureSource}]${mergeNote}, ${app.expectedTables.length} expected table(s)${skipNote}`,
+      `- ${app.appName}${idNote}: ${app.measureCount} measure(s) [source: ${app.measureSource}]${mergeNote}, ${app.expectedTables.length} expected table(s), ${app.anchors.length} anchor(s)${skipNote}`,
     );
   }
 
@@ -615,9 +635,18 @@ async function scanSingleTarget(
   }
 
   const sanitized = sanitizeMeasures(candidates, tolerancePct);
-  const expectedTables = target.appId
-    ? await scanExpectedTablesViaCli(cli, target.appId)
+  const metadata = target.appId ? await scanMetadataViaCli(cli, target.appId) : undefined;
+  const expectedTables = metadata
+    ? [
+        ...new Set(
+          metadata.tables
+            .filter((table) => !table.isSystem && !table.isSynthetic && !isSyntheticName(table.name))
+            .map((table) => table.name.trim())
+            .filter(Boolean),
+        ),
+      ].sort((left, right) => left.localeCompare(right))
     : [];
+  const anchors = metadata ? generateAnchors(metadata, tolerancePct) : [];
 
   return {
     target,
@@ -626,6 +655,7 @@ async function scanSingleTarget(
     skippedEmptyMeasures: sanitized.skippedEmpty,
     skippedDuplicateMeasures: sanitized.skippedDuplicates,
     expectedTables,
+    anchors,
   };
 }
 
@@ -702,26 +732,15 @@ async function fetchMeasureProperties(
   }
 }
 
-async function scanExpectedTablesViaCli(cli: CliExecutor, appId: string): Promise<string[]> {
+async function scanMetadataViaCli(cli: CliExecutor, appId: string) {
   try {
     const result = await cli.run(appDataMetadataArgs(appId), { timeoutMs: 60_000 });
     if (result.exitCode !== 0) {
-      return [];
+      return undefined;
     }
-    const metadata = parseDataModelMetadata(result.stdout || result.stderr);
-    if (!metadata) {
-      return [];
-    }
-    return [
-      ...new Set(
-        metadata.tables
-          .filter((table) => !table.isSystem && !table.isSynthetic && !isSyntheticName(table.name))
-          .map((table) => table.name.trim())
-          .filter(Boolean),
-      ),
-    ].sort((left, right) => left.localeCompare(right));
+    return parseDataModelMetadata(result.stdout || result.stderr);
   } catch {
-    return [];
+    return undefined;
   }
 }
 
@@ -747,11 +766,13 @@ function buildFreshDocument(
     ...(options.baselineAppId ? { baselineAppId: options.baselineAppId } : {}),
     reloadTimeoutSec: DEFAULT_RELOAD_TIMEOUT_SEC,
     partial: false,
+    failOnNotChecked: false,
     modelHealth: {
       ...DEFAULT_MODEL_HEALTH,
       expectedTables: [...item.expectedTables],
     },
     measures: item.measures.map((measure) => ({ ...measure })),
+    anchors: item.anchors.map((anchor) => ({ ...anchor })),
   }));
   return serializeAppConfigs(entries);
 }
@@ -826,6 +847,12 @@ function toConfigEntry(entry: AppVerifyConfig, includeDefaults: boolean): Verify
   }
 
   result.measures = entry.measures.map((measure) => ({ ...measure }));
+  if (includeDefaults || entry.failOnNotChecked) {
+    result.failOnNotChecked = entry.failOnNotChecked;
+  }
+  if (entry.anchors.length > 0) {
+    result.anchors = entry.anchors.map((anchor) => ({ ...anchor }));
+  }
   return result;
 }
 

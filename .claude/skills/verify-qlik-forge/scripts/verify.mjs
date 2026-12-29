@@ -412,6 +412,17 @@ async function verifyData(t) {
           { name: "Revenue", expression: "Sum(Amount)", tolerancePct: 0, min: 0 },
           { name: "Scaled", expression: "Sum(Amount)*$(vScale)", tolerancePct: 0 },
           { name: "Blank", expression: "NA_KPI", tolerancePct: 0 },
+          {
+            name: "North Revenue",
+            expression: "Sum(Amount)",
+            dimension: "Region",
+            selections: { Region: ["North"] },
+            tolerancePct: 0,
+          },
+        ],
+        anchors: [
+          { name: "Data rows", kind: "rowCount", table: "Data", tolerancePct: 0 },
+          { name: "Sum(Amount)", kind: "sum", field: "Amount", expression: "Sum(Amount)", tolerancePct: 0 },
         ],
       },
       null,
@@ -421,8 +432,8 @@ async function verifyData(t) {
   t.commit();
   await t.edit(
     "qlik cloud/Sales.app.qvs",
-    "LOAD * INLINE [Amount\n1];",
-    "LOAD * INLINE [Amount\n1];\nSET vXLSXfile = 'lib://DataFiles/$1.xlsx';\nLOAD * FROM '$(vXLSXfile(KPI_Structure))' (ooxml, embedded labels);",
+    "LOAD * INLINE [Amount, Region\n1, North];",
+    "LOAD * INLINE [Amount, Region\n1, North];\nSET vXLSXfile = 'lib://DataFiles/$1.xlsx';\nLOAD * FROM '$(vXLSXfile(KPI_Structure))' (ooxml, embedded labels);",
   );
   t.commit();
 
@@ -445,8 +456,13 @@ async function verifyData(t) {
   const scaled = parity.json.data.apps[0].measures.find((measure) => measure.name === "Scaled");
   assert.equal(scaled.sandboxValue, 1);
   const blank = parity.json.data.apps[0].measures.find((measure) => measure.name === "Blank");
-  assert.equal(blank.status, "MATCH_NA");
-  assert.equal(blank.passed, true);
+  assert.equal(blank.status, "NOT_CHECKED");
+  assert.match(parity.stdout, /Checked 3 \/ 4 measures, 1 not checked \(need context\)/);
+  assert.match(JSON.stringify(parity.json.data.apps[0].copiedVariables ?? []), /vScale/);
+  const north = parity.json.data.apps[0].measures.find((measure) => measure.name === "North Revenue");
+  assert.equal(north.status, "PASS");
+  assert.equal(north.rows?.[0]?.sandboxValue, 1);
+  assert.equal(parity.json.data.apps[0].anchors?.every((anchor) => anchor.passed), true);
   assert.match(JSON.stringify(parity.json.data.apps[0].dataFilesCopied ?? []), /KPI_Structure\.xlsx/);
   assert.doesNotMatch(JSON.stringify(parity.json.data.apps[0] ?? {}), /\$1\.xlsx/);
   assert.match(parity.stdout, /KPI_Structure\.xlsx/);
@@ -474,6 +490,28 @@ async function verifyData(t) {
   assert.deepEqual(await leftoverVerifyApps(), []);
   assert.match((await t.cloud("app-sales")).script, /LOAD \* INLINE/);
   assert.ok(!(await t.cloud("app-sales")).script.includes("DRIFT_KPI"), "verify-data must not change the live app script");
+
+  await writeFile(
+    t.path("qlik-forge.verify.json"),
+    JSON.stringify(
+      {
+        app: "Sales",
+        baselineAppId: "app-sales-prod",
+        reloadTimeoutSec: 30,
+        measures: [{ name: "Guid", expression: "GUID_KPI", tolerancePct: 0 }],
+      },
+      null,
+      2,
+    ),
+  );
+  t.commit();
+  const guid = await t.time("verify-data GUID object id is EVAL_ERROR", () =>
+    t.cli("verify-data", "Sales", "--baseline-app", "app-sales-prod", "--json"),
+  );
+  assert.equal(guid.code, 14, guid.stdout || guid.stderr);
+  assert.equal(guid.json.data.apps[0].measures[0].status, "EVAL_ERROR");
+  assert.match(JSON.stringify(guid.json.data.apps[0].measures[0]), /e6fa1028-dc8a-49af-8699-296ea4541b9f|object id|hypercube/i);
+  assert.equal(guid.json.data.apps[0].sandboxCleanedUp, true);
 }
 
 /** The list of spaces: order, counts, icons, and switching tenant. */

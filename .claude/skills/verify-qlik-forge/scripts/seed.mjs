@@ -25,7 +25,7 @@ function content(name) {
     measures: [measure("m-1", "Revenue", "Sum(Amount)"), measure("m-2", "Orders", "Count(OrderId)")],
     dimensions: [dimension("d-1", "Region")],
     objects: { "sheet-1": sheet("sheet-1", `${name} overview`), "sheet-2": sheet("sheet-2", `${name} details`), "sheet-3": sheet("sheet-3", "My scratch", false) },
-    script: `// ${name}\nLOAD * INLINE [Amount\n1];\n`,
+    script: `// ${name}\nLOAD * INLINE [Amount, Region\n1, North];\n`,
     variables: { vScale: "1" },
   };
 }

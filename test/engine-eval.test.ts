@@ -70,11 +70,17 @@ async function startEngineMock(): Promise<{ port: number }> {
               : message.method === "GetLayout"
                 ? {
                     qLayout: {
+                      qInfo: { qId: "e6fa1028-dc8a-49af-8699-296ea4541b9f", qType: "qlik-forge-kpi" },
                       qHyperCube: {
-                        qDataPages: [{ qMatrix: [[{ qText: "1,234.50", qNum: 1234.5 }]] }],
+                        qSize: { qcx: 1, qcy: 0 },
+                        qDataPages: [],
                       },
                     },
                   }
+                : message.method === "GetHyperCubeData"
+                  ? [{ qMatrix: [[{ qText: "1,234.50", qNum: 1234.5 }]] }]
+                : message.method === "ClearAll"
+                  ? true
                 : {};
         socket.write(encodeServerFrame(JSON.stringify({ jsonrpc: "2.0", id: message.id, result })));
       }

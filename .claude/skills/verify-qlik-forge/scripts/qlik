@@ -137,7 +137,7 @@ function run() {
     while (apps.some((entry) => entry.id === `new-${n}`)) n += 1;
     const app = { id: `new-${n}`, name: flag("--attributes-name"), ownerId: userId, spaceId: flag("--attributes-spaceId") };
     writeJson(at("apps.json"), [...apps, app]);
-    writeJson(at(`${app.id}/content.json`), { measures: [], dimensions: [], objects: {}, script: "", variables: { vScale: "1" } });
+    writeJson(at(`${app.id}/content.json`), { measures: [], dimensions: [], objects: {}, script: "", variables: {}, selections: {} });
     return print({ attributes: app });
   }
   if (starts("app rm")) {
@@ -197,30 +197,69 @@ function run() {
     return found ? print(found) : fail(`404 not found: ${text}`);
   }
   if (starts("app data metadata")) {
+    const rows = Math.max(1, parseInlineTables(content.script ?? "").reduce((acc, table) => acc + table.rows.length, 0));
     return print({
-      tables: [{ name: "Data", no_of_rows: 1, no_of_fields: 1, no_of_key_fields: 0, is_system: false, is_loose: false }],
-      fields: [],
+      tables: [{ name: "Data", no_of_rows: rows, no_of_fields: 2, no_of_key_fields: 0, is_system: false, is_loose: false }],
+      fields: [
+        { name: "Amount", src_tables: ["Data"], is_system: false, tags: ["$numeric"] },
+        { name: "Region", src_tables: ["Data"], is_system: false, tags: ["$text"] },
+      ],
     });
   }
   if (starts("app variable ls")) {
-    const variables = content.variables ?? { vScale: "1" };
+    const variables = content.variables ?? {};
     return print(Object.keys(variables).map((name) => ({ qName: name, qInfo: { qId: name } })));
   }
-  if (starts("app variable layout") || starts("app variable properties")) {
-    const variables = content.variables ?? { vScale: "1" };
+  if (starts("app variable properties")) {
+    const variables = content.variables ?? {};
     const name = argv[3];
-    return print({ qName: name, qText: variables[name] ?? "" });
+    return print({ qName: name, qDefinition: String(variables[name] ?? ""), qInfo: { qId: name, qType: "variable" } });
+  }
+  if (starts("app variable layout")) {
+    const variables = content.variables ?? {};
+    const name = argv[3];
+    return print({ qName: name, qText: String(variables[name] ?? "") });
+  }
+  if (starts("app variable set")) {
+    const incoming = JSON.parse(fs.readFileSync(argv[3], "utf8"));
+    const list = Array.isArray(incoming) ? incoming : [incoming];
+    content.variables = content.variables ?? {};
+    for (const item of list) {
+      if (item?.qName) content.variables[item.qName] = item.qDefinition ?? item.qText ?? "";
+    }
+    return writeJson(file, content);
   }
   if (starts("app eval")) {
     const expression = argv[2] ?? "";
-    if (expression.includes("EVAL_CRASH") || /\$\(/.test(expression)) {
+    const variables = content.variables ?? {};
+    if (expression.includes("EVAL_CRASH")) {
       console.error("panic: runtime error: index out of range [0] with length 0");
       process.exit(2);
+    }
+    if (/\$\(/.test(expression)) {
+      const expanded = expandVariables(expression, variables);
+      if (/\$\(/.test(expanded)) {
+        console.error("panic: runtime error: index out of range [0] with length 0");
+        process.exit(2);
+      }
+      return print([{ [expression]: evaluateKpi(content.script ?? "", expanded, content) }]);
+    }
+    if (expression.includes("GUID_KPI")) {
+      return print({
+        qLayout: {
+          qInfo: { qId: "e6fa1028-dc8a-49af-8699-296ea4541b9f", qType: "qlik-forge-kpi" },
+          qHyperCube: { qSize: { qcx: 1, qcy: 0 }, qDataPages: [] },
+        },
+      });
     }
     if (expression.includes("NA_KPI")) {
       return print([{ [expression]: "-" }]);
     }
-    return print([{ [expression]: evaluateKpi(content.script ?? "", expression) }]);
+    const dimension = flag("--dimension");
+    if (dimension) {
+      return print(evaluateDimension(content, expression, dimension, flag("--selections")));
+    }
+    return print([{ [expression]: evaluateKpi(content.script ?? "", expression, content, flag("--selections")) }]);
   }
   if (starts("app object properties")) return print({ qInfo: { qId: argv[3], qType: "appprops" } });
   if (starts("app object ls")) {
@@ -349,8 +388,71 @@ function dataFilesInScript(script) {
   return names;
 }
 
-function evaluateKpi(script, expression) {
+function expandVariables(expression, variables) {
+  let current = String(expression ?? "");
+  for (let pass = 0; pass < 8; pass += 1) {
+    const next = current.replace(/\$\(([A-Za-z_][\w]*)\)/g, (whole, name) =>
+      variables[name] !== undefined ? String(variables[name]) : whole,
+    );
+    if (next === current) return next;
+    current = next;
+  }
+  return current;
+}
+
+function parseSelections(raw) {
+  if (!raw) return {};
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return {};
+  }
+}
+
+function selectedRows(script, selections) {
+  const tables = parseInlineTables(script);
+  const table = tables[0];
+  if (!table) return [];
+  const filters = parseSelections(selections);
+  return table.rows.filter((row) =>
+    Object.entries(filters).every(([field, values]) => values.includes(String(row[field] ?? ""))),
+  );
+}
+
+function evaluateDimension(content, expression, dimension, selections) {
+  const rows = selectedRows(content.script ?? "", selections);
+  const groups = new Map();
+  for (const row of rows) {
+    const key = String(row[dimension] ?? "");
+    groups.set(key, (groups.get(key) ?? 0) + Number(row.Amount ?? 0));
+  }
+  return {
+    qHyperCube: {
+      qDataPages: [
+        {
+          qMatrix: [...groups.entries()].map(([key, value]) => [
+            { qText: key },
+            { qText: String(value), qNum: value },
+          ]),
+        },
+      ],
+    },
+  };
+}
+
+function evaluateKpi(script, expression, content = {}, selections) {
   const expr = String(expression ?? "").trim();
+  const rows = selectedRows(script, selections);
+  const sumField = expr.match(/^Sum\(\s*\[?([#A-Za-z_][\w]*)\]?\s*\)(?:\s*\*\s*([0-9.]+))?$/i);
+  if (sumField) {
+    const total = (rows.length > 0 ? rows : parseInlineTables(script).flatMap((table) => table.rows))
+      .map((row) => row[sumField[1]])
+      .filter((value) => value !== undefined && value !== "")
+      .reduce((acc, value) => acc + Number(value), 0);
+    if (!Number.isFinite(total)) fail(`Non-numeric INLINE values for ${sumField[1]}`);
+    const scaled = total * (sumField[2] ? Number(sumField[2]) : 1);
+    return script.includes("DRIFT_KPI") ? scaled * 2 : scaled;
+  }
   const sum = expr.match(/^Sum\(\s*([A-Za-z_][\w]*)\s*\)(?:\s*\*\s*([0-9.]+))?$/i);
   if (sum) {
     const total = fieldValues(script, sum[1]).reduce((acc, value) => acc + Number(value), 0);

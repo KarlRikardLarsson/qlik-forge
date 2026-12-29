@@ -19,8 +19,8 @@ Commands:
   automations pull [automationId]     Download one automation or every automation
   data-products pull [productId]      Download one data product or every data product
   sandbox <appIdOrName> [--no-reload] Build and reload a personal sandbox copy of the full app
-  verify-data [appIdOrName]           Reload a temporary sandbox app, check model health, and diff KPIs
-  verify-data init [flags]            Scan apps for Master Measures and scaffold qlik-forge.verify.json
+  verify-data [appIdOrName]           Reload a temporary sandbox app, check model health, anchors, and diff KPIs
+  verify-data init [flags]            Scan apps for Master Measures and anchors; scaffold qlik-forge.verify.json
   agents init                         Add instructions for AI agents to this repository
 
 Global flags:

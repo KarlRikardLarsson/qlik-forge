@@ -109,7 +109,7 @@ qlik-forge verify-data init --space <spaceId> --tolerance-pct 0.5
 qlik-forge verify-data init --merge
 ```
 
-By default, generated Master Measure assertions use `tolerancePct: 0` (exact KPI parity). You can adjust `tolerancePct`, `toleranceAbs`, `min`, `max`, or `expectedTables` per measure/app, and re-running with `--merge` preserves your customizations.
+By default, generated Master Measure assertions use `tolerancePct: 0` (exact KPI parity). `verify-data init` also writes anchor checks: one row-count assertion per user table, and `Sum()` of numeric fact fields (`#Amount`, or fields tagged `$numeric`). Existing configs pick those anchors up with `verify-data init --merge`. You can adjust `tolerancePct`, `toleranceAbs`, `min`, `max`, `dimension`, `selections`, `failOnNotChecked`, or `expectedTables` per measure/app, and re-running with `--merge` preserves your customizations.
 
 Example `qlik-forge.verify.json` at the repository root:
 
@@ -123,9 +123,15 @@ Example `qlik-forge.verify.json` at the repository root:
     "requireNonEmptyTables": true,
     "expectedTables": ["Orders", "Customers"]
   },
+  "failOnNotChecked": false,
+  "anchors": [
+    { "name": "Orders rows", "kind": "rowCount", "table": "Orders", "tolerancePct": 0 },
+    { "name": "Sum(#Amount)", "kind": "sum", "field": "#Amount", "expression": "Sum([#Amount])", "tolerancePct": 0 }
+  ],
   "measures": [
     { "name": "Total Revenue", "expression": "Sum(Revenue)", "tolerancePct": 1.0, "min": 0 },
-    { "name": "Order Count", "expression": "Count(DISTINCT OrderID)", "toleranceAbs": 50, "min": 1 }
+    { "name": "Order Count", "expression": "Count(DISTINCT OrderID)", "toleranceAbs": 50, "min": 1 },
+    { "name": "Revenue by Year", "expression": "Sum(Revenue)", "dimension": "Year", "selections": { "Region": ["North"] }, "tolerancePct": 0 }
   ]
 }
 ```
@@ -137,4 +143,12 @@ Environment-specific IDs can be supplied via GitHub Secrets or Repository Variab
 | `QLIK_SANDBOX_SPACE_ID` | `--sandbox-space <id>` | Shared space for the temporary sandbox app (defaults to personal space) |
 | `QLIK_BASELINE_APP_ID` | `--baseline-app <id>` | Baseline prod/test app ID for before/after KPI comparison (optional) |
 
-Before reload, `verify-data` copies every `lib://DataFiles/` file named in the load script from the baseline app's space DataFiles connection into the sandbox space. It expands static `SET`/`LET` values and `$(variable)` / `$(variable(arg))` paths, and resolves `$1`..`$9` from `CALL` sites when the arguments are static. A path that stays dynamic is skipped with a warning, using a prefix glob when that is specific enough. A statically known file that is missing from the baseline space is also a warning; reload still fails if the file is required. The summary lists the files it copied and skipped. KPI values come from an Engine session hypercube with no dimensions, so `$(variable)` expansions match a KPI object. When baseline and sandbox both evaluate to the same non-numeric value, the row is `n/a = n/a` and counts as a match. A crash while evaluating one measure is `EVAL_ERROR`, not data drift.
+Before reload, `verify-data` copies every `lib://DataFiles/` file named in the load script from the baseline app's space DataFiles connection into the sandbox space. It expands static `SET`/`LET` values and `$(variable)` / `$(variable(arg))` paths, and resolves `$1`..`$9` from `CALL` sites when the arguments are static. A path that stays dynamic is skipped with a warning, using a prefix glob when that is specific enough. A statically known file that is missing from the baseline space is also a warning; reload still fails if the file is required. The summary lists the files it copied and skipped.
+
+App variables are copied into the sandbox from `apps/<App>/src/variables.json` when that file is present, otherwise from the baseline app. Copy happens before reload when the load script references those variables, and again before KPI evaluation. The summary lists the copied names.
+
+KPI values come from an Engine session hypercube. Evaluation reads the numeric or text cell, never a session object id. A GUID or other non-value is `EVAL_ERROR`, not drift. Optional per-measure `dimension` evaluates one row per field value (capped, default 50) and compares row by row. Optional `selections` applies field values in the session before that measure runs.
+
+Anchor checks compare table row counts and `Sum()` of numeric fact fields. They do not depend on master measures.
+
+When baseline and sandbox are both empty, the row is `NOT_CHECKED` (need context). That is neither a pass nor a fail unless `failOnNotChecked` is true (default false). The summary reports `Checked N / M measures, K not checked (need context)`. The job passes only when every checked KPI and every anchor passes. A crash while evaluating one measure is `EVAL_ERROR`, not data drift.

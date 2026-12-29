@@ -1,12 +1,20 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { parseEvalOutput, type EvalValue } from "../parsers/eval";
+import { parseEvalOutput, parseEvalRows, type EvalRow, type EvalValue } from "../parsers/eval";
 import { asRecord } from "../parsers/json";
+import { DEFAULT_DIMENSION_CAP } from "./config";
 import { openJsonRpcSocket, type JsonRpcSocket } from "./wsClient";
 
+export interface EngineEvalOptions {
+  dimension?: string;
+  selections?: Record<string, string[]>;
+  dimensionCap?: number;
+}
+
 export interface EngineEvalSession {
-  evalMeasure(expression: string): Promise<EvalValue>;
+  evalMeasure(expression: string, options?: EngineEvalOptions): Promise<EvalValue>;
+  evalMeasureRows(expression: string, options?: EngineEvalOptions): Promise<EvalRow[]>;
   close(): Promise<void>;
 }
 
@@ -193,16 +201,25 @@ class EngineSession implements EngineEvalSession {
     return session;
   }
 
-  async evalMeasure(expression: string): Promise<EvalValue> {
+  async evalMeasure(expression: string, options: EngineEvalOptions = {}): Promise<EvalValue> {
+    const rows = await this.evalMeasureRows(expression, options);
+    return rows[0]?.value ?? { numeric: null, evaluationError: "Engine evaluation returned no rows." };
+  }
+
+  async evalMeasureRows(expression: string, options: EngineEvalOptions = {}): Promise<EvalRow[]> {
+    await this.applySelections(options.selections);
     const qDef = expression.trim().startsWith("=") ? expression.trim() : `=${expression.trim()}`;
+    const cap = options.dimensionCap ?? DEFAULT_DIMENSION_CAP;
+    const width = options.dimension ? 2 : 1;
+    const height = options.dimension ? cap + 1 : 1;
     const created = asRecord(
       await this.rpc(this.docHandle, "CreateSessionObject", [
         {
           qInfo: { qType: "qlik-forge-kpi" },
           qHyperCubeDef: {
-            qDimensions: [],
+            qDimensions: options.dimension ? [{ qDef: { qFieldDefs: [options.dimension] } }] : [],
             qMeasures: [{ qDef: { qDef } }],
-            qInitialDataFetch: [{ qTop: 0, qLeft: 0, qWidth: 1, qHeight: 1 }],
+            qInitialDataFetch: [{ qTop: 0, qLeft: 0, qWidth: width, qHeight: height }],
             qSuppressZero: false,
             qSuppressMissing: false,
           },
@@ -211,16 +228,57 @@ class EngineSession implements EngineEvalSession {
     );
     const handle = Number(asRecord(created?.qReturn)?.qHandle);
     if (!Number.isFinite(handle)) {
-      return { numeric: null, evaluationError: "Engine CreateSessionObject did not return a handle." };
+      return [{ value: { numeric: null, evaluationError: "Engine CreateSessionObject did not return a handle." } }];
     }
     try {
       const layout = await this.rpc(handle, "GetLayout", []);
-      return parseEvalOutput(JSON.stringify(layout), expression);
+      let payload: unknown = layout;
+      const parsedRows = parseEvalRows(JSON.stringify(layout), { dimension: Boolean(options.dimension) });
+      const missingCell = parsedRows.every(
+        (row) => row.value.numeric === null && Boolean(row.value.evaluationError),
+      );
+      if (missingCell) {
+        const data = await this.rpc(handle, "GetHyperCubeData", [
+          "/qHyperCubeDef",
+          [{ qTop: 0, qLeft: 0, qWidth: width, qHeight: height }],
+        ]);
+        payload = data;
+      }
+      const rows = parseEvalRows(JSON.stringify(payload), { dimension: Boolean(options.dimension) });
+      if (!options.dimension) {
+        const value = parseEvalOutput(JSON.stringify(payload), expression);
+        return [{ value: value.evaluationError && rows[0] ? rows[0].value : value }];
+      }
+      return rows;
     } finally {
       await this.rpc(this.docHandle, "DestroySessionObject", [
         asRecord(created?.qReturn)?.qGenericId ?? "",
       ]).catch(() => undefined);
+      await this.clearSelections();
     }
+  }
+
+  private async applySelections(selections?: Record<string, string[]>): Promise<void> {
+    if (!selections) {
+      return;
+    }
+    for (const [field, values] of Object.entries(selections)) {
+      const fieldHandle = Number(
+        asRecord(asRecord(await this.rpc(this.docHandle, "GetField", [field]))?.qReturn)?.qHandle,
+      );
+      if (!Number.isFinite(fieldHandle)) {
+        throw new Error(`Engine GetField did not return a handle for ${field}.`);
+      }
+      await this.rpc(fieldHandle, "SelectValues", [
+        values.map((value) => ({ qText: value, qIsNumeric: false })),
+        false,
+        false,
+      ]);
+    }
+  }
+
+  private async clearSelections(): Promise<void> {
+    await this.rpc(this.docHandle, "ClearAll", [false]).catch(() => undefined);
   }
 
   async close(): Promise<void> {

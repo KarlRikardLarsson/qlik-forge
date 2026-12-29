@@ -81,6 +81,39 @@ describe("verification config parsing", () => {
         expectedTables: [],
       },
       measures: [{ name: "Revenue", expression: "Sum(Revenue)", tolerancePct: 1.5, min: 0 }],
+      failOnNotChecked: false,
+      anchors: [],
+    });
+  });
+
+  it("parses dimension, selections, anchors, and failOnNotChecked", () => {
+    const loaded = parseVerifyConfig(
+      JSON.stringify({
+        failOnNotChecked: true,
+        anchors: [{ name: "Orders rows", kind: "rowCount", table: "Orders", tolerancePct: 0 }],
+        measures: [
+          {
+            name: "Revenue",
+            expression: "Sum(Revenue)",
+            dimension: "Year",
+            dimensionCap: 10,
+            selections: { Region: ["North"] },
+          },
+        ],
+      }),
+    );
+    expect(loaded.apps[0]).toMatchObject({
+      failOnNotChecked: true,
+      anchors: [{ name: "Orders rows", kind: "rowCount", table: "Orders", tolerancePct: 0 }],
+      measures: [
+        {
+          name: "Revenue",
+          expression: "Sum(Revenue)",
+          dimension: "Year",
+          dimensionCap: 10,
+          selections: { Region: ["North"] },
+        },
+      ],
     });
   });
 
@@ -140,6 +173,13 @@ describe("verification config parsing", () => {
     expect(() =>
       parseVerifyConfig(JSON.stringify({ measures: [{ name: "Rev", expression: "Sum(x)", min: 10, max: 5 }] })),
     ).toThrow(VerifyConfigError);
+    expect(() =>
+      parseVerifyConfig(JSON.stringify({ measures: [{ name: "Rev", expression: "Sum(x)", selections: { Year: "2026" } }] })),
+    ).toThrow(VerifyConfigError);
+    expect(() => parseVerifyConfig(JSON.stringify({ anchors: [{ name: "Rows", kind: "rowCount" }] }))).toThrow(
+      VerifyConfigError,
+    );
+    expect(() => parseVerifyConfig(JSON.stringify({ failOnNotChecked: "yes" }))).toThrow(VerifyConfigError);
 
     const root = await mkdtemp(join(tmpdir(), "qlik-forge-missing-cfg-"));
     temps.push(root);
@@ -167,8 +207,8 @@ describe("data model metadata and eval parsers", () => {
         { name: "$Syn 1 Table", rowCount: 50, fieldCount: 3, keyFieldCount: 2, isSystem: true, isSynthetic: true, isLoose: false },
       ],
       fields: [
-        { name: "CustomerID", srcTables: ["Orders", "Customers"], isSystem: false, isSynthetic: false },
-        { name: "$Syn 1", srcTables: ["Orders", "Customers"], isSystem: true, isSynthetic: true },
+        { name: "CustomerID", srcTables: ["Orders", "Customers"], isSystem: false, isSynthetic: false, tags: [] },
+        { name: "$Syn 1", srcTables: ["Orders", "Customers"], isSystem: true, isSynthetic: true, tags: [] },
       ],
     });
   });
@@ -209,6 +249,32 @@ describe("data model metadata and eval parsers", () => {
     expect(parseEvalOutput('[{"Sum(Bad)": "-"}]', "Sum(Bad)").numeric).toBeNull();
     expect(parseEvalOutput('[{"Sum(Bad)": "NaN"}]', "Sum(Bad)").numeric).toBeNull();
     expect(parseEvalOutput("").numeric).toBeNull();
+  });
+
+  it("reads the hypercube cell value and never a session object id", () => {
+    const guid = "e6fa1028-dc8a-49af-8699-296ea4541b9f";
+    expect(
+      parseEvalOutput(
+        JSON.stringify({
+          qLayout: {
+            qInfo: { qId: guid, qType: "qlik-forge-kpi" },
+            qHyperCube: { qDataPages: [{ qMatrix: [[{ qText: "1,234.50", qNum: 1234.5 }]] }] },
+          },
+        }),
+      ),
+    ).toEqual({ numeric: 1234.5, text: "1,234.50" });
+
+    const leaked = parseEvalOutput(
+      JSON.stringify({
+        qLayout: {
+          qInfo: { qId: guid, qType: "qlik-forge-kpi" },
+          qHyperCube: { qSize: { qcx: 1, qcy: 0 }, qDataPages: [] },
+        },
+      }),
+    );
+    expect(leaked.numeric).toBeNull();
+    expect(leaked.text).not.toBe(guid);
+    expect(leaked.evaluationError ?? leaked.error ?? "").toMatch(/hypercube|object id|proper value|EVAL_ERROR/i);
   });
 });
 
@@ -674,6 +740,7 @@ describe("verify-data init measure scanning, sanitization, and merging", () => {
               { name: "Customers", no_of_rows: 50, is_system: false },
               { name: "$Syn 1 Table", no_of_rows: 5, is_system: true, is_synthetic: true },
             ],
+            fields: [{ name: "#Amount", src_tables: ["Orders"], is_system: false, tags: ["$numeric"] }],
           }),
         };
       }
@@ -709,6 +776,11 @@ describe("verify-data init measure scanning, sanitization, and merging", () => {
       measures: [
         { name: "Total Revenue", expression: "Sum(Revenue)", tolerancePct: 0 },
         { name: "Orders", expression: "Count(DISTINCT OrderID)", tolerancePct: 0 },
+      ],
+      anchors: [
+        { name: "Customers rows", kind: "rowCount", table: "Customers", tolerancePct: 0 },
+        { name: "Orders rows", kind: "rowCount", table: "Orders", tolerancePct: 0 },
+        { name: "Sum(#Amount)", kind: "sum", field: "#Amount", expression: "Sum([#Amount])", tolerancePct: 0 },
       ],
     });
   });

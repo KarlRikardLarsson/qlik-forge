@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Make `qlik-forge verify-data` KPI checks meaningful: copy app variables from `src/` or the baseline app into the sandbox, read hypercube cell values instead of session object ids, add table-row and numeric-field anchors, support per-measure `dimension` and `selections`, and report empty-in-both measures as `NOT_CHECKED` instead of a pass.
 - Fix `qlik-forge verify-data` DataFiles copy for load scripts that build `lib://DataFiles/` paths from `$1`..`$9` parameters or `$(variable)` expansion, as in `SET vXLSXfile = 'lib://DataFiles/$1.xlsx'` and `FROM '$(vXLSXfile(KPI_Structure))'`. Unresolved dynamic paths and statically named files missing from the baseline space are warnings, and the summary lists copied and skipped files.
 
 ## 0.21.0

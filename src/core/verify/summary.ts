@@ -1,4 +1,5 @@
-import type { MeasureAssertionResult, ModelHealthResult } from "./checks";
+import type { AnchorAssertionResult, MeasureAssertionResult, ModelHealthResult } from "./checks";
+import type { CopiedVariable } from "./variables";
 
 export interface ReloadVerificationResult {
   passed: boolean;
@@ -24,9 +25,13 @@ export interface AppVerifyResult {
   reload: ReloadVerificationResult;
   modelHealth?: ModelHealthResult;
   measures: MeasureAssertionResult[];
+  anchors?: AnchorAssertionResult[];
+  copiedVariables?: CopiedVariable[];
   dataFilesCopied?: Array<{ name: string; sourceId: string; alreadyPresent: boolean }>;
   dataFilesSkipped?: Array<{ name: string; reason: string }>;
   evaluationErrorCount?: number;
+  notCheckedCount?: number;
+  checkedMeasureCount?: number;
   failures: string[];
 }
 
@@ -95,6 +100,18 @@ function formatAppSection(app: AppVerifyResult): string {
     const count = app.evaluationErrorCount ?? 0;
     lines.push(`- **Evaluation errors:** ${count} evaluation error${count === 1 ? "" : "s"}`);
   }
+  if (app.copiedVariables && app.copiedVariables.length > 0) {
+    const names = app.copiedVariables.map((variable) => variable.name).join(", ");
+    const source = app.copiedVariables[0]?.source === "src" ? "src/" : "baseline app";
+    lines.push(`- **Variables copied:** ${names} (from ${source})`);
+  }
+  if (app.measures.length > 0) {
+    const checked = app.checkedMeasureCount ?? app.measures.filter((measure) => measure.status !== "NOT_CHECKED").length;
+    const notChecked = app.notCheckedCount ?? app.measures.filter((measure) => measure.status === "NOT_CHECKED").length;
+    lines.push(
+      `- **KPI checks:** Checked ${checked} / ${app.measures.length} measures, ${notChecked} not checked (need context)`,
+    );
+  }
 
   if (!app.reload.passed && app.reload.log.length > 0) {
     const tail = app.reload.log.slice(-LOG_TAIL_LINES).join("\n");
@@ -147,6 +164,37 @@ function formatAppSection(app: AppVerifyResult): string {
     }
   }
 
+  if (app.anchors && app.anchors.length > 0) {
+    lines.push("");
+    lines.push("### Anchors");
+    lines.push("");
+    lines.push("| Anchor | Expression | Baseline | Sandbox | Delta | Delta % | Rules | Status |");
+    lines.push("| --- | --- | ---: | ---: | ---: | ---: | --- | --- |");
+    for (const anchor of app.anchors) {
+      const baselineDisplay = formatOptionalNumber(anchor.baselineValue, undefined, Boolean(app.baselineAppId));
+      const sandboxDisplay = formatValue(anchor.sandboxValue);
+      const deltaAbsDisplay = formatSignedOptional(anchor.deltaAbs);
+      const deltaPctDisplay = formatDeltaPct({
+        ...anchor,
+        passed: anchor.passed,
+        sandboxValue: anchor.sandboxValue,
+        rules: anchor.rules,
+        failures: anchor.failures,
+        status: anchor.status === "PASS" ? "PASS" : anchor.status === "EVAL_ERROR" ? "EVAL_ERROR" : "FAIL",
+      });
+      const ruleDisplay = anchor.rules.length > 0 ? escapeCell(anchor.rules.join(", ")) : "info";
+      const statusDisplay =
+        anchor.status === "EVAL_ERROR"
+          ? `EVAL_ERROR (${escapeCell(anchor.failures.join(" "))})`
+          : anchor.passed
+            ? "PASS"
+            : `FAIL (${escapeCell(anchor.failures.join(" "))})`;
+      lines.push(
+        `| ${escapeCell(anchor.name)} | \`${escapeCodeCell(anchor.expression)}\` | ${baselineDisplay} | ${sandboxDisplay} | ${deltaAbsDisplay} | ${deltaPctDisplay} | ${ruleDisplay} | ${statusDisplay} |`,
+      );
+    }
+  }
+
   if (app.measures.length > 0) {
     lines.push("");
     lines.push("### KPI / Measure Comparison");
@@ -160,8 +208,8 @@ function formatAppSection(app: AppVerifyResult): string {
       const deltaPctDisplay = formatDeltaPct(measure);
       const ruleDisplay = measure.rules.length > 0 ? escapeCell(measure.rules.join(", ")) : "info";
       const statusDisplay =
-        measure.status === "MATCH_NA"
-          ? "PASS (n/a = n/a)"
+        measure.status === "NOT_CHECKED"
+          ? "NOT_CHECKED (need context)"
           : measure.status === "EVAL_ERROR"
             ? `EVAL_ERROR (${escapeCell(measure.failures.join(" "))})`
             : measure.passed
