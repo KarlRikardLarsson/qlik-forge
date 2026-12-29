@@ -8,6 +8,8 @@ Work with Qlik Cloud apps as files in git, from VS Code or Cursor. Download an a
 
 Qlik Forge runs [`qlik-cli`](https://qlik.dev/toolkits/qlik-cli/) for you. If you mainly edit load scripts, [Qlik for VS Code](https://marketplace.visualstudio.com/items?itemName=QlikTechInc.qlik-code) may be enough. The two work side by side.
 
+How this repository measures success: [docs/project-goals.md](docs/project-goals.md).
+
 ## Install
 
 Run one command. It downloads the latest [release](https://github.com/KarlRikardLarsson/qlik-forge/releases/latest) and installs it in VS Code.

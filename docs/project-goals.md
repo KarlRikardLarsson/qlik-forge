@@ -1,0 +1,69 @@
+# Project goals
+
+How this repository and each subsystem measure success. "Done" is a number an agent can check.
+
+Local commands were run on Qlik Forge 0.20.0 (`e16916e`) from the repository root on Node 22 after `npm ci --no-audit --no-fund`. GitHub numbers were refreshed on 2026-12-29 after `docs: add design principles (#56)` landed on `main` at `37c77e4` (121 CI runs, 57 pull requests, 0 issues). That merge changed documentation only, so the local command results still apply.
+
+A current value of `not measurable yet` means this checkout cannot produce the number. The cell says what would make it measurable. Do not invent a substitute.
+
+The owner's aim is a software factory colleagues drive from Google Chat: agents pick up requests, open pull requests, and the owner merges. Factory rows below use GitHub, which is what this repository records today.
+
+## Goals
+
+| Subsystem | Metric | How to measure | Current | Target |
+| --- | --- | --- | --- | --- |
+| Whole project | CI jobs green on `main` | GitHub check runs on `main`: `test and package (node 20)`, `typecheck, lint, audit and test (node 24)`, `e2e eval (8 journeys)` in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | 3/3 success on `37c77e4` ([CI run](https://github.com/KarlRikardLarsson/qlik-forge/actions/runs/52472286969), 82s) | 3/3 success |
+| Whole project | Unit tests passing | `npm test` | 339/339 tests, 38/38 files, 0 failed | 0 failed; every test passes |
+| Whole project | Typecheck | `npm run typecheck` | exit 0 | exit 0 |
+| Whole project | Lint warnings | `npm run lint` (`eslint src test --max-warnings=0`) | exit 0, 0 warnings | exit 0, 0 warnings |
+| VS Code extension | Contributed commands registered, with no orphan registrations | `npx vitest run test/extension-manifest.test.ts` (reads `package.json` `contributes.commands` and `registerCommands`) | 26 commands in the manifest; test passed as part of `npm test` | test passes; every contributed command is registered |
+| VS Code extension | Packaged extension journeys that drive the editor | `npm run eval:e2e` journeys `browse`, `setup`, `connected`, `yourself`, `download`, `build`, `sandbox` (CI job `e2e eval (8 journeys)`) | 7/7 of those journeys passed in the local 8/8 run | 7/7 pass |
+| Agent CLI | `qlik-forge --help` exit code | `npm run compile && node dist/cli.js --help` | exit 0 | exit 0 |
+| Agent CLI | Unknown-command exit code | `node dist/cli.js not-a-command` | exit 2 (`Unknown command: not-a-command`) | exit 2 |
+| Agent CLI | Guardrail exit codes 0–14 covered | `npx vitest run test/exit-codes.test.ts test/qlik-forge-cli.test.ts test/check.test.ts test/compare-cloud.test.ts test/verify-data-e2e.test.ts test/personal-sandbox.test.ts` | tests passed as part of `npm test`; `src/cli/exitCodes.ts` defines 0–14 | those tests pass; documented codes stay 0–14 |
+| Agent CLI | Simulated CLI journey | `npm run eval:e2e -- cli` | PASS (35.9s) | PASS |
+| Safe Build / deploy | Safe Build unit tests | `npx vitest run test/safe-build-reload.test.ts test/preflight.test.ts` | passed as part of `npm test` | those tests pass |
+| Safe Build / deploy | Simulated Safe Build journey | `npm run eval:e2e -- build` | PASS (49.7s) | PASS |
+| Safe Build / deploy | Live Safe Build or deploy against a real Qlik Cloud tenant | A job that runs Safe Build or the generated deploy workflow with real `QLIK_*` secrets and records success/fail | not measurable yet here: this environment has no Qlik tenant or secrets. Make it measurable with a CI job in an app repository's generated `qlik-deploy.yml` (or a scheduled job) that records deploy success | job exists and reports a pass rate; target 100% of deploys on `main` succeed |
+| Generated GitHub deploy workflow | Generator and local workflow-step tests | `npx vitest run test/github-deploy-workflow.test.ts test/deploy-workflow-run.test.ts test/deploy-setup.test.ts` | passed as part of `npm test` | those tests pass |
+| Generated GitHub deploy workflow | Live `qlik-deploy.yml` runs on GitHub | GitHub Actions on an app repository that merged the generated workflow | not measurable yet here: this repository has no `qlik-deploy.yml` and no Qlik secrets. Make it measurable by installing the workflow in an app repository and reading that repository's Actions pass rate | workflow installed; PR `pr-check` and `main` deploy jobs succeed |
+| verify-data | Simulated sandbox reload, model health, and KPI checks | `npx vitest run test/verify-data-unit.test.ts test/verify-data-e2e.test.ts` | passed as part of `npm test` (exit 14 on verification failure is asserted in `test/verify-data-e2e.test.ts`) | those tests pass |
+| verify-data | Live sandbox reload, model health, KPI diff vs baseline, within tolerance | `qlik-forge verify-data --json` (or the generated workflow job `verify-data`) against a real tenant with `qlik-forge.verify.json` | not measurable yet here: needs a real Qlik tenant, qlik-cli auth, and `qlik-forge.verify.json`. Default generated tolerance is `tolerancePct` 0 (`DEFAULT_TOLERANCE_PCT` in `src/core/verify/init.ts`). Make it measurable with the opt-in `verify-data` job in the generated deploy workflow, with Qlik secrets and a baseline app id | job runs on app-repo PRs; exit 0; every configured KPI stays within its tolerance |
+| E2E eval | Simulated journeys passed | `npm run eval:e2e` (CI job `e2e eval (8 journeys)`). Scorecard: evidence `summary.md` / `results.json` | 8/8 passed, wall time 59.2s, simulated latency 150ms | 8/8 pass |
+| E2E eval | E2E wall time | same run, `Wall time` in `summary.md` | 59.2s locally | ≤ 120s locally with tools already installed; CI job stays under its 15 minute timeout |
+| Security / supply chain | Unallowlisted moderate/high/critical advisories | `npm run audit` (`scripts/audit.mjs`) | exit 0; 0 unallowlisted; 6 documented allowlist exceptions. Raw `npm audit --json` reported 5 high findings, all in the allowlisted `@vscode/vsce` / cheerio / domutils chain | 0 unallowlisted; 0 stale allowlist rows |
+| Packaging / release | Packaged `.vsix` size | `npm run package` then `stat` the `qlik-forge-*.vsix` file | 174049 bytes (169.97 KiB). GitHub Release `v0.20.0` asset `qlik-forge.vsix` is the same 174049 bytes | ≤ 204800 bytes (200 KiB) |
+| Packaging / release | Release workflow | GitHub Actions workflow `Release` (`.github/workflows/release.yml`) | 28/28 completed runs success; latest `v0.20.0` published 2026-12-28 | 100% of release runs for a new `package.json` version succeed and attach `qlik-forge.vsix` |
+| Packaging / release | `main` CI on push | GitHub Actions workflow `CI`, `event=push`, `branch=main` | 49/49 success | 100% success |
+| Factory / delivery | Pull-request CI pass rate | GitHub Actions workflow `CI`, `event=pull_request`. Pass rate = success / completed runs excluding `cancelled`. In-progress runs are left out | 68/70 = 97.1% (2 failures, later fixed on the same PRs; 1 cancelled). Including cancelled as not-success: 68/71 = 95.8% | 100% of non-cancelled pull-request CI runs succeed |
+| Factory / delivery | Merged PRs whose head commit CI succeeded | For each merged PR, CI run on `pull_request.head.sha` | 49/49 merged PRs | 100% |
+| Factory / delivery | Time from PR open to green CI on the merged head commit | Merged PR `created_at` → successful CI `updated_at` on `head.sha` | median 0.6 min, p90 3.45 min, max 4366.7 min (PR #45, Release 0.19.0, sat open). 47/49 merged PRs ≤ 5 min | median ≤ 15 min; p90 ≤ 60 min |
+| Factory / delivery | Time from PR open to merge | Merged PR `created_at` → `merged_at` | median 3.3 min, p90 50.0 min, max 4368.7 min (PR #45). 46/49 merged PRs ≤ 60 min | median ≤ 60 min; p90 ≤ 24 h |
+| Factory / delivery | Time from issue to green PR | GitHub issue `created_at` → first successful CI on a PR that closes that issue | not measurable yet: this repository has 0 GitHub issues (`GET /search/issues?q=repo:KarlRikardLarsson/qlik-forge+is:issue` returned 0). Make it measurable by filing each colleague request as a GitHub issue (or mirroring Google Chat requests to issues) and requiring PRs to say `Fixes #N` | once measurable: median ≤ 24 h from issue open to green CI on the closing PR |
+| Factory / delivery | Google Chat request → agent PR → owner merge | A log of Chat requests, the PR each agent opened, and whether the owner merged it | not measurable yet: this repository has no Google Chat integration and no request log. Make it measurable by recording each Chat request as a GitHub issue (or a checked-in request log) with the PR URL | once measurable: 100% of accepted Chat requests have a linked PR; owner-merge time tracked with the PR rows above |
+
+## How to refresh the current column
+
+Run these from the repository root. Fill a cell only with the command's output.
+
+```bash
+npm ci --no-audit --no-fund
+npm test
+npm run typecheck
+npm run lint
+npm run audit
+npm run eval:e2e:setup    # once per machine
+npm run eval:e2e
+npm run package
+node dist/cli.js --help
+node dist/cli.js not-a-command
+```
+
+GitHub factory numbers: list workflow runs for `ci.yml` and `release.yml`, list pull requests, and search issues. Recompute pass rates and times from those timestamps. Do not copy a previous current value forward without re-running the measurement.
+
+## What this checkout cannot measure
+
+- Real Qlik Cloud: sign-in, reload engines, live Safe Build, live deploy, and live `verify-data` (sandbox reload, model health, KPI diff vs baseline, tolerance). The simulated harness never points at a real tenant.
+- Desktop VS Code, Cursor, Windows, and macOS. E2E uses code-server.
+- Google Chat intake. No Chat app or request log lives in this repository yet.
+- Issue-to-PR cycle time. There are no GitHub issues to join to pull requests.
