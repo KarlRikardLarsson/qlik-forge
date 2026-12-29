@@ -478,11 +478,6 @@ class EngineSession implements EngineEvalSession {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        try {
-          this.socket.close();
-        } catch {
-          // Already closed.
-        }
         reject(new Error(`Engine ${method} timed out after ${this.rpcTimeoutMs}ms.`));
       }, this.rpcTimeoutMs);
       this.pending.set(id, {

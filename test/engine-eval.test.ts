@@ -78,6 +78,28 @@ describe("Engine session hypercube KPI evaluation", () => {
     await session!.close();
   });
 
+  it("reads a GetTablesAndKeys reply that arrives in websocket fragments", async () => {
+    const { port } = await startEngineMock({ fragmentTablesAndKeys: true });
+    const home = await mkdtemp(join(tmpdir(), "qlik-forge-engine-"));
+    temps.push(home);
+    await mkdir(home, { recursive: true });
+    await writeFile(
+      join(home, "contexts.yml"),
+      `current-context: local\ncontexts:\n  local:\n    server: http://127.0.0.1:${port}\n    api-key: test-token\n`,
+      "utf8",
+    );
+
+    const session = await openEngineEvalSession("app-1", {
+      QLIK_CLI_USER_HOME_DIR: home,
+    });
+    expect(session).toBeDefined();
+    const metadata = await session!.getDataModelMetadata();
+    expect(metadata.tables).toEqual([
+      expect.objectContaining({ name: "Orders", rowCount: 100 }),
+    ]);
+    await session!.close();
+  });
+
   it("fails with a clear message when the Engine never answers a websocket call", async () => {
     const { port } = await startEngineMock({ hangAfterOpen: true });
     const home = await mkdtemp(join(tmpdir(), "qlik-forge-engine-"));
@@ -103,7 +125,7 @@ describe("Engine session hypercube KPI evaluation", () => {
 });
 
 async function startEngineMock(
-  options: { tablesAndKeys?: boolean; hangAfterOpen?: boolean } = {},
+  options: { tablesAndKeys?: boolean; hangAfterOpen?: boolean; fragmentTablesAndKeys?: boolean } = {},
 ): Promise<{ port: number }> {
   const server = createServer();
   const sockets = new Set<Socket>();
@@ -166,7 +188,14 @@ async function startEngineMock(
                 : message.method === "ClearAll"
                   ? true
                 : {};
-        socket.write(encodeServerFrame(JSON.stringify({ jsonrpc: "2.0", id: message.id, result })));
+        const reply = JSON.stringify({ jsonrpc: "2.0", id: message.id, result });
+        if (options.fragmentTablesAndKeys && message.method === "GetTablesAndKeys") {
+          for (const frame of encodeServerFragments(reply)) {
+            socket.write(frame);
+          }
+          continue;
+        }
+        socket.write(encodeServerFrame(reply));
       }
     });
   });
@@ -182,16 +211,29 @@ async function startEngineMock(
   return { port };
 }
 
-function encodeServerFrame(text: string): Buffer {
+function encodeServerFragments(text: string): Buffer[] {
   const payload = Buffer.from(text, "utf8");
+  const mid = Math.max(1, Math.floor(payload.length / 2));
+  return [
+    encodeServerFramePayload(payload.subarray(0, mid), 0x1, false),
+    encodeServerFramePayload(payload.subarray(mid), 0x0, true),
+  ];
+}
+
+function encodeServerFrame(text: string): Buffer {
+  return encodeServerFramePayload(Buffer.from(text, "utf8"), 0x1, true);
+}
+
+function encodeServerFramePayload(payload: Buffer, opcode: number, fin: boolean): Buffer {
+  const first = (fin ? 0x80 : 0) | opcode;
   if (payload.length < 126) {
     const header = Buffer.alloc(2);
-    header[0] = 0x81;
+    header[0] = first;
     header[1] = payload.length;
     return Buffer.concat([header, payload]);
   }
   const header = Buffer.alloc(4);
-  header[0] = 0x81;
+  header[0] = first;
   header[1] = 126;
   header.writeUInt16BE(payload.length, 2);
   return Buffer.concat([header, payload]);

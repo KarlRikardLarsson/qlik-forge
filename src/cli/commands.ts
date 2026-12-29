@@ -30,6 +30,7 @@ import type { BatchSummary, CliExecutor } from "../core/types";
 import { resolveSandboxApp, testInPersonalSandbox } from "../core/sandbox/personal";
 import { formatInitSummary, initVerifyConfig } from "../core/verify/init";
 import { verifySandboxData } from "../core/verify/sandboxVerify";
+import type { VerifyDataReport } from "../core/verify/summary";
 import { formatWorkspace } from "../core/unbuild/format";
 import { cleanUnbuild } from "../core/unbuild/pipeline";
 import { defaultGitRunner, type GitRunner } from "../core/unbuild/gitCheck";
@@ -422,19 +423,29 @@ async function runVerifyData({ parsed, cli, workspaceRoot }: Context): Promise<O
   const reloadTimeoutSec = parsePositiveNumberFlag(parsed.reloadTimeoutSec, "--reload-timeout");
   const debugLimit = parsePositiveIntFlag(parsed.debugLimit, "--debug-limit");
 
-  const report = await verifySandboxData(cli, workspaceRoot, {
-    appSelector: parsed.positionals[0],
-    configPath: parsed.verifyConfig,
-    sandboxSpaceId: parsed.sandboxSpaceId,
-    baselineAppId: parsed.baselineAppId,
-    keepSandbox: parsed.keepSandbox,
-    onProgress: (message) => {
+  let report: VerifyDataReport;
+  try {
+    report = await verifySandboxData(cli, workspaceRoot, {
+      appSelector: parsed.positionals[0],
+      configPath: parsed.verifyConfig,
+      sandboxSpaceId: parsed.sandboxSpaceId,
+      baselineAppId: parsed.baselineAppId,
+      keepSandbox: parsed.keepSandbox,
+      onProgress: (message) => {
+        process.stderr.write(`${message}\n`);
+      },
+      ...(reloadTimeoutSec !== undefined ? { reloadTimeoutSec } : {}),
+      ...(parsed.partial ? { partial: true } : {}),
+      ...(debugLimit !== undefined ? { debugLimit } : {}),
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (/verify-data timed out after/.test(message)) {
       process.stderr.write(`${message}\n`);
-    },
-    ...(reloadTimeoutSec !== undefined ? { reloadTimeoutSec } : {}),
-    ...(parsed.partial ? { partial: true } : {}),
-    ...(debugLimit !== undefined ? { debugLimit } : {}),
-  });
+      process.exit(1);
+    }
+    throw error;
+  }
 
   await writeSummaryOutput(workspaceRoot, report.markdown, parsed.summaryFile);
 
