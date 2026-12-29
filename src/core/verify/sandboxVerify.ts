@@ -870,10 +870,49 @@ async function evaluateConfiguredMeasure(
   const baselineEval = config.baselineAppId
     ? await evalMeasure(cli, config.baselineAppId, measureConfig.expression, options, baselineEngine, evalOptions)
     : undefined;
-  return evaluateMeasureAssertion(measureConfig, sandboxEval, baselineEval, {
+  const scalar = evaluateMeasureAssertion(measureConfig, sandboxEval, baselineEval, {
     failOnNotChecked: config.failOnNotChecked,
     ...(reason ? { notCheckedReason: reason } : {}),
   });
+  const rowDimension = rowContextDimension(measureConfig.expression);
+  if (
+    scalar.status === "NOT_CHECKED" &&
+    rowDimension &&
+    (sandboxEngine || baselineEngine || options.evaluateMeasureRows)
+  ) {
+    const rowOptions = { ...evalOptions, dimension: rowDimension };
+    const sandboxRows = await evalMeasureRows(
+      cli,
+      sandboxAppId,
+      measureConfig.expression,
+      options,
+      sandboxEngine,
+      rowOptions,
+    );
+    const baselineRows = config.baselineAppId
+      ? await evalMeasureRows(
+          cli,
+          config.baselineAppId,
+          measureConfig.expression,
+          options,
+          baselineEngine,
+          rowOptions,
+        )
+      : undefined;
+    return evaluateDimensionRows({ ...measureConfig, dimension: rowDimension }, sandboxRows, baselineRows, {
+      failOnNotChecked: config.failOnNotChecked,
+      cap: rowOptions.dimensionCap ?? DEFAULT_DIMENSION_CAP,
+      ...(reason ? { notCheckedReason: reason } : {}),
+    });
+  }
+  return scalar;
+}
+
+function rowContextDimension(expression: string): string | undefined {
+  if (/\[Structure Line Unique\]/i.test(expression) || /\[Structure Line\]/i.test(expression)) {
+    return "Structure Line";
+  }
+  return undefined;
 }
 
 async function evalMeasureRows(
@@ -908,13 +947,7 @@ async function evalMeasureRows(
       const values = await loadAppVariableValues(cli, appId);
       resolved = expandDollarSignExpressions(expression, values);
     }
-    const result = await cli.run(
-      appEvalArgs(appId, resolved, {
-        dimension: evalOptions.dimension,
-        ...(evalOptions.selections ? { selections: evalOptions.selections } : {}),
-      }),
-      { timeoutMs: 60_000 },
-    );
+    const result = await runAppEval(cli, appId, resolved, evalOptions);
     if (result.exitCode !== 0) {
       return [{ value: { numeric: null, evaluationError: combinedOutput(result) || `exit ${result.exitCode}` } }];
     }
@@ -943,12 +976,10 @@ async function evalMeasure(
   if (engine) {
     try {
       const engineValue = await engine.evalMeasure(expression, evalOptions);
-      if (engineValue.numeric !== null && engineValue.numeric !== 0 && !engineValue.evaluationError) {
+      if (engineValue.numeric !== null && !engineValue.evaluationError) {
         return engineValue;
       }
-      if (engineValue.numeric === 0 && !engineValue.evaluationError) {
-        // A published baseline session can open without data and report 0; confirm with CLI eval.
-      } else if (engineValue.numeric !== null && !engineValue.evaluationError) {
+      if (!engineValue.evaluationError && engineValue.text && engineValue.text !== "-") {
         return engineValue;
       }
     } catch {
@@ -975,13 +1006,7 @@ async function evalMeasure(
 
   const cliExpression = expressionNeedsVariableValues(resolved) ? expression : resolved;
 
-  const result = await cli.run(
-    appEvalArgs(appId, cliExpression, {
-      ...(evalOptions?.dimension ? { dimension: evalOptions.dimension } : {}),
-      ...(evalOptions?.selections ? { selections: evalOptions.selections } : {}),
-    }),
-    { timeoutMs: 60_000 },
-  );
+  const result = await runAppEval(cli, appId, cliExpression, evalOptions);
   if (isAccessDeniedResult(result.stdout, result.stderr, result.exitCode)) {
     throw new AccessDeniedError(appId, combinedOutput(result));
   }
@@ -993,6 +1018,32 @@ async function evalMeasure(
     };
   }
   return parseEvalOutput(result.stdout || result.stderr, cliExpression);
+}
+
+async function runAppEval(
+  cli: CliExecutor,
+  appId: string,
+  expression: string,
+  evalOptions?: EngineEvalOptions,
+): Promise<Awaited<ReturnType<CliExecutor["run"]>>> {
+  const withSelections = appEvalArgs(appId, expression, {
+    ...(evalOptions?.dimension ? { dimension: evalOptions.dimension } : {}),
+    ...(evalOptions?.selections ? { selections: evalOptions.selections } : {}),
+  });
+  const result = await cli.run(withSelections, { timeoutMs: 60_000 });
+  if (
+    evalOptions?.selections &&
+    result.exitCode !== 0 &&
+    /unknown flag:\s*--selections/i.test(combinedOutput(result))
+  ) {
+    return cli.run(
+      appEvalArgs(appId, expression, {
+        ...(evalOptions.dimension ? { dimension: evalOptions.dimension } : {}),
+      }),
+      { timeoutMs: 60_000 },
+    );
+  }
+  return result;
 }
 
 async function loadVariableValuesForEval(

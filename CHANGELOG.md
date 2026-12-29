@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Make `qlik-forge verify-data` compare master measures under the same evaluation context in the baseline app and the sandbox: apply a default bookmark when one exists, otherwise configured or discovered `Select*` island selections, then let variables expand in the engine. `verify-data init` records those island defaults. Empty measures stay `NOT_CHECKED` only with a printed reason.
+- Make `qlik-forge verify-data` compare master measures under the same evaluation context in the baseline app and the sandbox: apply a default bookmark when one exists, otherwise configured or discovered `Select*` island selections, then let variables expand in the engine. `verify-data init` records those island defaults. Empty measures stay `NOT_CHECKED` only with a printed reason. Measures that are blank at grand total but defined per `Structure Line` are compared row by row. `qlik app eval --selections` is skipped when qlik-cli 4.1.0 does not support that flag.
 
 ## 0.21.1
 
