@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fix `qlik-forge verify-data` against a live tenant: close qlik-cli stdin in the generated GitHub workflow so empty Actions stdin is not read as a JSON body; copy `lib://DataFiles/` files from the baseline app space into the sandbox space before reload; evaluate KPIs through an Engine session hypercube with no dimensions (falling back to variable expansion plus `qlik app eval`); treat identical non-numeric baseline and sandbox values as `n/a = n/a`; and report a measure evaluation crash as `EVAL_ERROR` instead of data drift.
+
 ## 0.20.0
 
 - Add `qlik-forge verify-data`: opt-in sandbox data verification configured by `qlik-forge.verify.json`. It creates a temporary sandbox app, builds and reloads the local load script and objects, checks data model health (synthetic keys, circular loops, empty tables, and expected tables), evaluates KPI measures against bounds, tolerances, and an optional baseline app, and deletes the temporary app afterwards. Exits with code `14` when verification fails, and writes Markdown or `--json` summaries.

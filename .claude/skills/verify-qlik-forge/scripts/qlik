@@ -69,6 +69,46 @@ function run() {
   if (starts("user me") && tenant.clientId) return print({ id: "bot-1", subject: `qlikbot\\${tenant.clientId}` });
   if (starts("user me")) return print({ id: "user-1", subject: "auth0|user-1", name: "Demo User" });
   if (starts("space ls")) return print(spaces);
+  if (starts("data-file connection ls")) {
+    const spaceId = flag("--spaceId");
+    const personal = argv.includes("--personal") || !spaceId;
+    const connections = readJson(at("data-file-connections.json"), []);
+    return print(
+      connections.filter((entry) => (personal && !spaceId ? !entry.spaceId : !spaceId || entry.spaceId === spaceId)),
+    );
+  }
+  if (starts("data-file ls")) {
+    const files = readJson(at("data-files.json"), []);
+    const name = flag("--name");
+    const connectionId = flag("--connectionId");
+    const all = argv.includes("--includeAllSpaces");
+    return print(
+      files.filter((file) => {
+        if (name && file.name !== name && file.baseName !== name) return false;
+        if (!all && connectionId && file.connectionId !== connectionId) return false;
+        if (!all && !connectionId && file.spaceId) return false;
+        return true;
+      }),
+    );
+  }
+  if (starts("data-file create")) {
+    const files = readJson(at("data-files.json"), []);
+    const sourceId = flag("--sourceId");
+    const source = files.find((file) => file.id === sourceId);
+    if (!source) fail(`404 data file not found: ${sourceId}`);
+    const connectionId = flag("--connectionId");
+    const connections = readJson(at("data-file-connections.json"), []);
+    const connection = connections.find((entry) => entry.id === connectionId) ?? connections.find((entry) => !entry.spaceId);
+    const copy = {
+      id: `file-${files.length + 1}`,
+      name: flag("--name") || source.name,
+      baseName: flag("--name") || source.baseName,
+      spaceId: connection?.spaceId,
+      connectionId: connection?.id,
+    };
+    writeJson(at("data-files.json"), [...files.filter((file) => !(file.name === copy.name && file.connectionId === copy.connectionId)), copy]);
+    return print(copy);
+  }
   if (starts("license overview")) return print({ product: "Qlik Cloud Analytics Premium" });
   if (starts("item ls")) return print({ data: [{ resourceId: "dp-1", name: "Sales Data", resourceType: "dataproduct" }] });
   if (starts("raw get data-governance") || starts("data-governance data-product ls")) return fail("404 not found");
@@ -95,9 +135,9 @@ function run() {
   if (starts("app create")) {
     let n = 1;
     while (apps.some((entry) => entry.id === `new-${n}`)) n += 1;
-    const app = { id: `new-${n}`, name: flag("--attributes-name"), ownerId: userId };
+    const app = { id: `new-${n}`, name: flag("--attributes-name"), ownerId: userId, spaceId: flag("--attributes-spaceId") };
     writeJson(at("apps.json"), [...apps, app]);
-    writeJson(at(`${app.id}/content.json`), { measures: [], dimensions: [], objects: {}, script: "" });
+    writeJson(at(`${app.id}/content.json`), { measures: [], dimensions: [], objects: {}, script: "", variables: { vScale: "1" } });
     return print({ attributes: app });
   }
   if (starts("app rm")) {
@@ -118,11 +158,30 @@ function run() {
   if (starts("reload get")) {
     const reload = readJson(at(`reloads/${argv[2]}.json`));
     writeJson(at(`reloads/${reload.id}.json`), { ...reload, polls: reload.polls + 1 });
-    const broken = readJson(at(`${reload.appId}/content.json`)).script.includes("FAIL_RELOAD");
+    const content = readJson(at(`${reload.appId}/content.json`));
+    const app = apps.find((entry) => entry.id === reload.appId);
+    const missing = missingDataFile(content.script ?? "", app?.spaceId, readJson(at("data-files.json"), []));
+    const broken = (content.script ?? "").includes("FAIL_RELOAD") || Boolean(missing);
     const status = reload.polls === 0 ? "RELOADING" : broken ? "FAILED" : "SUCCEEDED";
-    return print({ id: reload.id, appId: reload.appId, status, log: "short summary" });
+    return print({
+      id: reload.id,
+      appId: reload.appId,
+      status,
+      errorMessage: missing ? `Cannot open file: 'lib://DataFiles/${missing}' (Connector error: File not found)` : undefined,
+      log: "short summary",
+    });
   }
-  if (starts("raw get")) return print("Started loading data\nError: FAIL_RELOAD is not a statement");
+  if (starts("raw get")) {
+    const reloadId = String(argv[2] ?? "").split("/").pop();
+    const reload = reloadId ? readJson(at(`reloads/${reloadId}.json`), undefined) : undefined;
+    const app = reload ? apps.find((entry) => entry.id === reload.appId) : undefined;
+    const content = app ? readJson(at(`${app.id}/content.json`), { script: "" }) : { script: "" };
+    const missing = missingDataFile(content.script ?? "", app?.spaceId, readJson(at("data-files.json"), []));
+    if (missing) {
+      return print(`Started loading data\nError: Cannot open file: 'lib://DataFiles/${missing}' (Connector error: File not found)`);
+    }
+    return print("Started loading data\nError: FAIL_RELOAD is not a statement");
+  }
 
   // Everything below works on one app.
   const id = starts("app get") ? argv[2] : (flag("--app") ?? flag("--appId"));
@@ -143,8 +202,24 @@ function run() {
       fields: [],
     });
   }
+  if (starts("app variable ls")) {
+    const variables = content.variables ?? { vScale: "1" };
+    return print(Object.keys(variables).map((name) => ({ qName: name, qInfo: { qId: name } })));
+  }
+  if (starts("app variable layout") || starts("app variable properties")) {
+    const variables = content.variables ?? { vScale: "1" };
+    const name = argv[3];
+    return print({ qName: name, qText: variables[name] ?? "" });
+  }
   if (starts("app eval")) {
-    const expression = argv[2];
+    const expression = argv[2] ?? "";
+    if (expression.includes("EVAL_CRASH") || /\$\(/.test(expression)) {
+      console.error("panic: runtime error: index out of range [0] with length 0");
+      process.exit(2);
+    }
+    if (expression.includes("NA_KPI")) {
+      return print([{ [expression]: "-" }]);
+    }
     return print([{ [expression]: evaluateKpi(content.script ?? "", expression) }]);
   }
   if (starts("app object properties")) return print({ qInfo: { qId: argv[3], qType: "appprops" } });
@@ -237,13 +312,22 @@ function fieldValues(script, field) {
  * Sum() reads INLINE numbers. A DRIFT_KPI marker doubles Sum() so a script
  * change shows up as a baseline delta. Count() counts INLINE values.
  */
+function missingDataFile(script, spaceId, files) {
+  const match = String(script).match(/lib:\/\/DataFiles\/([^\]'"\r\n;]+)/i);
+  if (!match) return undefined;
+  const name = match[1];
+  const found = files.find((file) => file.name === name && (spaceId ? file.spaceId === spaceId : !file.spaceId));
+  return found ? undefined : name;
+}
+
 function evaluateKpi(script, expression) {
   const expr = String(expression ?? "").trim();
-  const sum = expr.match(/^Sum\(\s*([A-Za-z_][\w]*)\s*\)$/i);
+  const sum = expr.match(/^Sum\(\s*([A-Za-z_][\w]*)\s*\)(?:\s*\*\s*([0-9.]+))?$/i);
   if (sum) {
     const total = fieldValues(script, sum[1]).reduce((acc, value) => acc + Number(value), 0);
     if (!Number.isFinite(total)) fail(`Non-numeric INLINE values for ${sum[1]}`);
-    return script.includes("DRIFT_KPI") ? total * 2 : total;
+    const scaled = total * (sum[2] ? Number(sum[2]) : 1);
+    return script.includes("DRIFT_KPI") ? scaled * 2 : scaled;
   }
   const count = expr.match(/^Count\(\s*(DISTINCT\s+)?([A-Za-z_][\w]*|\*)\s*\)$/i);
   if (count) {

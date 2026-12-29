@@ -233,6 +233,54 @@ export function appEvalArgs(appId: string, expression: string): string[] {
   return args;
 }
 
+export function appVariableListArgs(appId: string): string[] {
+  const args = ["app", "variable", "ls", "--app", appId, "--json"];
+  assertNoDataFlagAbsent(args);
+  return args;
+}
+
+export function appVariableLayoutArgs(name: string, appId: string): string[] {
+  const args = ["app", "variable", "layout", name, "--app", appId, "--json"];
+  assertNoDataFlagAbsent(args);
+  return args;
+}
+
+export function dataFileConnectionListArgs(spaceId?: string): string[] {
+  const args = ["data-file", "connection", "ls", "--json"];
+  if (spaceId) {
+    args.push("--spaceId", spaceId);
+  } else {
+    args.push("--personal");
+  }
+  return args;
+}
+
+export function dataFileListArgs(options: {
+  name?: string;
+  connectionId?: string;
+  includeAllSpaces?: boolean;
+}): string[] {
+  const args = ["data-file", "ls", "--json", "--limit", LIST_LIMIT];
+  if (options.includeAllSpaces) {
+    args.push("--includeAllSpaces");
+  }
+  if (options.connectionId) {
+    args.push("--connectionId", options.connectionId);
+  }
+  if (options.name) {
+    args.push("--name", options.name);
+  }
+  return args;
+}
+
+export function dataFileCreateCopyArgs(name: string, sourceId: string, connectionId?: string): string[] {
+  const args = ["data-file", "create", "--name", name, "--sourceId", sourceId];
+  if (connectionId) {
+    args.push("--connectionId", connectionId);
+  }
+  return args;
+}
+
 export interface AppReloadFlags {
   limit?: number;
   partial?: boolean;

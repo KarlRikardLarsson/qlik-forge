@@ -26,6 +26,7 @@ function content(name) {
     dimensions: [dimension("d-1", "Region")],
     objects: { "sheet-1": sheet("sheet-1", `${name} overview`), "sheet-2": sheet("sheet-2", `${name} details`), "sheet-3": sheet("sheet-3", "My scratch", false) },
     script: `// ${name}\nLOAD * INLINE [Amount\n1];\n`,
+    variables: { vScale: "1" },
   };
 }
 
@@ -61,6 +62,20 @@ export async function seed(dir, { extraSpaces = 12 } = {}) {
   for (const host of [DEMO, OTHER]) {
     await write(`${host}/spaces.json`, spaces);
     await write(`${host}/apps.json`, apps);
+    await write(`${host}/data-file-connections.json`, [
+      { id: "conn-personal", qName: "DataFiles" },
+      { id: "conn-s-prod", qName: "DataFiles", spaceId: "s-prod", space: "s-prod" },
+      { id: "conn-s-dev", qName: "DataFiles", spaceId: "s-dev", space: "s-dev" },
+    ]);
+    await write(`${host}/data-files.json`, [
+      {
+        id: "file-kpi-prod",
+        name: "KPI_Structure.xlsx",
+        baseName: "KPI_Structure.xlsx",
+        spaceId: "s-prod",
+        connectionId: "conn-s-prod",
+      },
+    ]);
     for (const app of apps) {
       await write(`${host}/${app.id}/content.json`, content(app.name));
     }

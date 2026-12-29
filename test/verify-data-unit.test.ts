@@ -391,6 +391,7 @@ describe("Markdown summary formatting", () => {
               name: "North|South Revenue",
               expression: "Sum({<Region={'North|South'}>} Revenue)",
               passed: false,
+              status: "FAIL",
               sandboxValue: 950,
               baselineValue: 1000,
               deltaAbs: -50,

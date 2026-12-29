@@ -24,10 +24,13 @@ export interface ModelHealthResult {
   totalRows: number;
 }
 
+export type MeasureStatus = "PASS" | "FAIL" | "MATCH_NA" | "EVAL_ERROR";
+
 export interface MeasureAssertionResult {
   name: string;
   expression: string;
   passed: boolean;
+  status: MeasureStatus;
   sandboxValue: number | null;
   sandboxText?: string;
   baselineValue?: number | null;
@@ -240,7 +243,57 @@ export function evaluateMeasureAssertion(
   const rules = describeMeasureRules(config);
   const failures: string[] = [];
 
+  if (sandbox.evaluationError || baseline?.evaluationError) {
+    if (sandbox.evaluationError) {
+      failures.push(`Evaluation error: ${sandbox.evaluationError}`);
+    }
+    if (baseline?.evaluationError) {
+      failures.push(`Evaluation error: ${baseline.evaluationError}`);
+    }
+    return {
+      name: config.name,
+      expression: config.expression,
+      passed: false,
+      status: "EVAL_ERROR",
+      sandboxValue: sandbox.numeric,
+      sandboxText: sandbox.text,
+      ...(baseline !== undefined
+        ? {
+            baselineValue: baseline.numeric,
+            baselineText: baseline.text,
+            deltaAbs: null,
+            deltaPct: null,
+          }
+        : {}),
+      rules,
+      failures,
+    };
+  }
+
   const sandboxValue = sandbox.numeric;
+  const identicalNa =
+    baseline !== undefined &&
+    sandboxValue === null &&
+    baseline.numeric === null &&
+    sameNaText(sandbox, baseline);
+
+  if (identicalNa) {
+    return {
+      name: config.name,
+      expression: config.expression,
+      passed: true,
+      status: "MATCH_NA",
+      sandboxValue: null,
+      sandboxText: sandbox.text ?? "n/a",
+      baselineValue: null,
+      baselineText: baseline?.text ?? "n/a",
+      deltaAbs: null,
+      deltaPct: null,
+      rules,
+      failures: [],
+    };
+  }
+
   if (sandboxValue === null) {
     failures.push(sandbox.error ?? "Sandbox expression did not evaluate to a finite number.");
   }
@@ -297,6 +350,7 @@ export function evaluateMeasureAssertion(
     name: config.name,
     expression: config.expression,
     passed: failures.length === 0,
+    status: failures.length === 0 ? "PASS" : "FAIL",
     sandboxValue,
     sandboxText: sandbox.text,
     ...(baseline !== undefined
@@ -310,6 +364,17 @@ export function evaluateMeasureAssertion(
     rules,
     failures,
   };
+}
+
+function sameNaText(left: EvalValue, right: EvalValue): boolean {
+  const normalize = (value: EvalValue): string => {
+    const text = (value.text ?? "").trim();
+    if (!text || text === "-" || /^n\/a$/i.test(text) || /^null$/i.test(text) || /^nan$/i.test(text)) {
+      return "n/a";
+    }
+    return text;
+  };
+  return normalize(left) === normalize(right);
 }
 
 function describeMeasureRules(config: MeasureAssertionConfig): string[] {

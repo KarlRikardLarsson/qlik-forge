@@ -87,7 +87,7 @@ function assertSafeBuildWorkflow(yaml: string): void {
   expect(yaml).toContain("--dimensions");
   expect(yaml).toContain("--objects");
   expect(yaml).toContain('qlik app ls --name "$APP_ID"');
-  expect(yaml).toContain('if ! STRAY_OUT="$(./qlik app ls --name "$APP_ID" --json --limit 100 2>&1)"');
+  expect(yaml).toContain('if ! STRAY_OUT="$(./qlik app ls --name "$APP_ID" --json --limit 100 </dev/null 2>&1)"');
   expect(yaml).toContain("aborting stray-app check");
   expect(yaml).toContain("Access Denied");
   expect(yaml).not.toContain("--config");
@@ -106,7 +106,8 @@ function assertVerifyDataWorkflow(yaml: string): void {
   expect(yaml).toContain("qlik-forge.verify.json");
   expect(yaml).toContain("QLIK_SANDBOX_SPACE_ID");
   expect(yaml).toContain("QLIK_BASELINE_APP_ID");
-  expect(yaml).toContain('cli.js verify-data --qlik "$PWD/qlik" --summary-file "$GITHUB_STEP_SUMMARY"');
+  expect(yaml).toContain('cli.js verify-data --qlik "$PWD/qlik" --summary-file "$GITHUB_STEP_SUMMARY" </dev/null');
+  expect(yaml).toContain("./qlik context use qlik-forge-ci </dev/null");
 }
 
 function assertAutoPublishWorkflow(yaml: string): void {

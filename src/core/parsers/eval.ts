@@ -4,6 +4,8 @@ export interface EvalValue {
   numeric: number | null;
   text?: string;
   error?: string;
+  /** Set when qlik-cli or the Engine crashed instead of returning a value. */
+  evaluationError?: string;
 }
 
 /**
@@ -57,6 +59,11 @@ function extractFromJson(payload: unknown, expression?: string): EvalValue {
     return { numeric: null, error: "Unexpected output shape from qlik app eval." };
   }
 
+  const layout = asRecord(record.qLayout);
+  if (layout) {
+    return extractFromJson(layout, expression);
+  }
+
   const hyperCubeCell = extractHyperCubeCell(record);
   if (hyperCubeCell !== undefined) {
     return extractCell(hyperCubeCell);
@@ -92,6 +99,10 @@ function extractFromJson(payload: unknown, expression?: string): EvalValue {
 
 function extractHyperCubeCell(record: Record<string, unknown>): Record<string, unknown> | undefined {
   const hyperCube = asRecord(record.qHyperCube) ?? record;
+  const grandTotal = Array.isArray(hyperCube.qGrandTotalRow) ? hyperCube.qGrandTotalRow : undefined;
+  if (grandTotal && grandTotal.length > 0) {
+    return asRecord(grandTotal[0]);
+  }
   const pages = Array.isArray(hyperCube.qDataPages) ? hyperCube.qDataPages : undefined;
   const firstPage = pages && pages.length > 0 ? asRecord(pages[0]) : undefined;
   const matrix = Array.isArray(firstPage?.qMatrix)

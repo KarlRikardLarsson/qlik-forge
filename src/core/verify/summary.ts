@@ -24,6 +24,8 @@ export interface AppVerifyResult {
   reload: ReloadVerificationResult;
   modelHealth?: ModelHealthResult;
   measures: MeasureAssertionResult[];
+  dataFilesCopied?: Array<{ name: string; sourceId: string; alreadyPresent: boolean }>;
+  evaluationErrorCount?: number;
   failures: string[];
 }
 
@@ -76,6 +78,16 @@ function formatAppSection(app: AppVerifyResult): string {
   lines.push(
     `- **Reload:** ${app.reload.status}${app.reload.errorMessage ? ` — ${app.reload.errorMessage}` : ""}`,
   );
+  if (app.dataFilesCopied && app.dataFilesCopied.length > 0) {
+    const copied = app.dataFilesCopied
+      .map((file) => `${file.name}${file.alreadyPresent ? " (already present)" : ""}`)
+      .join(", ");
+    lines.push(`- **DataFiles copied:** ${copied}`);
+  }
+  if ((app.evaluationErrorCount ?? 0) > 0) {
+    const count = app.evaluationErrorCount ?? 0;
+    lines.push(`- **Evaluation errors:** ${count} evaluation error${count === 1 ? "" : "s"}`);
+  }
 
   if (!app.reload.passed && app.reload.log.length > 0) {
     const tail = app.reload.log.slice(-LOG_TAIL_LINES).join("\n");
@@ -140,9 +152,14 @@ function formatAppSection(app: AppVerifyResult): string {
       const deltaAbsDisplay = formatSignedOptional(measure.deltaAbs);
       const deltaPctDisplay = formatDeltaPct(measure);
       const ruleDisplay = measure.rules.length > 0 ? escapeCell(measure.rules.join(", ")) : "info";
-      const statusDisplay = measure.passed
-        ? "PASS"
-        : `FAIL (${escapeCell(measure.failures.join(" "))})`;
+      const statusDisplay =
+        measure.status === "MATCH_NA"
+          ? "PASS (n/a = n/a)"
+          : measure.status === "EVAL_ERROR"
+            ? `EVAL_ERROR (${escapeCell(measure.failures.join(" "))})`
+            : measure.passed
+              ? "PASS"
+              : `FAIL (${escapeCell(measure.failures.join(" "))})`;
       lines.push(
         `| ${escapeCell(measure.name)} | \`${escapeCodeCell(measure.expression)}\` | ${baselineDisplay} | ${sandboxDisplay} | ${deltaAbsDisplay} | ${deltaPctDisplay} | ${ruleDisplay} | ${statusDisplay} |`,
       );
@@ -163,7 +180,11 @@ function formatAppSection(app: AppVerifyResult): string {
 
 function formatValue(value: number | null | undefined, text?: string): string {
   if (value === null || value === undefined) {
-    return text ? escapeCell(text) : "ERROR";
+    const trimmed = text?.trim();
+    if (!trimmed || trimmed === "-" || /^n\/a$/i.test(trimmed)) {
+      return "n/a";
+    }
+    return escapeCell(trimmed);
   }
   return formatNum(value);
 }

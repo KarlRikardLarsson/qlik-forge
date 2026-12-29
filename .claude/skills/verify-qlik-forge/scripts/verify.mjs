@@ -408,11 +408,21 @@ async function verifyData(t) {
           requireNonEmptyTables: true,
           expectedTables: ["Data"],
         },
-        measures: [{ name: "Revenue", expression: "Sum(Amount)", tolerancePct: 0, min: 0 }],
+        measures: [
+          { name: "Revenue", expression: "Sum(Amount)", tolerancePct: 0, min: 0 },
+          { name: "Scaled", expression: "Sum(Amount)*$(vScale)", tolerancePct: 0 },
+          { name: "Blank", expression: "NA_KPI", tolerancePct: 0 },
+        ],
       },
       null,
       2,
     ),
+  );
+  t.commit();
+  await t.edit(
+    "qlik cloud/Sales.app.qvs",
+    "LOAD * INLINE [Amount\n1];",
+    "LOAD * INLINE [Amount\n1];\nLOAD * FROM 'lib://DataFiles/KPI_Structure.xlsx' (ooxml, embedded labels);",
   );
   t.commit();
 
@@ -432,6 +442,12 @@ async function verifyData(t) {
   assert.equal(parityMeasure.sandboxValue, 1);
   assert.equal(parityMeasure.deltaAbs, 0);
   assert.equal(parityMeasure.deltaPct, 0);
+  const scaled = parity.json.data.apps[0].measures.find((measure) => measure.name === "Scaled");
+  assert.equal(scaled.sandboxValue, 1);
+  const blank = parity.json.data.apps[0].measures.find((measure) => measure.name === "Blank");
+  assert.equal(blank.status, "MATCH_NA");
+  assert.equal(blank.passed, true);
+  assert.match(JSON.stringify(parity.json.data.apps[0].dataFilesCopied ?? []), /KPI_Structure\.xlsx/);
   assert.equal(parity.json.data.apps[0].sandboxCleanedUp, true);
   assert.deepEqual(await leftoverVerifyApps(), []);
   assert.match((await t.cloud("app-sales")).script, /LOAD \* INLINE/);

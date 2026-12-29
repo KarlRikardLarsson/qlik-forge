@@ -29,12 +29,15 @@ import { parseEvalOutput, type EvalValue } from "../parsers/eval";
 import type { CliExecutor, DownloadedApp } from "../types";
 import { evaluateMeasureAssertion, evaluateModelHealth } from "./checks";
 import { loadVerifyConfig, type AppVerifyConfig, type LoadedVerifyConfig } from "./config";
+import { copyScriptDataFiles, type CopiedDataFile } from "./dataFiles";
+import { openEngineEvalSession, type EngineEvalSession } from "./engineEval";
 import {
   formatVerifySummaryMarkdown,
   type AppVerifyResult,
   type ReloadVerificationResult,
   type VerifyDataReport,
 } from "./summary";
+import { expandDollarSignExpressions, loadAppVariableValues } from "./variables";
 
 export interface VerifyDataOptions {
   /** Positional app selector (appId, appName, or path) to verify one app. */
@@ -58,6 +61,8 @@ export interface VerifyDataOptions {
   /** Reload polling options (primarily for tests). */
   reloadOptions?: Pick<ReloadOptions, "pollIntervalMs" | "sleep">;
   onProgress?: (message: string) => void;
+  /** Test override for KPI evaluation. */
+  evaluateMeasure?: (appId: string, expression: string) => Promise<EvalValue>;
 }
 
 export async function verifySandboxData(
@@ -249,11 +254,15 @@ async function verifySingleApp(
   let sandboxCleanedUp = false;
   let cleanupError: string | undefined;
   const sandboxKept = Boolean(options.keepSandbox);
+  let dataFilesCopied: CopiedDataFile[] = [];
+  let evaluationErrorCount = 0;
+  const engineSessions: EngineEvalSession[] = [];
 
   try {
     const scriptPath = join(workspaceRoot, app.scriptPath);
+    let scriptText = "";
     if (await pathExists(scriptPath)) {
-      const scriptText = await readFile(scriptPath, "utf8");
+      scriptText = await readFile(scriptPath, "utf8");
       if (!scriptText.trim()) {
         throw new CliCommandError("qlik app script set", `Refusing to push empty load script: ${app.scriptPath}`);
       }
@@ -270,6 +279,16 @@ async function verifySingleApp(
         directory: srcDirectory,
       });
       objectsBuilt = true;
+    }
+
+    if (scriptText) {
+      options.onProgress?.(`Copying DataFiles referenced by ${app.appName}`);
+      dataFilesCopied = await copyScriptDataFiles(cli, {
+        script: scriptText,
+        baselineAppId: config.baselineAppId ?? app.appId,
+        sandboxSpaceId: config.sandboxSpaceId,
+        onProgress: options.onProgress,
+      });
     }
 
     options.onProgress?.(`Reloading ${sandboxAppName}`);
@@ -290,13 +309,32 @@ async function verifySingleApp(
 
       if (config.measures.length > 0) {
         options.onProgress?.(`Evaluating ${config.measures.length} measure(s)`);
+        const sandboxEngine = options.evaluateMeasure
+          ? undefined
+          : await openEngineEvalSession(sandboxAppId, options.env ?? process.env);
+        const baselineEngine =
+          !options.evaluateMeasure && config.baselineAppId
+            ? await openEngineEvalSession(config.baselineAppId, options.env ?? process.env)
+            : undefined;
+        if (sandboxEngine) engineSessions.push(sandboxEngine);
+        if (baselineEngine) engineSessions.push(baselineEngine);
+
         for (const measureConfig of config.measures) {
-          const sandboxEval = await evalMeasure(cli, sandboxAppId, measureConfig.expression);
+          const sandboxEval = await evalMeasure(
+            cli,
+            sandboxAppId,
+            measureConfig.expression,
+            options,
+            sandboxEngine,
+          );
           const baselineEval = config.baselineAppId
-            ? await evalMeasure(cli, config.baselineAppId, measureConfig.expression)
+            ? await evalMeasure(cli, config.baselineAppId, measureConfig.expression, options, baselineEngine)
             : undefined;
           const result = evaluateMeasureAssertion(measureConfig, sandboxEval, baselineEval);
           measures.push(result);
+          if (result.status === "EVAL_ERROR") {
+            evaluationErrorCount += 1;
+          }
           for (const reason of result.failures) {
             failures.push(`Measure "${result.name}": ${reason}`);
           }
@@ -304,6 +342,7 @@ async function verifySingleApp(
       }
     }
   } finally {
+    await Promise.all(engineSessions.map((session) => session.close().catch(() => undefined)));
     if (!sandboxKept) {
       options.onProgress?.(`Cleaning up temporary sandbox app ${sandboxAppId}`);
       try {
@@ -339,6 +378,8 @@ async function verifySingleApp(
     reload,
     ...(modelHealth ? { modelHealth } : {}),
     measures,
+    ...(dataFilesCopied.length > 0 ? { dataFilesCopied } : {}),
+    ...(evaluationErrorCount > 0 ? { evaluationErrorCount } : {}),
     failures,
   };
 }
@@ -454,18 +495,55 @@ async function fetchDataModelMetadata(
   );
 }
 
-async function evalMeasure(cli: CliExecutor, appId: string, expression: string): Promise<EvalValue> {
-  const result = await cli.run(appEvalArgs(appId, expression), { timeoutMs: 60_000 });
+async function evalMeasure(
+  cli: CliExecutor,
+  appId: string,
+  expression: string,
+  options: VerifyDataOptions,
+  engine?: EngineEvalSession,
+): Promise<EvalValue> {
+  if (options.evaluateMeasure) {
+    try {
+      return await options.evaluateMeasure(appId, expression);
+    } catch (error) {
+      return { numeric: null, evaluationError: errorMessage(error) };
+    }
+  }
+
+  if (engine) {
+    try {
+      return await engine.evalMeasure(expression);
+    } catch (error) {
+      return { numeric: null, evaluationError: errorMessage(error) };
+    }
+  }
+
+  let resolved = expression;
+  if (expression.includes("$(")) {
+    const values = await loadAppVariableValues(cli, appId);
+    resolved = expandDollarSignExpressions(expression, values);
+  }
+
+  const result = await cli.run(appEvalArgs(appId, resolved), { timeoutMs: 60_000 });
   if (isAccessDeniedResult(result.stdout, result.stderr, result.exitCode)) {
     throw new AccessDeniedError(appId, combinedOutput(result));
   }
-  if (result.exitCode !== 0) {
+  const output = combinedOutput(result);
+  if (result.exitCode !== 0 || /panic:|index out of range/i.test(output)) {
     return {
       numeric: null,
-      error: `qlik app eval failed: ${combinedOutput(result) || `exit ${result.exitCode}`}`,
+      evaluationError: `qlik app eval failed: ${summarizeEvalCrash(output) || `exit ${result.exitCode}`}`,
     };
   }
-  return parseEvalOutput(result.stdout || result.stderr, expression);
+  return parseEvalOutput(result.stdout || result.stderr, resolved);
+}
+
+function summarizeEvalCrash(output: string): string {
+  const panic = output.match(/panic:[^\n]+/);
+  if (panic) {
+    return panic[0]!;
+  }
+  return output.split(/\r?\n/).find((line) => line.trim()) ?? output;
 }
 
 async function pathExists(path: string): Promise<boolean> {

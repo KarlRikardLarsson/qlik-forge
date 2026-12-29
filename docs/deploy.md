@@ -136,3 +136,5 @@ Environment-specific IDs can be supplied via GitHub Secrets or Repository Variab
 | --- | --- | --- |
 | `QLIK_SANDBOX_SPACE_ID` | `--sandbox-space <id>` | Shared space for the temporary sandbox app (defaults to personal space) |
 | `QLIK_BASELINE_APP_ID` | `--baseline-app <id>` | Baseline prod/test app ID for before/after KPI comparison (optional) |
+
+Before reload, `verify-data` copies every `lib://DataFiles/` file named in the load script from the baseline app's space DataFiles connection into the sandbox space. The summary lists the files it copied. KPI values come from an Engine session hypercube with no dimensions, so `$(variable)` expansions match a KPI object. When baseline and sandbox both evaluate to the same non-numeric value, the row is `n/a = n/a` and counts as a match. A crash while evaluating one measure is `EVAL_ERROR`, not data drift.

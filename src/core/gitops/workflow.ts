@@ -362,7 +362,7 @@ ${envBlock}
           rm qlik-cli.tar.gz
           chmod +x qlik
           echo "$PWD" >> "$GITHUB_PATH"
-          ./qlik version
+          ./qlik version </dev/null
 
 ${authStep}
 
@@ -418,7 +418,7 @@ ${authStep}
             SRC="apps/\${APP_NAME}/src"
             echo "Safe Build \${APP_NAME} (\${APP_ID})"
 
-            if ! GET_OUT="$(./qlik app get "$APP_ID" --json 2>&1)"; then
+            if ! GET_OUT="$(./qlik app get "$APP_ID" --json </dev/null 2>&1)"; then
               printf '%s\\n' "$GET_OUT"
               if printf '%s\\n' "$GET_OUT" | access_denied; then
                 explain_denied
@@ -426,13 +426,13 @@ ${authStep}
               exit 1
             fi
 
-            if ! PROPS_OUT="$(./qlik app object properties appprops --app "$APP_ID" --json 2>&1)"; then
+            if ! PROPS_OUT="$(./qlik app object properties appprops --app "$APP_ID" --json </dev/null 2>&1)"; then
               if printf '%s\\n' "$PROPS_OUT" | access_denied; then
                 printf '%s\\n' "$PROPS_OUT"
                 explain_denied
                 exit 1
               fi
-              if ! LIST_OUT="$(./qlik app object ls --app "$APP_ID" --json 2>&1)"; then
+              if ! LIST_OUT="$(./qlik app object ls --app "$APP_ID" --json </dev/null 2>&1)"; then
                 echo "Could not open app \${APP_ID}. qlik-cli says:"
                 printf '%s\\n' "$PROPS_OUT" "$LIST_OUT"
                 if printf '%s\\n' "$LIST_OUT" | access_denied; then
@@ -458,7 +458,7 @@ ${authStep}
                   break
           PY
               )"
-              if [ -n "$APPPROPS_ID" ] && ! PROPS_OUT="$(./qlik app object properties "$APPPROPS_ID" --app "$APP_ID" --json 2>&1)"; then
+              if [ -n "$APPPROPS_ID" ] && ! PROPS_OUT="$(./qlik app object properties "$APPPROPS_ID" --app "$APP_ID" --json </dev/null 2>&1)"; then
                 echo "Could not open app \${APP_ID}. qlik-cli says:"
                 printf '%s\\n' "$PROPS_OUT"
                 if printf '%s\\n' "$PROPS_OUT" | access_denied; then
@@ -474,7 +474,7 @@ ${authStep}
                 exit 1
               fi
               echo "Pushing load script $SCRIPT_PATH. It takes effect at the next reload."
-              ./qlik app script set "$SCRIPT_PATH" --app "$APP_ID"
+              ./qlik app script set "$SCRIPT_PATH" --app "$APP_ID" </dev/null
             fi
 
             BUILD_ARGS=(app build --app "$APP_ID" --no-reload)
@@ -504,11 +504,11 @@ ${authStep}
             else
               (
                 cd "$SRC"
-                "$ROOT/qlik" "\${BUILD_ARGS[@]}"
+                "$ROOT/qlik" "\${BUILD_ARGS[@]}" </dev/null
               )
             fi
 
-            if ! STRAY_OUT="$(./qlik app ls --name "$APP_ID" --json --limit 100 2>&1)"; then
+            if ! STRAY_OUT="$(./qlik app ls --name "$APP_ID" --json --limit 100 </dev/null 2>&1)"; then
               printf '%s\\n' "$STRAY_OUT"
               echo "qlik app ls --name \\"\${APP_ID}\\" failed; aborting stray-app check."
               exit 1
@@ -540,10 +540,10 @@ ${authStep}
 
             if [ -n "\${PUBLISHED_APP_ID}" ]; then
               echo "Republishing \${APP_NAME} to published app \${PUBLISHED_APP_ID}"
-              ./qlik app publish update "$APP_ID" --targetId "$PUBLISHED_APP_ID" --json
+              ./qlik app publish update "$APP_ID" --targetId "$PUBLISHED_APP_ID" --json </dev/null
             elif [ -n "\${TARGET_SPACE_ID}" ]; then
               echo "Publishing \${APP_NAME} to managed space \${TARGET_SPACE_ID}"
-              PUBLISH_OUT="$(./qlik app publish create "$APP_ID" --spaceId "$TARGET_SPACE_ID" --json)"
+              PUBLISH_OUT="$(./qlik app publish create "$APP_ID" --spaceId "$TARGET_SPACE_ID" --json </dev/null)"
               printf '%s\\n' "$PUBLISH_OUT"
               printf '%s\\n' "$PUBLISH_OUT" > /tmp/qlik-publish-create.json
               PUBLISHED_ID="$(python3 - <<'PY'
@@ -619,7 +619,7 @@ ${secretChecks}
           rm qlik-cli.tar.gz
           chmod +x qlik
           echo "$PWD" >> "$GITHUB_PATH"
-          ./qlik version
+          ./qlik version </dev/null
 
 ${verifyAuthStep}
       - name: Run sandbox data verification
@@ -628,7 +628,7 @@ ${verifyAuthStep}
           set -euo pipefail
           curl -fsSL -o /tmp/qlik-forge.vsix "https://github.com/KarlRikardLarsson/qlik-forge/releases/download/v${forgeVersion}/qlik-forge.vsix"
           python3 -m zipfile -e /tmp/qlik-forge.vsix /tmp/qlik-forge
-          node /tmp/qlik-forge/extension/dist/cli.js verify-data --qlik "$PWD/qlik" --summary-file "$GITHUB_STEP_SUMMARY"
+          node /tmp/qlik-forge/extension/dist/cli.js verify-data --qlik "$PWD/qlik" --summary-file "$GITHUB_STEP_SUMMARY" </dev/null
 `;
 }
 
@@ -656,12 +656,12 @@ function renderAuthStep(
             *) server="https://$server" ;;
           esac
           server="\${server%/}"
-          ./qlik context rm qlik-forge-ci >/dev/null 2>&1 || true
+          ./qlik context rm qlik-forge-ci </dev/null >/dev/null 2>&1 || true
           ./qlik context create qlik-forge-ci \\
             --server "$server" \\
             --server-type cloud \\
-            ${credentialFlags}
-          ./qlik context use qlik-forge-ci
-          ./qlik user me --json >/dev/null
+            ${credentialFlags} </dev/null
+          ./qlik context use qlik-forge-ci </dev/null
+          ./qlik user me --json </dev/null >/dev/null
 `;
 }
