@@ -3,7 +3,7 @@
 ## Unreleased
 
 - Make `qlik-forge verify-data` compare master measures under the same evaluation context in the baseline app and the sandbox: apply a default bookmark when one exists, otherwise configured or discovered `Select*` island selections, then let variables expand in the engine. `verify-data init` records those island defaults. Empty measures stay `NOT_CHECKED` only with a printed reason. Measures that are blank at grand total but defined per `Structure Line` are compared row by row. `qlik app eval --selections` is skipped when qlik-cli 4.1.0 does not support that flag.
-- Stop `qlik-forge verify-data` from hanging with no output: print progress while it runs, fail Engine websocket waits with a timed-out message, kill a hung qlik-cli after its command timeout, and fail the command after 40 minutes. The generated GitHub sandbox verification job now has `timeout-minutes: 45`.
+- Stop `qlik-forge verify-data` from hanging with no output: print each qlik-cli call and Engine wait while it runs, fail Engine websocket waits with a timed-out message, kill a hung qlik-cli after its command timeout, and fail the command after 40 minutes. The generated GitHub sandbox verification job now has `timeout-minutes: 45` and a concurrency group so live verify runs do not overlap.
 
 ## 0.21.1
 

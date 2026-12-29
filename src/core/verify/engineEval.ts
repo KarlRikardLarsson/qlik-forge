@@ -19,6 +19,7 @@ export interface EngineEvalOptions {
 export interface EngineSessionOptions {
   rpcTimeoutMs?: number;
   connectTimeoutMs?: number;
+  onProgress?: (message: string) => void;
 }
 
 export interface EngineEvalContext {
@@ -62,6 +63,7 @@ export async function openEngineEvalSession(
     return undefined;
   }
   try {
+    options.onProgress?.(`Opening Engine session for ${appId}`);
     return await EngineSession.connect(credentials, appId, options);
   } catch {
     return undefined;
@@ -205,6 +207,7 @@ class EngineSession implements EngineEvalSession {
     private readonly socket: JsonRpcSocket,
     private docHandle: number,
     private readonly rpcTimeoutMs: number,
+    private readonly onProgress?: (message: string) => void,
   ) {
     this.socket.onMessage((text) => this.onMessage(text));
     this.socket.onClose(() => {
@@ -226,7 +229,12 @@ class EngineSession implements EngineEvalSession {
       { Authorization: `Bearer ${credentials.token}` },
       options.connectTimeoutMs ?? ENGINE_CONNECT_TIMEOUT_MS,
     );
-    const session = new EngineSession(socket, -1, options.rpcTimeoutMs ?? ENGINE_RPC_TIMEOUT_MS);
+    const session = new EngineSession(
+      socket,
+      -1,
+      options.rpcTimeoutMs ?? ENGINE_RPC_TIMEOUT_MS,
+      options.onProgress,
+    );
     const opened = asRecord(await session.rpc(-1, "OpenDoc", [appId, "", "", "", false]));
     const handle = Number(asRecord(opened?.qReturn)?.qHandle);
     if (!Number.isFinite(handle)) {
@@ -466,6 +474,7 @@ class EngineSession implements EngineEvalSession {
   private rpc(handle: number, method: string, params: unknown[]): Promise<unknown> {
     const id = this.nextId;
     this.nextId += 1;
+    this.onProgress?.(`Engine ${method}`);
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);

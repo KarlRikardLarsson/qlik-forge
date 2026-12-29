@@ -585,6 +585,9 @@ function renderVerifyDataJob(
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    concurrency:
+      group: qlik-verify-data
+      cancel-in-progress: false
     env:
 ${envBlock}
       QLIK_SANDBOX_SPACE_ID: \${{ secrets.QLIK_SANDBOX_SPACE_ID || vars.QLIK_SANDBOX_SPACE_ID }}

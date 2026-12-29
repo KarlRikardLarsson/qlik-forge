@@ -14,6 +14,7 @@ import {
   appScriptSetArgs,
   appTablesArgs,
 } from "../cli/commands";
+import { formatRedactedCliInvocation } from "../cli/redact";
 import { combinedOutput, runChecked } from "../cli/runner";
 import {
   AccessDeniedError,
@@ -121,6 +122,7 @@ async function runVerifySandboxData(
   workspaceRoot: string,
   options: VerifyDataOptions,
 ): Promise<VerifyDataReport> {
+  const tracedCli = withCliProgress(cli, options.onProgress);
   const loaded = await loadVerifyConfig(workspaceRoot, options.configPath);
   const env = options.env ?? process.env;
   const downloadedApps = await discoverDownloadedApps(workspaceRoot);
@@ -129,7 +131,7 @@ async function runVerifySandboxData(
   const results: AppVerifyResult[] = [];
   for (const { app, config } of targets) {
     const effective = applyOverrides(config, options, env);
-    const appResult = await verifySingleApp(cli, workspaceRoot, app, effective, options);
+    const appResult = await verifySingleApp(tracedCli, workspaceRoot, app, effective, options);
     results.push(appResult);
   }
 
@@ -142,6 +144,21 @@ async function runVerifySandboxData(
   return {
     ...baseReport,
     markdown: formatVerifySummaryMarkdown(baseReport),
+  };
+}
+
+function withCliProgress(
+  cli: CliExecutor,
+  onProgress?: (message: string) => void,
+): CliExecutor {
+  if (!onProgress) {
+    return cli;
+  }
+  return {
+    run: async (args, runOptions) => {
+      onProgress(formatRedactedCliInvocation(args));
+      return cli.run(args, runOptions);
+    },
   };
 }
 
@@ -395,7 +412,13 @@ async function verifySingleApp(
       options.onProgress?.(`Checking data model health for ${sandboxAppName}`);
       let metadata: DataModelMetadata;
       try {
-        metadata = await fetchDataModelMetadata(cli, sandboxAppId, options.env ?? process.env);
+        metadata = await fetchDataModelMetadata(
+          cli,
+          sandboxAppId,
+          options.env ?? process.env,
+          undefined,
+          options.onProgress,
+        );
         modelHealth = evaluateModelHealth(metadata, config.modelHealth);
         for (const check of modelHealth.checks) {
           if (!check.passed) {
@@ -423,10 +446,10 @@ async function verifySingleApp(
       const sandboxEngine =
         options.evaluateMeasure || options.evaluateMeasureRows
           ? undefined
-          : await openEngineSessionWithData(sandboxAppId, options.env ?? process.env);
+          : await openEngineSessionWithData(sandboxAppId, options.env ?? process.env, options.onProgress);
       const baselineEngine =
         !options.evaluateMeasure && !options.evaluateMeasureRows && config.baselineAppId
-          ? await openEngineSessionWithData(config.baselineAppId, options.env ?? process.env)
+          ? await openEngineSessionWithData(config.baselineAppId, options.env ?? process.env, options.onProgress)
           : undefined;
       if (sandboxEngine) engineSessions.push(sandboxEngine);
       if (baselineEngine) engineSessions.push(baselineEngine);
@@ -437,6 +460,7 @@ async function verifySingleApp(
             config.baselineAppId,
             options.env ?? process.env,
             baselineEngine,
+            options.onProgress,
           ).catch((error) => {
             if (error instanceof AccessDeniedError) {
               throw error;
@@ -642,8 +666,9 @@ async function runSandboxReload(
 async function openEngineSessionWithData(
   appId: string,
   env: NodeJS.ProcessEnv,
+  onProgress?: (message: string) => void,
 ): Promise<EngineEvalSession | undefined> {
-  const session = await openEngineEvalSession(appId, env);
+  const session = await openEngineEvalSession(appId, env, { onProgress });
   if (!session) {
     return undefined;
   }
@@ -665,6 +690,7 @@ async function fetchDataModelMetadata(
   appId: string,
   env: NodeJS.ProcessEnv = process.env,
   existingEngine?: EngineEvalSession,
+  onProgress?: (message: string) => void,
 ): Promise<DataModelMetadata> {
   if (existingEngine) {
     try {
@@ -725,7 +751,7 @@ async function fetchDataModelMetadata(
   }
 
   let engineError: string | undefined;
-  const engine = await openEngineEvalSession(appId, env);
+  const engine = await openEngineEvalSession(appId, env, { onProgress });
   if (engine) {
     try {
       const engineMetadata = await engine.getDataModelMetadata();
