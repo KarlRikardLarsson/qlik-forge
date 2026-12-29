@@ -10,3 +10,4 @@
 | [Safe Build and Push Load Script](safe-build.md) | `build` |
 | [Test in a sandbox and reload](sandbox-and-reload.md) | `sandbox` |
 | [Command line](command-line.md) | `cli` |
+| [Verify data](verify-data.md) | `verify-data` |

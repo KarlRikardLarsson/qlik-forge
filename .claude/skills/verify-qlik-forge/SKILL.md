@@ -36,7 +36,7 @@ Every line must say `ok`. A run does this check first and stops if a line says `
 .claude/skills/verify-qlik-forge/scripts/verify.mjs run download build --vsix qlik-forge-0.14.0.vsix
 ```
 
-The journeys are `cli`, `browse`, `setup`, `connected`, `yourself`, `download`, `build`, and `sandbox`. Each one maps to a file in [features](features/README.md). The exit code is 0 only when every journey passes.
+The journeys are `cli`, `browse`, `setup`, `connected`, `yourself`, `download`, `build`, `sandbox`, and `verify-data`. Each one maps to a file in [features](features/README.md). The exit code is 0 only when every journey passes.
 
 If a journey fails, look at its `failure.png` and the end of `steps.txt` before you change anything. Fix the product when the product is wrong. Change the journey only when what the user sees was meant to change. Never remove a check to make a journey pass.
 
@@ -68,3 +68,4 @@ Each journey stops the editor and browser that it started and deletes its tempor
 - The desktop apps. code-server runs the same extension host as VS Code, but Cursor, Windows, and macOS need a manual check.
 - Installing a new release with the Update button, and publishing.
 - The generated deploy workflow on GitHub. `test/deploy-workflow-run.test.ts` runs its steps locally.
+- Live `qlik-forge verify-data` against Qlik Cloud. The `verify-data` journey uses simulated `qlik app eval` and `qlik app rm`.

@@ -6,7 +6,8 @@
 
 - Download a space, update every app, format, check, inspect, and compare
 - Build and push scripts, with the same guards as the extension
-- Reload, sandbox, automations, data products, and agent instructions
+- Reload, sandbox, automations, data products, agent instructions, and `verify-data init`
+- KPI parity and drift for `verify-data` are the [`verify-data` journey](verify-data.md)
 
 ## How to get to it (user POV)
 

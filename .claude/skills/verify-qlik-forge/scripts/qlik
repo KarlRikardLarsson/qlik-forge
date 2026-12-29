@@ -93,10 +93,22 @@ function run() {
     return print(listed.map((app) => ({ resourceId: app.id, name: app.name, spaceId: app.spaceId, resourceType: "app" })));
   }
   if (starts("app create")) {
-    const app = { id: `new-${apps.length + 1}`, name: flag("--attributes-name"), ownerId: userId };
+    let n = 1;
+    while (apps.some((entry) => entry.id === `new-${n}`)) n += 1;
+    const app = { id: `new-${n}`, name: flag("--attributes-name"), ownerId: userId };
     writeJson(at("apps.json"), [...apps, app]);
     writeJson(at(`${app.id}/content.json`), { measures: [], dimensions: [], objects: {}, script: "" });
     return print({ attributes: app });
+  }
+  if (starts("app rm")) {
+    const id = argv[2];
+    if (!id || !apps.some((entry) => entry.id === id)) fail(`404 not found: ${text}`);
+    writeJson(
+      at("apps.json"),
+      apps.filter((entry) => entry.id !== id),
+    );
+    fs.rmSync(path.join(dir, at(id)), { recursive: true, force: true });
+    return;
   }
   if (starts("reload create")) {
     const id = `reload-${Date.now()}`;
@@ -130,6 +142,10 @@ function run() {
       tables: [{ name: "Data", no_of_rows: 1, no_of_fields: 1, no_of_key_fields: 0, is_system: false, is_loose: false }],
       fields: [],
     });
+  }
+  if (starts("app eval")) {
+    const expression = argv[2];
+    return print([{ [expression]: evaluateKpi(content.script ?? "", expression) }]);
   }
   if (starts("app object properties")) return print({ qInfo: { qId: argv[3], qType: "appprops" } });
   if (starts("app object ls")) {
@@ -186,6 +202,58 @@ function unbuild(title, content, target) {
   for (const [name, { published: _published, ...object }] of Object.entries(content.objects)) {
     write(`objects/${name}.json`, object);
   }
+}
+
+/** Parse Qlik INLINE tables from a load script into field names and row objects. */
+function parseInlineTables(script) {
+  const tables = [];
+  const pattern = /INLINE\s*\[([\s\S]*?)\]/gi;
+  let match;
+  while ((match = pattern.exec(script))) {
+    const lines = match[1]
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    if (lines.length === 0) continue;
+    const fields = lines[0].split(/[\t,]/).map((field) => field.trim());
+    const rows = lines.slice(1).map((line) => {
+      const values = line.split(/[\t,]/).map((value) => value.trim());
+      return Object.fromEntries(fields.map((field, index) => [field, values[index]]));
+    });
+    tables.push({ fields, rows });
+  }
+  return tables;
+}
+
+function fieldValues(script, field) {
+  const tables = parseInlineTables(script);
+  const table = tables.find((entry) => entry.fields.includes(field));
+  if (!table) fail(`Field not found: ${field}`);
+  return table.rows.map((row) => row[field]).filter((value) => value !== undefined && value !== "");
+}
+
+/**
+ * Deterministic KPI values from the app's load script.
+ * Sum() reads INLINE numbers. A DRIFT_KPI marker doubles Sum() so a script
+ * change shows up as a baseline delta. Count() counts INLINE values.
+ */
+function evaluateKpi(script, expression) {
+  const expr = String(expression ?? "").trim();
+  const sum = expr.match(/^Sum\(\s*([A-Za-z_][\w]*)\s*\)$/i);
+  if (sum) {
+    const total = fieldValues(script, sum[1]).reduce((acc, value) => acc + Number(value), 0);
+    if (!Number.isFinite(total)) fail(`Non-numeric INLINE values for ${sum[1]}`);
+    return script.includes("DRIFT_KPI") ? total * 2 : total;
+  }
+  const count = expr.match(/^Count\(\s*(DISTINCT\s+)?([A-Za-z_][\w]*|\*)\s*\)$/i);
+  if (count) {
+    if (count[2] === "*") {
+      return parseInlineTables(script).reduce((acc, table) => acc + table.rows.length, 0);
+    }
+    const values = fieldValues(script, count[2]);
+    return count[1] ? new Set(values).size : values.length;
+  }
+  fail(`unsupported simulated expression: ${expr}`);
 }
 
 function build(content) {

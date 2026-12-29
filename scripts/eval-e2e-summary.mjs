@@ -7,6 +7,7 @@ export const EXPECTED_JOURNEYS = [
   "download",
   "build",
   "sandbox",
+  "verify-data",
 ];
 
 function escapeCell(value) {

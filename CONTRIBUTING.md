@@ -37,12 +37,12 @@ Use Node.js 20 or newer.
 
 ## Simulated E2E eval suite
 
-CI runs all 8 simulated E2E journeys (`cli`, `browse`, `setup`, `connected`, `yourself`, `download`, `build`, `sandbox`) against a packaged `.vsix` in `code-server` + Playwright. To run them locally:
+CI runs all 9 simulated E2E journeys (`cli`, `browse`, `setup`, `connected`, `yourself`, `download`, `build`, `sandbox`, `verify-data`) against a packaged `.vsix` in `code-server` + Playwright. To run them locally:
 
 ```bash
 npm run eval:e2e:setup    # installs pinned code-server + Playwright Chromium into ~/.cache/qlik-forge-e2e
 npm run eval:e2e:doctor   # verifies node, code-server, and Playwright Chromium
-npm run eval:e2e          # packages the extension and runs all 8 journeys
+npm run eval:e2e          # packages the extension and runs all 9 journeys
 npm run eval:e2e -- cli browse --concurrency 2  # run a subset
 ```
 

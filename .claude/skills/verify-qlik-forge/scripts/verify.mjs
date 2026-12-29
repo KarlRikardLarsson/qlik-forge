@@ -28,7 +28,7 @@ const { values: options, positionals } = parseArgs({
 const codeServer = process.env.CODE_SERVER ?? "code-server";
 const evidence = resolve(options.evidence);
 
-const journeys = { cli, browse, setup, connected, yourself, download, build, sandbox };
+const journeys = { cli, browse, setup, connected, yourself, download, build, sandbox, "verify-data": verifyData };
 const [action = "run", ...names] = positionals;
 if (action === "doctor") {
   doctor();
@@ -388,6 +388,74 @@ async function cli(t) {
   assert.equal((await t.cli("contexts", "use", "other")).code, 0);
   assert.equal((await t.cli("build", "app-sales", ...files)).code, 13, "another tenant stops a build");
   assert.equal((await t.cli("unbuild", "missing-app", "--json")).code, 1);
+}
+
+/** KPI diff vs a baseline app: parity passes, a DRIFT_KPI script fails, and the temp sandbox is deleted. */
+async function verifyData(t) {
+  assert.equal((await t.cli("unbuild", "app-sales", "--json")).code, 0);
+  t.commit();
+
+  await writeFile(
+    t.path("qlik-forge.verify.json"),
+    JSON.stringify(
+      {
+        app: "Sales",
+        baselineAppId: "app-sales-prod",
+        reloadTimeoutSec: 30,
+        modelHealth: {
+          forbidSyntheticKeys: true,
+          forbidCircularLoops: true,
+          requireNonEmptyTables: true,
+          expectedTables: ["Data"],
+        },
+        measures: [{ name: "Revenue", expression: "Sum(Amount)", tolerancePct: 0, min: 0 }],
+      },
+      null,
+      2,
+    ),
+  );
+  t.commit();
+
+  const leftoverVerifyApps = async () => {
+    const apps = JSON.parse(await readFile(join(t.sim, DEMO, "apps.json"), "utf8"));
+    return apps.filter((app) => String(app.name ?? "").startsWith("[Verify]"));
+  };
+
+  const parity = await t.time("verify-data KPI parity vs baseline", () =>
+    t.cli("verify-data", "Sales", "--baseline-app", "app-sales-prod", "--json"),
+  );
+  assert.equal(parity.code, 0, parity.stdout || parity.stderr);
+  assert.equal(parity.json.ok, true);
+  assert.equal(parity.json.data.passed, true);
+  const parityMeasure = parity.json.data.apps[0].measures[0];
+  assert.equal(parityMeasure.baselineValue, 1);
+  assert.equal(parityMeasure.sandboxValue, 1);
+  assert.equal(parityMeasure.deltaAbs, 0);
+  assert.equal(parityMeasure.deltaPct, 0);
+  assert.equal(parity.json.data.apps[0].sandboxCleanedUp, true);
+  assert.deepEqual(await leftoverVerifyApps(), []);
+  assert.match((await t.cloud("app-sales")).script, /LOAD \* INLINE/);
+
+  await t.edit("qlik cloud/Sales.app.qvs", "// Sales", "// Sales\n// DRIFT_KPI");
+  t.commit();
+
+  const drift = await t.time("verify-data KPI drift vs baseline", () =>
+    t.cli("verify-data", "Sales", "--baseline-app", "app-sales-prod", "--json"),
+  );
+  assert.equal(drift.code, 14, drift.stdout || drift.stderr);
+  assert.equal(drift.json.ok, false);
+  assert.equal(drift.json.error.exitCode, 14);
+  assert.equal(drift.json.data.passed, false);
+  const driftMeasure = drift.json.data.apps[0].measures[0];
+  assert.equal(driftMeasure.baselineValue, 1);
+  assert.equal(driftMeasure.sandboxValue, 2);
+  assert.equal(driftMeasure.deltaAbs, 1);
+  assert.equal(driftMeasure.deltaPct, 100);
+  assert.match(driftMeasure.failures.join("\n"), /\+100\.00%/);
+  assert.equal(drift.json.data.apps[0].sandboxCleanedUp, true);
+  assert.deepEqual(await leftoverVerifyApps(), []);
+  assert.match((await t.cloud("app-sales")).script, /LOAD \* INLINE/);
+  assert.ok(!(await t.cloud("app-sales")).script.includes("DRIFT_KPI"), "verify-data must not change the live app script");
 }
 
 /** The list of spaces: order, counts, icons, and switching tenant. */

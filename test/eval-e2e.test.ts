@@ -70,7 +70,7 @@ describe("E2E eval scorecard", () => {
     expect(markdown).toContain("No `results.json` entries were produced");
   });
 
-  it("stays aligned with the 8 journeys declared in verify.mjs", async () => {
+  it("stays aligned with the 9 journeys declared in verify.mjs", async () => {
     const { EXPECTED_JOURNEYS } = await loadSummary();
     const verifySource = await readFile(
       join(process.cwd(), ".claude/skills/verify-qlik-forge/scripts/verify.mjs"),
@@ -81,9 +81,16 @@ describe("E2E eval scorecard", () => {
     const declared = match![1]!
       .split(",")
       .map((entry) => entry.trim())
-      .filter(Boolean);
+      .filter(Boolean)
+      .map((entry) => {
+        const quoted = entry.match(/^["']([^"']+)["']\s*:/);
+        if (quoted) {
+          return quoted[1];
+        }
+        return entry.split(":")[0]!.trim();
+      });
 
     expect(declared).toEqual([...EXPECTED_JOURNEYS]);
-    expect(declared).toHaveLength(8);
+    expect(declared).toHaveLength(9);
   });
 });
