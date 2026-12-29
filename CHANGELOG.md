@@ -9,6 +9,7 @@
 - Retry sandbox `qlik app build` when Qlik Cloud closes the Engine websocket with a transient protocol error.
 - Treat a null Engine or `qlik app eval` hypercube cell as empty, and expand `$($(variable))` to the variable's evaluated value so a blank grand-total measure is compared instead of reported as `EVAL_ERROR`.
 - Keep Engine hypercube results as the only KPI and variable values after a selection context is applied. A completed null cell is compared under the both-blank rule, and an Engine error is `EVAL_ERROR`. `qlik app eval` is not used once that context is in place. Temporary sandbox apps are deleted in a `finally` path, including after the 40-minute command timeout, and the generated verification job deletes leftover `[Verify]` apps again with `if: always()`.
+- Treat an Engine hypercube cell whose `qNum` or `qText` is null, or whose `qNum` is `NaN` with no text, as empty. A grand-total expression that returns `''` can then be compared row by row instead of failing as `EVAL_ERROR`.
 
 ## 0.21.1
 

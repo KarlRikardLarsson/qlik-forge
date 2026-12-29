@@ -1218,6 +1218,74 @@ describe("verify-data metadata 404 fallbacks", () => {
     expect(cli.invocations().some((line) => line.startsWith("app eval"))).toBe(false);
   });
 
+  it("treats an Engine cell with null qNum and qText as empty instead of EVAL_ERROR", async () => {
+    const root = await mkdtemp(join(tmpdir(), "qlik-forge-verify-engine-null-keys-"));
+    temps.push(root);
+    const src = join(root, "apps", "Sales", "src");
+    await mkdir(src, { recursive: true });
+    await mkdir(join(root, "qlik cloud"), { recursive: true });
+    await mkdir(join(root, ".qlik-forge"), { recursive: true });
+    await cp(fixtureDir, src, { recursive: true });
+    await unlink(join(src, "script.qvs")).catch(() => undefined);
+    await unlink(join(src, "variables.json")).catch(() => undefined);
+    await writeFile(join(root, "qlik cloud", "Sales.app.qvs"), "LOAD 1 AS n AUTOGENERATE 1;\n", "utf8");
+    await writeFile(
+      join(root, ".qlik-forge", "manifest.json"),
+      `${JSON.stringify({
+        version: 1,
+        defaults: { autoPublish: false },
+        apps: [
+          {
+            appId: "live-app-1",
+            appName: "Sales",
+            srcPath: "apps/Sales/src",
+            scriptPath: "qlik cloud/Sales.app.qvs",
+          },
+        ],
+      })}\n`,
+      "utf8",
+    );
+    await writeFile(
+      join(root, VERIFY_CONFIG_FILE),
+      `${JSON.stringify(
+        {
+          app: "Sales",
+          baselineAppId: "prod-base-1",
+          measures: [
+            {
+              name: "AC P&L",
+              expression: "If(Len(Trim([Structure Line Unique]))>0, Sum(Amount), '')",
+              tolerancePct: 0,
+            },
+          ],
+        },
+        null,
+        2,
+      )}\n`,
+      "utf8",
+    );
+    const engine = await startEmptyHypercubeEngine({ nullKeysCell: true });
+    const home = await mkdtemp(join(tmpdir(), "qlik-forge-engine-null-keys-home-"));
+    temps.push(home);
+    await writeFile(
+      join(home, "contexts.yml"),
+      `current-context: local\ncontexts:\n  local:\n    server: http://127.0.0.1:${engine.port}\n    api-key: test-token\n`,
+      "utf8",
+    );
+    const cli = mockLifecycleCli({
+      evalImpl: () => ({ exitCode: 2, stderr: "qlik app eval should not run for a blank Engine cell" }),
+    });
+
+    const report = await verifySandboxData(cli, root, {
+      env: { QLIK_BASELINE_APP_ID: "prod-base-1", QLIK_CLI_USER_HOME_DIR: home },
+      reloadOptions: { pollIntervalMs: 1, sleep: async () => undefined },
+    });
+    await engine.close();
+
+    expect(report.apps[0]?.measures[0]?.status).not.toBe("EVAL_ERROR");
+    expect(cli.invocations().some((line) => line.startsWith("app eval"))).toBe(false);
+  });
+
   it("does not call qlik app eval after a selection context is applied", async () => {
     const root = await mkdtemp(join(tmpdir(), "qlik-forge-verify-engine-context-"));
     temps.push(root);
@@ -1852,6 +1920,7 @@ async function startEmptyHypercubeEngine(
   options: {
     emptyCell?: boolean;
     nullCell?: boolean;
+    nullKeysCell?: boolean;
     measureValue?: number;
     requireSelection?: { field: string; value: string };
     tables?: Array<{ qName: string; qNoOfRows: number; qNoOfFields?: number; qNoOfKeyFields?: number }>;
@@ -1934,10 +2003,12 @@ async function startEmptyHypercubeEngine(
                     : message.method === "GetHyperCubeData"
                       ? !selectionReady
                         ? [{ qMatrix: [] }]
-                        : options.nullCell
-                          ? [{ qMatrix: [[{ qIsNull: true }]] }]
-                          : options.emptyCell
-                            ? [{ qMatrix: [[{ qText: "-", qNum: "NaN" }]] }]
+                        : options.nullKeysCell
+                          ? [{ qMatrix: [[{ qNum: null, qText: null }]] }]
+                          : options.nullCell
+                            ? [{ qMatrix: [[{ qIsNull: true }]] }]
+                            : options.emptyCell
+                              ? [{ qMatrix: [[{ qText: "-", qNum: "NaN" }]] }]
                             : visibleValue !== undefined
                               ? [{ qMatrix: [[{ qText: String(visibleValue), qNum: visibleValue }]] }]
                               : [{ qMatrix: [] }]

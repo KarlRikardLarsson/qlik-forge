@@ -256,6 +256,20 @@ describe("data model metadata and eval parsers", () => {
         }),
       ),
     ).toEqual({ numeric: null, text: "-" });
+    expect(
+      parseEvalOutput(
+        JSON.stringify({
+          qHyperCube: { qDataPages: [{ qMatrix: [[{ qNum: null, qText: null }]] }] },
+        }),
+      ),
+    ).toEqual({ numeric: null, text: "-" });
+    expect(
+      parseEvalOutput(
+        JSON.stringify({
+          qHyperCube: { qDataPages: [{ qMatrix: [[{ qNum: "NaN" }]] }] },
+        }),
+      ),
+    ).toEqual({ numeric: null, text: "-" });
   });
 
   it("reads the hypercube cell value and never a session object id", () => {
