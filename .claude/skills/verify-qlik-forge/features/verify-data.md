@@ -5,7 +5,8 @@
 ## Sub-features
 
 - KPI parity against a baseline app exits 0 with delta 0
-- `lib://DataFiles/` files are copied from the baseline app space into the sandbox space before reload
+- `lib://DataFiles/` files are copied from the baseline app space into the sandbox space before reload, including paths built from static `SET`/`LET` values, `$(variable)` expansion, and `$1`..`$9` parameters
+- A parameterized path that stays dynamic is skipped with a warning; a statically known file missing from the baseline space is also a warning, and the summary lists copied and skipped files
 - `$(variable)` measures are evaluated with the app variables resolved
 - Identical non-numeric baseline and sandbox values are reported as `n/a = n/a`
 - A `DRIFT_KPI` marker in the local load script exits 14 and shows the delta
@@ -23,8 +24,8 @@ Preconditions: an empty git workspace. The journey runs `dist/cli.js` from the i
 .claude/skills/verify-qlik-forge/scripts/verify.mjs run verify-data
 ```
 
-- **Download Sales and write `qlik-forge.verify.json`.** The measures are `Sum(Amount)`, `Sum(Amount)*$(vScale)`, and `NA_KPI`, with `tolerancePct` 0, and the baseline app is `app-sales-prod`. The load script reads `lib://DataFiles/KPI_Structure.xlsx`.
-- **`verify-data` with matching scripts.** Exit code 0. Baseline and sandbox `Sum(Amount)` are both 1, delta 0. `KPI_Structure.xlsx` is copied from the Production space. `NA_KPI` is `n/a = n/a`. The temporary sandbox app is gone.
+- **Download Sales and write `qlik-forge.verify.json`.** The measures are `Sum(Amount)`, `Sum(Amount)*$(vScale)`, and `NA_KPI`, with `tolerancePct` 0, and the baseline app is `app-sales-prod`. The load script sets `vXLSXfile` to `lib://DataFiles/$1.xlsx` and reads `$(vXLSXfile(KPI_Structure))`.
+- **`verify-data` with matching scripts.** Exit code 0. Baseline and sandbox `Sum(Amount)` are both 1, delta 0. `KPI_Structure.xlsx` is copied from the Production space. `$1.xlsx` is not treated as a file name. `NA_KPI` is `n/a = n/a`. The temporary sandbox app is gone.
 - **Add `DRIFT_KPI` to the local load script, then `verify-data` again.** Exit code 14. Sandbox `Sum(Amount)` is 2, baseline stays 1, delta +100.00%. The temporary sandbox app is gone, and the live Sales script is unchanged.
 
 ## Gotchas

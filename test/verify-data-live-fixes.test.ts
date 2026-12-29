@@ -5,7 +5,11 @@ import { afterEach, describe, expect, it } from "vitest";
 import { QlikCliRunner } from "../src/core/cli/runner";
 import { generateGitHubDeployWorkflow } from "../src/core/gitops/workflow";
 import { evaluateMeasureAssertion } from "../src/core/verify/checks";
-import { parseDataFilesFromScript } from "../src/core/verify/dataFiles";
+import {
+  copyScriptDataFiles,
+  parseDataFilesFromScript,
+  resolveDataFileReferences,
+} from "../src/core/verify/dataFiles";
 import { expandDollarSignExpressions } from "../src/core/verify/variables";
 import { verifySandboxData } from "../src/core/verify/sandboxVerify";
 import { formatVerifySummaryMarkdown } from "../src/core/verify/summary";
@@ -79,6 +83,27 @@ process.exit(1);
   });
 });
 
+const PARAMETERIZED_DATAFILES_SCRIPT = `SET vXLSXfile		= 'lib://DataFiles/$1.xlsx';
+SET vClearCalendar = ='[' & Concat({1<$Table={'Kalender'}>} $Field, ']=,[') & ']=';
+LET vFokusKPI ='ΔPL';
+
+SUB CalendarGen(pDateField, pCalendarName, pFiscalMonthsLeft)
+    LET vCal_DateField     = '$(pDateField)';
+END SUB
+
+[TMP1_KPI Structure]:
+LOAD
+    RecNo() AS RowID
+FROM '$(vXLSXfile(KPI_Structure))'
+(ooxml, embedded labels, table is Resultaträkning);
+
+[TMP1_KPI Structure BS]:
+LOAD
+    RecNo() AS RowID
+FROM '$(vXLSXfile(KPI_Structure))'
+(ooxml, embedded labels, table is Balansräkning);
+`;
+
 describe("DataFiles referenced by the load script", () => {
   it("parses lib://DataFiles paths from a load script", () => {
     expect(
@@ -86,6 +111,42 @@ describe("DataFiles referenced by the load script", () => {
         "KPI:\nLOAD * FROM 'lib://DataFiles/KPI_Structure.xlsx'\n(ooxml, embedded labels);\nFROM [lib://DataFiles/folder/Other.qvd] (qvd);\n",
       ),
     ).toEqual(["KPI_Structure.xlsx", "folder/Other.qvd"]);
+  });
+
+  it("resolves the customer app $(vXLSXfile($1)) pattern to KPI_Structure.xlsx", () => {
+    expect(parseDataFilesFromScript(PARAMETERIZED_DATAFILES_SCRIPT)).toEqual(["KPI_Structure.xlsx"]);
+    expect(resolveDataFileReferences(PARAMETERIZED_DATAFILES_SCRIPT)).toMatchObject({
+      files: ["KPI_Structure.xlsx"],
+      globs: [],
+      unresolved: [],
+    });
+  });
+
+  it("expands a static SET/LET $(variable) in a DataFiles path", () => {
+    expect(
+      parseDataFilesFromScript(
+        "SET vPath = 'lib://DataFiles/Sales.qvd';\nLET vName = 'Budget';\nLOAD * FROM [$(vPath)] (qvd);\nLOAD * FROM 'lib://DataFiles/$(vName).xlsx';\n",
+      ),
+    ).toEqual(["Sales.qvd", "Budget.xlsx"]);
+  });
+
+  it("resolves $1..$9 from SUB CALL sites when the arguments are static", () => {
+    expect(
+      parseDataFilesFromScript(
+        "SUB LoadBook(pName)\n  LOAD * FROM [lib://DataFiles/$1.xlsx] (ooxml, embedded labels);\nEND SUB\nCALL LoadBook('Orders');\nCALL LoadBook('Customers');\n",
+      ),
+    ).toEqual(["Orders.xlsx", "Customers.xlsx"]);
+  });
+
+  it("leaves a runtime path unresolved and records a sensible glob when a prefix remains", () => {
+    const resolved = resolveDataFileReferences(
+      "LOAD * FROM [lib://DataFiles/Sales_$(vYear).qvd] (qvd);\nLOAD * FROM 'lib://DataFiles/$(vUnknown)';\n",
+    );
+    expect(resolved.files).toEqual([]);
+    expect(resolved.globs).toEqual([
+      expect.objectContaining({ original: "Sales_$(vYear).qvd", pattern: "Sales_*.qvd" }),
+    ]);
+    expect(resolved.unresolved).toEqual(["$(vUnknown)"]);
   });
 });
 
@@ -283,6 +344,163 @@ describe("verify-data live tenant paths", () => {
       expect.objectContaining({ name: "KPI_Structure.xlsx", sourceId: "file-kpi-1" }),
     ]);
     expect(report.markdown).toMatch(/KPI_Structure\.xlsx/);
+  });
+
+  it("copies KPI_Structure.xlsx for the customer app parameterized path and does not look up $1.xlsx", async () => {
+    const root = await createWorkspace(PARAMETERIZED_DATAFILES_SCRIPT, [
+      { name: "Revenue", expression: "Sum(Revenue)", tolerancePct: 0 },
+    ]);
+    const lookups: string[] = [];
+    const copied: string[] = [];
+    const cli = new FakeCli((args) => {
+      if (args[0] === "app" && args[1] === "create") {
+        return { stdout: JSON.stringify({ attributes: { id: "temp-sbx-1", name: args[3] } }) };
+      }
+      if (args[0] === "app" && args[1] === "get") {
+        const id = args[2];
+        if (id === "prod-base-1") {
+          return { stdout: JSON.stringify({ attributes: { id, name: "Sales Prod", spaceId: "space-prod" } }) };
+        }
+        return { stdout: JSON.stringify({ attributes: { id, name: "Sandbox", spaceId: "space-sbx" } }) };
+      }
+      if (args[0] === "data-file" && args[1] === "connection" && args[2] === "ls") {
+        const spaceId = args[args.indexOf("--spaceId") + 1];
+        return {
+          stdout: JSON.stringify([{ id: `conn-${spaceId}`, qName: "DataFiles", space: spaceId, spaceId }]),
+        };
+      }
+      if (args[0] === "data-file" && args[1] === "ls") {
+        const name = args.includes("--name") ? args[args.indexOf("--name") + 1] : "";
+        lookups.push(name || "*");
+        const connectionId = args.includes("--connectionId") ? args[args.indexOf("--connectionId") + 1] : "";
+        if (connectionId === "conn-space-prod" && (!name || name === "KPI_Structure.xlsx")) {
+          return {
+            stdout: JSON.stringify([
+              { id: "file-kpi-1", name: "KPI_Structure.xlsx", spaceId: "space-prod", connectionId },
+            ]),
+          };
+        }
+        return { stdout: "[]" };
+      }
+      if (args[0] === "data-file" && args[1] === "create") {
+        copied.push(args.join(" "));
+        return { stdout: JSON.stringify({ id: "file-kpi-copy", name: "KPI_Structure.xlsx" }) };
+      }
+      if (args[0] === "app" && args[1] === "script" && args[2] === "set") {
+        return { stdout: "ok" };
+      }
+      if (args.includes("properties")) {
+        return { stdout: '{"qInfo":{"qId":"appprops"}}' };
+      }
+      if (args[0] === "app" && args[1] === "build") {
+        return { stdout: "built" };
+      }
+      if (args[0] === "reload" && args[1] === "create") {
+        return { stdout: '{"id":"rel-1","status":"QUEUED","appId":"temp-sbx-1"}' };
+      }
+      if (args[0] === "reload" && args[1] === "get") {
+        return { stdout: JSON.stringify({ id: "rel-1", status: "SUCCEEDED" }) };
+      }
+      if (args[0] === "app" && args[1] === "data" && args[2] === "metadata") {
+        return {
+          stdout: JSON.stringify({
+            tables: [{ name: "KPI", no_of_rows: 10, no_of_fields: 2, no_of_key_fields: 0, is_system: false, is_loose: false }],
+            fields: [],
+          }),
+        };
+      }
+      if (args[0] === "app" && args[1] === "eval") {
+        return { stdout: JSON.stringify([{ "Sum(Revenue)": 1000 }]) };
+      }
+      if (args[0] === "app" && args[1] === "variable") {
+        return { stdout: "[]" };
+      }
+      if (args[0] === "app" && args[1] === "rm") {
+        return { stdout: "" };
+      }
+      return { stdout: "{}" };
+    });
+
+    const report = await verifySandboxData(cli, root, {
+      env: { QLIK_SANDBOX_SPACE_ID: "space-sbx", QLIK_BASELINE_APP_ID: "prod-base-1" },
+      reloadOptions: { pollIntervalMs: 1, sleep: async () => undefined },
+    });
+
+    expect(lookups).not.toContain("$1.xlsx");
+    expect(copied.some((line) => line.includes("KPI_Structure.xlsx"))).toBe(true);
+    expect(report.passed).toBe(true);
+    expect(report.apps[0]?.dataFilesCopied).toEqual([
+      expect.objectContaining({ name: "KPI_Structure.xlsx", sourceId: "file-kpi-1" }),
+    ]);
+    expect(report.markdown).toMatch(/KPI_Structure\.xlsx/);
+    expect(report.markdown).not.toMatch(/\$1\.xlsx/);
+  });
+
+  it("warns and continues when a statically known DataFiles name is missing from the baseline space", async () => {
+    const root = await createWorkspace(
+      "LOAD * FROM 'lib://DataFiles/Missing.xlsx' (ooxml, embedded labels);\nLOAD * INLINE [Amount\n1];\n",
+      [{ name: "Revenue", expression: "Sum(Amount)", tolerancePct: 0 }],
+    );
+    const warnings: string[] = [];
+    const cli = mockLifecycleCli({
+      evalImpl: () => ({ stdout: JSON.stringify([{ "Sum(Amount)": 1 }]) }),
+    });
+
+    const report = await verifySandboxData(cli, root, {
+      env: { QLIK_BASELINE_APP_ID: "prod-base-1" },
+      reloadOptions: { pollIntervalMs: 1, sleep: async () => undefined },
+      onProgress: (message) => warnings.push(message),
+    });
+
+    expect(report.passed).toBe(true);
+    expect(report.apps[0]?.dataFilesSkipped).toEqual([
+      expect.objectContaining({ name: "Missing.xlsx" }),
+    ]);
+    expect(warnings.join("\n")).toMatch(/Missing\.xlsx/);
+    expect(report.markdown).toMatch(/Missing\.xlsx/);
+    expect(report.markdown).toMatch(/skipped/i);
+  });
+
+  it("copies glob matches for a partly dynamic DataFiles path and warns about a fully unresolved one", async () => {
+    const cli = new FakeCli((args) => {
+      if (args[0] === "app" && args[1] === "get") {
+        return { stdout: JSON.stringify({ attributes: { id: args[2], name: "Sales Prod", spaceId: "space-prod" } }) };
+      }
+      if (args[0] === "data-file" && args[1] === "connection" && args[2] === "ls") {
+        const spaceId = args.includes("--spaceId") ? args[args.indexOf("--spaceId") + 1] : "";
+        return {
+          stdout: JSON.stringify([{ id: `conn-${spaceId || "personal"}`, qName: "DataFiles", spaceId: spaceId || undefined }]),
+        };
+      }
+      if (args[0] === "data-file" && args[1] === "ls") {
+        const connectionId = args.includes("--connectionId") ? args[args.indexOf("--connectionId") + 1] : "";
+        if (connectionId === "conn-space-prod") {
+          return {
+            stdout: JSON.stringify([
+              { id: "file-sales-2025", name: "Sales_2025.qvd", spaceId: "space-prod", connectionId },
+              { id: "file-sales-2026", name: "Sales_2026.qvd", spaceId: "space-prod", connectionId },
+              { id: "file-other", name: "Other.qvd", spaceId: "space-prod", connectionId },
+            ]),
+          };
+        }
+        return { stdout: "[]" };
+      }
+      if (args[0] === "data-file" && args[1] === "create") {
+        return { stdout: JSON.stringify({ id: `copy-${args[args.indexOf("--name") + 1]}` }) };
+      }
+      return { stdout: "[]" };
+    });
+
+    const result = await copyScriptDataFiles(cli, {
+      script:
+        "LOAD * FROM [lib://DataFiles/Sales_$(vYear).qvd] (qvd);\nLOAD * FROM 'lib://DataFiles/$(vUnknown)';\n",
+      baselineAppId: "prod-base-1",
+      sandboxSpaceId: "space-sbx",
+    });
+
+    expect(result.copied.map((file) => file.name).sort()).toEqual(["Sales_2025.qvd", "Sales_2026.qvd"]);
+    expect(result.skipped.map((file) => file.name)).toEqual(["$(vUnknown)"]);
+    expect(result.warnings.join("\n")).toMatch(/\$\(vUnknown\)/);
   });
 
   it("evaluates measures through a session hypercube when engine evaluation is available", async () => {

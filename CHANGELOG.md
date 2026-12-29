@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fix `qlik-forge verify-data` DataFiles copy for load scripts that build `lib://DataFiles/` paths from `$1`..`$9` parameters or `$(variable)` expansion, as in `SET vXLSXfile = 'lib://DataFiles/$1.xlsx'` and `FROM '$(vXLSXfile(KPI_Structure))'`. Unresolved dynamic paths and statically named files missing from the baseline space are warnings, and the summary lists copied and skipped files.
+
 ## 0.21.0
 
 - Fix `qlik-forge verify-data` against a live tenant: close qlik-cli stdin in the generated GitHub workflow so empty Actions stdin is not read as a JSON body; copy `lib://DataFiles/` files from the baseline app space into the sandbox space before reload; evaluate KPIs through an Engine session hypercube with no dimensions (falling back to variable expansion plus `qlik app eval`); treat identical non-numeric baseline and sandbox values as `n/a = n/a`; and report a measure evaluation crash as `EVAL_ERROR` instead of data drift.

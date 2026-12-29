@@ -313,11 +313,40 @@ function fieldValues(script, field) {
  * change shows up as a baseline delta. Count() counts INLINE values.
  */
 function missingDataFile(script, spaceId, files) {
-  const match = String(script).match(/lib:\/\/DataFiles\/([^\]'"\r\n;]+)/i);
-  if (!match) return undefined;
-  const name = match[1];
-  const found = files.find((file) => file.name === name && (spaceId ? file.spaceId === spaceId : !file.spaceId));
-  return found ? undefined : name;
+  for (const name of dataFilesInScript(script)) {
+    const found = files.find((file) => file.name === name && (spaceId ? file.spaceId === spaceId : !file.spaceId));
+    if (!found) return name;
+  }
+  return undefined;
+}
+
+/** Resolve lib://DataFiles paths, including SET $1 templates expanded as $(var(arg)). */
+function dataFilesInScript(script) {
+  const text = String(script ?? "");
+  const variables = {};
+  for (const line of text.split(/\r?\n/)) {
+    const assigned = line.trim().match(/^(?:SET|LET)\s+([A-Za-z_][\w]*)\s*=\s*'([^']*)'\s*;?\s*$/i);
+    if (assigned) variables[assigned[1]] = assigned[2];
+  }
+  let expanded = text;
+  for (let pass = 0; pass < 8; pass += 1) {
+    const next = expanded
+      .replace(/\$\(([A-Za-z_][\w]*)\s*\(([^)]*)\)\)/g, (whole, name, rawArgs) => {
+        if (variables[name] === undefined) return whole;
+        const args = rawArgs.split(",").map((arg) => arg.trim().replace(/^['"]|['"]$/g, ""));
+        return variables[name].replace(/\$([1-9])(?!\d)/g, (token, index) => args[Number(index) - 1] ?? token);
+      })
+      .replace(/\$\(([A-Za-z_][\w]*)\)/g, (whole, name) => (variables[name] !== undefined ? variables[name] : whole));
+    if (next === expanded) break;
+    expanded = next;
+  }
+  const names = [];
+  for (const match of expanded.matchAll(/lib:\/\/DataFiles\/([^\]'"\r\n;]+)/gi)) {
+    const name = match[1];
+    if (!name || /\$/.test(name) || names.includes(name)) continue;
+    names.push(name);
+  }
+  return names;
 }
 
 function evaluateKpi(script, expression) {

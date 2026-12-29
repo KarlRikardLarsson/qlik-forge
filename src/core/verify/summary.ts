@@ -25,6 +25,7 @@ export interface AppVerifyResult {
   modelHealth?: ModelHealthResult;
   measures: MeasureAssertionResult[];
   dataFilesCopied?: Array<{ name: string; sourceId: string; alreadyPresent: boolean }>;
+  dataFilesSkipped?: Array<{ name: string; reason: string }>;
   evaluationErrorCount?: number;
   failures: string[];
 }
@@ -83,6 +84,12 @@ function formatAppSection(app: AppVerifyResult): string {
       .map((file) => `${file.name}${file.alreadyPresent ? " (already present)" : ""}`)
       .join(", ");
     lines.push(`- **DataFiles copied:** ${copied}`);
+  }
+  if (app.dataFilesSkipped && app.dataFilesSkipped.length > 0) {
+    const skipped = app.dataFilesSkipped
+      .map((file) => `${file.name} (${file.reason})`)
+      .join(", ");
+    lines.push(`- **DataFiles skipped:** ${skipped}`);
   }
   if ((app.evaluationErrorCount ?? 0) > 0) {
     const count = app.evaluationErrorCount ?? 0;

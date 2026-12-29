@@ -29,7 +29,7 @@ import { parseEvalOutput, type EvalValue } from "../parsers/eval";
 import type { CliExecutor, DownloadedApp } from "../types";
 import { evaluateMeasureAssertion, evaluateModelHealth } from "./checks";
 import { loadVerifyConfig, type AppVerifyConfig, type LoadedVerifyConfig } from "./config";
-import { copyScriptDataFiles, type CopiedDataFile } from "./dataFiles";
+import { copyScriptDataFiles, type CopiedDataFile, type SkippedDataFile } from "./dataFiles";
 import { openEngineEvalSession, type EngineEvalSession } from "./engineEval";
 import {
   formatVerifySummaryMarkdown,
@@ -255,6 +255,7 @@ async function verifySingleApp(
   let cleanupError: string | undefined;
   const sandboxKept = Boolean(options.keepSandbox);
   let dataFilesCopied: CopiedDataFile[] = [];
+  let dataFilesSkipped: SkippedDataFile[] = [];
   let evaluationErrorCount = 0;
   const engineSessions: EngineEvalSession[] = [];
 
@@ -283,12 +284,14 @@ async function verifySingleApp(
 
     if (scriptText) {
       options.onProgress?.(`Copying DataFiles referenced by ${app.appName}`);
-      dataFilesCopied = await copyScriptDataFiles(cli, {
+      const dataFiles = await copyScriptDataFiles(cli, {
         script: scriptText,
         baselineAppId: config.baselineAppId ?? app.appId,
         sandboxSpaceId: config.sandboxSpaceId,
         onProgress: options.onProgress,
       });
+      dataFilesCopied = dataFiles.copied;
+      dataFilesSkipped = dataFiles.skipped;
     }
 
     options.onProgress?.(`Reloading ${sandboxAppName}`);
@@ -379,6 +382,7 @@ async function verifySingleApp(
     ...(modelHealth ? { modelHealth } : {}),
     measures,
     ...(dataFilesCopied.length > 0 ? { dataFilesCopied } : {}),
+    ...(dataFilesSkipped.length > 0 ? { dataFilesSkipped } : {}),
     ...(evaluationErrorCount > 0 ? { evaluationErrorCount } : {}),
     failures,
   };

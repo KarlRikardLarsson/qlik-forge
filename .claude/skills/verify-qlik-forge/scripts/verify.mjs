@@ -422,7 +422,7 @@ async function verifyData(t) {
   await t.edit(
     "qlik cloud/Sales.app.qvs",
     "LOAD * INLINE [Amount\n1];",
-    "LOAD * INLINE [Amount\n1];\nLOAD * FROM 'lib://DataFiles/KPI_Structure.xlsx' (ooxml, embedded labels);",
+    "LOAD * INLINE [Amount\n1];\nSET vXLSXfile = 'lib://DataFiles/$1.xlsx';\nLOAD * FROM '$(vXLSXfile(KPI_Structure))' (ooxml, embedded labels);",
   );
   t.commit();
 
@@ -448,6 +448,8 @@ async function verifyData(t) {
   assert.equal(blank.status, "MATCH_NA");
   assert.equal(blank.passed, true);
   assert.match(JSON.stringify(parity.json.data.apps[0].dataFilesCopied ?? []), /KPI_Structure\.xlsx/);
+  assert.doesNotMatch(JSON.stringify(parity.json.data.apps[0] ?? {}), /\$1\.xlsx/);
+  assert.match(parity.stdout, /KPI_Structure\.xlsx/);
   assert.equal(parity.json.data.apps[0].sandboxCleanedUp, true);
   assert.deepEqual(await leftoverVerifyApps(), []);
   assert.match((await t.cloud("app-sales")).script, /LOAD \* INLINE/);
