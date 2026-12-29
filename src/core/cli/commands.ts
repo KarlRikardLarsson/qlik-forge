@@ -233,6 +233,18 @@ export function appTablesArgs(appId: string): string[] {
   return args;
 }
 
+export function appBookmarkListArgs(appId: string): string[] {
+  const args = ["app", "bookmark", "ls", "--app", appId, "--json"];
+  assertNoDataFlagAbsent(args);
+  return args;
+}
+
+export function appValuesArgs(field: string, appId: string): string[] {
+  const args = ["app", "values", field, "--app", appId, "--json"];
+  assertNoDataFlagAbsent(args);
+  return args;
+}
+
 export function appEvalArgs(
   appId: string,
   expression: string,

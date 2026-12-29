@@ -51,6 +51,7 @@ export interface MeasureAssertionResult {
   failures: string[];
   dimension?: string;
   rows?: MeasureRowResult[];
+  notCheckedReason?: string;
 }
 
 export interface AnchorAssertionResult {
@@ -265,7 +266,7 @@ export function evaluateMeasureAssertion(
   config: MeasureAssertionConfig,
   sandbox: EvalValue,
   baseline?: EvalValue,
-  options: { failOnNotChecked?: boolean } = {},
+  options: { failOnNotChecked?: boolean; notCheckedReason?: string } = {},
 ): MeasureAssertionResult {
   const rules = describeMeasureRules(config);
   const failures: string[] = [];
@@ -305,6 +306,9 @@ export function evaluateMeasureAssertion(
 
   if (bothEmpty) {
     const fail = Boolean(options.failOnNotChecked);
+    const reason =
+      options.notCheckedReason ??
+      "Measure was empty in both baseline and sandbox (need context).";
     return {
       name: config.name,
       expression: config.expression,
@@ -317,7 +321,8 @@ export function evaluateMeasureAssertion(
       deltaAbs: null,
       deltaPct: null,
       rules,
-      failures: fail ? ["Measure was empty in both baseline and sandbox (need context)."] : [],
+      failures: fail ? [reason] : [],
+      notCheckedReason: reason,
     };
   }
 
@@ -456,7 +461,7 @@ export function evaluateDimensionRows(
   config: MeasureAssertionConfig,
   sandboxRows: Array<{ dimension?: string; value: EvalValue }>,
   baselineRows: Array<{ dimension?: string; value: EvalValue }> | undefined,
-  options: { failOnNotChecked?: boolean; cap: number } ,
+  options: { failOnNotChecked?: boolean; cap: number; notCheckedReason?: string } ,
 ): MeasureAssertionResult {
   if (sandboxRows.length > options.cap || (baselineRows && baselineRows.length > options.cap)) {
     return {
@@ -523,6 +528,13 @@ export function evaluateDimensionRows(
     failures,
     ...(config.dimension ? { dimension: config.dimension } : {}),
     rows,
+    ...(status === "NOT_CHECKED"
+      ? {
+          notCheckedReason:
+            options.notCheckedReason ??
+            "Measure was empty in both baseline and sandbox (need context).",
+        }
+      : {}),
   };
 }
 

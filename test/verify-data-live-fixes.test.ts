@@ -77,10 +77,16 @@ process.exit(1);
     const invocations = yaml
       .replace(/\\\n\s*/g, " ")
       .split("\n")
-      .filter((line) => /\.\/qlik\b/.test(line) || /"\$ROOT\/qlik"/.test(line) || /"\$PWD\/qlik"/.test(line));
+      .filter(
+        (line) =>
+          /\.\/qlik\s/.test(line) ||
+          /\[\s*"\.\/qlik"/.test(line) ||
+          /"\$ROOT\/qlik"/.test(line) ||
+          /"\$PWD\/qlik"/.test(line),
+      );
     expect(invocations.length).toBeGreaterThan(5);
     for (const line of invocations) {
-      expect(line, line).toMatch(/<\/dev\/null/);
+      expect(line, line).toMatch(/<\/dev\/null|stdin=subprocess\.DEVNULL/);
     }
     expect(yaml).toContain('cli.js verify-data --qlik "$PWD/qlik" --summary-file "$GITHUB_STEP_SUMMARY" </dev/null');
   });
@@ -222,6 +228,11 @@ describe("KPI n/a matches and evaluation errors", () => {
         vD_CM: "2026-12-01",
       }),
     ).toBe('Date={"2026-12-01"}');
+    expect(
+      expandDollarSignExpressions('Date={"$($(vD_SelectedRange))"}', {
+        vD_SelectedRange: ">=2026-12-01<=2026-12-31",
+      }),
+    ).toBe('Date={">=2026-12-01<=2026-12-31"}');
   });
 });
 
@@ -1008,7 +1019,7 @@ describe("verify-data metadata 404 fallbacks", () => {
     );
   });
 
-  it("falls back to expanded qlik app eval when the engine hypercube has no cell value", async () => {
+  it("marks an Engine hypercube with no cell value as EVAL_ERROR instead of calling qlik app eval", async () => {
     const root = await mkdtemp(join(tmpdir(), "qlik-forge-verify-engine-fallback-"));
     temps.push(root);
     const src = join(root, "apps", "Sales", "src");
@@ -1057,27 +1068,472 @@ describe("verify-data metadata 404 fallbacks", () => {
       "utf8",
     );
     const cli = mockLifecycleCli({
+      evalImpl: () => ({ exitCode: 2, stderr: "qlik app eval should not run when an Engine session is open" }),
+    });
+
+    const report = await verifySandboxData(cli, root, {
+      env: { QLIK_BASELINE_APP_ID: "prod-base-1", QLIK_CLI_USER_HOME_DIR: home },
+      reloadOptions: { pollIntervalMs: 1, sleep: async () => undefined },
+    });
+    await engine.close();
+
+    expect(report.passed).toBe(false);
+    expect(report.apps[0]?.measures[0]?.status).toBe("EVAL_ERROR");
+    expect(cli.invocations().some((line) => line.startsWith("app eval"))).toBe(false);
+  });
+
+  it("keeps a completed empty Engine cell instead of expanding variables through qlik app eval", async () => {
+    const root = await mkdtemp(join(tmpdir(), "qlik-forge-verify-engine-empty-"));
+    temps.push(root);
+    const src = join(root, "apps", "Sales", "src");
+    await mkdir(src, { recursive: true });
+    await mkdir(join(root, "qlik cloud"), { recursive: true });
+    await mkdir(join(root, ".qlik-forge"), { recursive: true });
+    await cp(fixtureDir, src, { recursive: true });
+    await unlink(join(src, "script.qvs")).catch(() => undefined);
+    await unlink(join(src, "variables.json")).catch(() => undefined);
+    await writeFile(join(root, "qlik cloud", "Sales.app.qvs"), "LOAD 1 AS n AUTOGENERATE 1;\n", "utf8");
+    await writeFile(
+      join(root, ".qlik-forge", "manifest.json"),
+      `${JSON.stringify({
+        version: 1,
+        defaults: { autoPublish: false },
+        apps: [
+          {
+            appId: "live-app-1",
+            appName: "Sales",
+            srcPath: "apps/Sales/src",
+            scriptPath: "qlik cloud/Sales.app.qvs",
+          },
+        ],
+      })}\n`,
+      "utf8",
+    );
+    await writeFile(
+      join(root, VERIFY_CONFIG_FILE),
+      `${JSON.stringify(
+        {
+          app: "Sales",
+          baselineAppId: "prod-base-1",
+          measures: [
+            {
+              name: "AC P&L",
+              expression: 'Sum({<Date={"$($(vD_SelectedRange))"}>} MissingAmount)',
+              tolerancePct: 0,
+            },
+          ],
+        },
+        null,
+        2,
+      )}\n`,
+      "utf8",
+    );
+    const engine = await startEmptyHypercubeEngine({ emptyCell: true });
+    const home = await mkdtemp(join(tmpdir(), "qlik-forge-engine-empty-home-"));
+    temps.push(home);
+    await writeFile(
+      join(home, "contexts.yml"),
+      `current-context: local\ncontexts:\n  local:\n    server: http://127.0.0.1:${engine.port}\n    api-key: test-token\n`,
+      "utf8",
+    );
+    const cli = mockLifecycleCli({
+      evalImpl: () => ({ exitCode: 2, stderr: "qlik app eval should not run for a completed Engine cell" }),
+    });
+
+    const report = await verifySandboxData(cli, root, {
+      env: { QLIK_BASELINE_APP_ID: "prod-base-1", QLIK_CLI_USER_HOME_DIR: home },
+      reloadOptions: { pollIntervalMs: 1, sleep: async () => undefined },
+    });
+    await engine.close();
+
+    expect(report.apps[0]?.measures[0]?.status).toBe("NOT_CHECKED");
+    expect(cli.invocations().some((line) => line.startsWith("app eval"))).toBe(false);
+  });
+
+  it("treats a null Engine hypercube cell as empty instead of an evaluation error", async () => {
+    const root = await mkdtemp(join(tmpdir(), "qlik-forge-verify-engine-null-"));
+    temps.push(root);
+    const src = join(root, "apps", "Sales", "src");
+    await mkdir(src, { recursive: true });
+    await mkdir(join(root, "qlik cloud"), { recursive: true });
+    await mkdir(join(root, ".qlik-forge"), { recursive: true });
+    await cp(fixtureDir, src, { recursive: true });
+    await unlink(join(src, "script.qvs")).catch(() => undefined);
+    await unlink(join(src, "variables.json")).catch(() => undefined);
+    await writeFile(join(root, "qlik cloud", "Sales.app.qvs"), "LOAD 1 AS n AUTOGENERATE 1;\n", "utf8");
+    await writeFile(
+      join(root, ".qlik-forge", "manifest.json"),
+      `${JSON.stringify({
+        version: 1,
+        defaults: { autoPublish: false },
+        apps: [
+          {
+            appId: "live-app-1",
+            appName: "Sales",
+            srcPath: "apps/Sales/src",
+            scriptPath: "qlik cloud/Sales.app.qvs",
+          },
+        ],
+      })}\n`,
+      "utf8",
+    );
+    await writeFile(
+      join(root, VERIFY_CONFIG_FILE),
+      `${JSON.stringify(
+        {
+          app: "Sales",
+          baselineAppId: "prod-base-1",
+          measures: [
+            {
+              name: "AC P&L",
+              expression: 'Sum({<Date={"$($(vD_SelectedRange))"}>} MissingAmount)',
+              tolerancePct: 0,
+            },
+          ],
+        },
+        null,
+        2,
+      )}\n`,
+      "utf8",
+    );
+    const engine = await startEmptyHypercubeEngine({ nullCell: true });
+    const home = await mkdtemp(join(tmpdir(), "qlik-forge-engine-null-home-"));
+    temps.push(home);
+    await writeFile(
+      join(home, "contexts.yml"),
+      `current-context: local\ncontexts:\n  local:\n    server: http://127.0.0.1:${engine.port}\n    api-key: test-token\n`,
+      "utf8",
+    );
+    const cli = mockLifecycleCli({
+      evalImpl: () => ({ exitCode: 2, stderr: "qlik app eval should not run for a null Engine cell" }),
+    });
+
+    const report = await verifySandboxData(cli, root, {
+      env: { QLIK_BASELINE_APP_ID: "prod-base-1", QLIK_CLI_USER_HOME_DIR: home },
+      reloadOptions: { pollIntervalMs: 1, sleep: async () => undefined },
+    });
+    await engine.close();
+
+    expect(report.apps[0]?.measures[0]?.status).toBe("NOT_CHECKED");
+    expect(cli.invocations().some((line) => line.startsWith("app eval"))).toBe(false);
+  });
+
+  it("treats an Engine cell with null qNum and qText as empty instead of EVAL_ERROR", async () => {
+    const root = await mkdtemp(join(tmpdir(), "qlik-forge-verify-engine-null-keys-"));
+    temps.push(root);
+    const src = join(root, "apps", "Sales", "src");
+    await mkdir(src, { recursive: true });
+    await mkdir(join(root, "qlik cloud"), { recursive: true });
+    await mkdir(join(root, ".qlik-forge"), { recursive: true });
+    await cp(fixtureDir, src, { recursive: true });
+    await unlink(join(src, "script.qvs")).catch(() => undefined);
+    await unlink(join(src, "variables.json")).catch(() => undefined);
+    await writeFile(join(root, "qlik cloud", "Sales.app.qvs"), "LOAD 1 AS n AUTOGENERATE 1;\n", "utf8");
+    await writeFile(
+      join(root, ".qlik-forge", "manifest.json"),
+      `${JSON.stringify({
+        version: 1,
+        defaults: { autoPublish: false },
+        apps: [
+          {
+            appId: "live-app-1",
+            appName: "Sales",
+            srcPath: "apps/Sales/src",
+            scriptPath: "qlik cloud/Sales.app.qvs",
+          },
+        ],
+      })}\n`,
+      "utf8",
+    );
+    await writeFile(
+      join(root, VERIFY_CONFIG_FILE),
+      `${JSON.stringify(
+        {
+          app: "Sales",
+          baselineAppId: "prod-base-1",
+          measures: [
+            {
+              name: "AC P&L",
+              expression: "If(Len(Trim([Structure Line Unique]))>0, Sum(Amount), '')",
+              tolerancePct: 0,
+            },
+          ],
+        },
+        null,
+        2,
+      )}\n`,
+      "utf8",
+    );
+    const engine = await startEmptyHypercubeEngine({ nullKeysCell: true });
+    const home = await mkdtemp(join(tmpdir(), "qlik-forge-engine-null-keys-home-"));
+    temps.push(home);
+    await writeFile(
+      join(home, "contexts.yml"),
+      `current-context: local\ncontexts:\n  local:\n    server: http://127.0.0.1:${engine.port}\n    api-key: test-token\n`,
+      "utf8",
+    );
+    const cli = mockLifecycleCli({
+      evalImpl: () => ({ exitCode: 2, stderr: "qlik app eval should not run for a blank Engine cell" }),
+    });
+
+    const report = await verifySandboxData(cli, root, {
+      env: { QLIK_BASELINE_APP_ID: "prod-base-1", QLIK_CLI_USER_HOME_DIR: home },
+      reloadOptions: { pollIntervalMs: 1, sleep: async () => undefined },
+    });
+    await engine.close();
+
+    expect(report.apps[0]?.measures[0]?.status).not.toBe("EVAL_ERROR");
+    expect(cli.invocations().some((line) => line.startsWith("app eval"))).toBe(false);
+  });
+
+  it("does not call qlik app eval after a selection context is applied", async () => {
+    const root = await mkdtemp(join(tmpdir(), "qlik-forge-verify-engine-context-"));
+    temps.push(root);
+    const src = join(root, "apps", "Sales", "src");
+    await mkdir(src, { recursive: true });
+    await mkdir(join(root, "qlik cloud"), { recursive: true });
+    await mkdir(join(root, ".qlik-forge"), { recursive: true });
+    await cp(fixtureDir, src, { recursive: true });
+    await unlink(join(src, "script.qvs")).catch(() => undefined);
+    await unlink(join(src, "variables.json")).catch(() => undefined);
+    await writeFile(join(root, "qlik cloud", "Sales.app.qvs"), "LOAD 1 AS n AUTOGENERATE 1;\n", "utf8");
+    await writeFile(
+      join(root, ".qlik-forge", "manifest.json"),
+      `${JSON.stringify({
+        version: 1,
+        defaults: { autoPublish: false },
+        apps: [
+          {
+            appId: "live-app-1",
+            appName: "Sales",
+            srcPath: "apps/Sales/src",
+            scriptPath: "qlik cloud/Sales.app.qvs",
+          },
+        ],
+      })}\n`,
+      "utf8",
+    );
+    await writeFile(
+      join(root, VERIFY_CONFIG_FILE),
+      `${JSON.stringify(
+        {
+          app: "Sales",
+          baselineAppId: "prod-base-1",
+          defaultSelections: { "Select Range": ["CM"] },
+          measures: [
+            {
+              name: "AC P&L",
+              expression: 'Sum({<Date={"$($(vD_SelectedRange))"}>} Amount)',
+              tolerancePct: 0,
+            },
+          ],
+        },
+        null,
+        2,
+      )}\n`,
+      "utf8",
+    );
+    const engine = await startEmptyHypercubeEngine({
+      measureValue: 42,
+      requireSelection: { field: "Select Range", value: "CM" },
+    });
+    const home = await mkdtemp(join(tmpdir(), "qlik-forge-engine-context-home-"));
+    temps.push(home);
+    await writeFile(
+      join(home, "contexts.yml"),
+      `current-context: local\ncontexts:\n  local:\n    server: http://127.0.0.1:${engine.port}\n    api-key: test-token\n`,
+      "utf8",
+    );
+    const cli = mockLifecycleCli({
+      evalImpl: () => ({
+        stdout: JSON.stringify([{ 'Sum({<Date={">=<="}>} Amount)': 99 }]),
+      }),
+    });
+
+    const report = await verifySandboxData(cli, root, {
+      env: { QLIK_BASELINE_APP_ID: "prod-base-1", QLIK_CLI_USER_HOME_DIR: home },
+      reloadOptions: { pollIntervalMs: 1, sleep: async () => undefined },
+    });
+    await engine.close();
+
+    expect(report.apps[0]?.measures[0]).toMatchObject({
+      status: "PASS",
+      sandboxValue: 42,
+      baselineValue: 42,
+    });
+    expect(cli.invocations().some((line) => line.startsWith("app eval"))).toBe(false);
+    expect(engine.selectionsApplied()).toContainEqual({ field: "Select Range", value: "CM" });
+  });
+
+  it("keeps an Engine error after selection context instead of passing a qlik app eval fallback", async () => {
+    const root = await mkdtemp(join(tmpdir(), "qlik-forge-verify-engine-context-error-"));
+    temps.push(root);
+    const src = join(root, "apps", "Sales", "src");
+    await mkdir(src, { recursive: true });
+    await mkdir(join(root, "qlik cloud"), { recursive: true });
+    await mkdir(join(root, ".qlik-forge"), { recursive: true });
+    await cp(fixtureDir, src, { recursive: true });
+    await unlink(join(src, "script.qvs")).catch(() => undefined);
+    await unlink(join(src, "variables.json")).catch(() => undefined);
+    await writeFile(join(root, "qlik cloud", "Sales.app.qvs"), "LOAD 1 AS n AUTOGENERATE 1;\n", "utf8");
+    await writeFile(
+      join(root, ".qlik-forge", "manifest.json"),
+      `${JSON.stringify({
+        version: 1,
+        defaults: { autoPublish: false },
+        apps: [
+          {
+            appId: "live-app-1",
+            appName: "Sales",
+            srcPath: "apps/Sales/src",
+            scriptPath: "qlik cloud/Sales.app.qvs",
+          },
+        ],
+      })}\n`,
+      "utf8",
+    );
+    await writeFile(
+      join(root, VERIFY_CONFIG_FILE),
+      `${JSON.stringify(
+        {
+          app: "Sales",
+          baselineAppId: "prod-base-1",
+          defaultSelections: { "Select Range": ["CM"] },
+          measures: [
+            {
+              name: "AC P&L",
+              expression: 'Sum({<Date={"$($(vD_SelectedRange))"}>} Amount)',
+              tolerancePct: 0,
+            },
+          ],
+        },
+        null,
+        2,
+      )}\n`,
+      "utf8",
+    );
+    const engine = await startEmptyHypercubeEngine({
+      requireSelection: { field: "Select Range", value: "CM" },
+    });
+    const home = await mkdtemp(join(tmpdir(), "qlik-forge-engine-context-error-home-"));
+    temps.push(home);
+    await writeFile(
+      join(home, "contexts.yml"),
+      `current-context: local\ncontexts:\n  local:\n    server: http://127.0.0.1:${engine.port}\n    api-key: test-token\n`,
+      "utf8",
+    );
+    const cli = mockLifecycleCli({
+      evalImpl: () => ({ stdout: JSON.stringify([{ Amount: 42 }]) }),
+    });
+
+    const report = await verifySandboxData(cli, root, {
+      env: { QLIK_BASELINE_APP_ID: "prod-base-1", QLIK_CLI_USER_HOME_DIR: home },
+      reloadOptions: { pollIntervalMs: 1, sleep: async () => undefined },
+    });
+    await engine.close();
+
+    expect(report.passed).toBe(false);
+    expect(report.apps[0]?.measures[0]?.status).toBe("EVAL_ERROR");
+    expect(cli.invocations().some((line) => line.startsWith("app eval"))).toBe(false);
+  });
+
+  it("fills baseline island tables from qlik app tables when GetTablesAndKeys omits them", async () => {
+    const root = await mkdtemp(join(tmpdir(), "qlik-forge-verify-island-tables-"));
+    temps.push(root);
+    const src = join(root, "apps", "Sales", "src");
+    await mkdir(src, { recursive: true });
+    await mkdir(join(root, "qlik cloud"), { recursive: true });
+    await mkdir(join(root, ".qlik-forge"), { recursive: true });
+    await cp(fixtureDir, src, { recursive: true });
+    await unlink(join(src, "script.qvs")).catch(() => undefined);
+    await unlink(join(src, "variables.json")).catch(() => undefined);
+    await writeFile(join(root, "qlik cloud", "Sales.app.qvs"), "Orders:\nLOAD 1 AS OrderID AUTOGENERATE 10;\n", "utf8");
+    await writeFile(
+      join(root, ".qlik-forge", "manifest.json"),
+      `${JSON.stringify({
+        version: 1,
+        defaults: { autoPublish: false },
+        apps: [
+          {
+            appId: "live-app-1",
+            appName: "Sales",
+            srcPath: "apps/Sales/src",
+            scriptPath: "qlik cloud/Sales.app.qvs",
+          },
+        ],
+      })}\n`,
+      "utf8",
+    );
+    await writeFile(
+      join(root, VERIFY_CONFIG_FILE),
+      `${JSON.stringify(
+        {
+          app: "Sales",
+          baselineAppId: "prod-base-1",
+          anchors: [
+            { name: "Orders rows", kind: "rowCount", table: "Orders", tolerancePct: 0 },
+            { name: "Time rows", kind: "rowCount", table: "Time", tolerancePct: 0 },
+          ],
+          measures: [{ name: "Revenue", expression: "Sum(Revenue)", tolerancePct: 0 }],
+        },
+        null,
+        2,
+      )}\n`,
+      "utf8",
+    );
+    const engine = await startEmptyHypercubeEngine({
+      tables: [{ qName: "Orders", qNoOfRows: 100, qNoOfFields: 4, qNoOfKeyFields: 1 }],
+      measureValue: 1000,
+    });
+    const home = await mkdtemp(join(tmpdir(), "qlik-forge-island-home-"));
+    temps.push(home);
+    await writeFile(
+      join(home, "contexts.yml"),
+      `current-context: local\ncontexts:\n  local:\n    server: http://127.0.0.1:${engine.port}\n    api-key: test-token\n`,
+      "utf8",
+    );
+    const cli = mockLifecycleCli({
       evalImpl: (expression) => {
-        if (expression.includes("$(")) {
-          return { exitCode: 2, stderr: "panic: unexpanded variable" };
+        if (expression.startsWith("NoOfRows(")) {
+          return { stdout: JSON.stringify([{ [expression]: "-" }]) };
         }
-        return { stdout: JSON.stringify([{ [expression]: 42 }]) };
+        return { stdout: JSON.stringify([{ "Sum(Revenue)": 1000 }]) };
       },
     });
     const original = cli.run.bind(cli);
     cli.run = async (args, options) => {
-      if (args[0] === "app" && args[1] === "variable" && args[2] === "ls") {
+      if (args[0] === "app" && args[1] === "data" && args[2] === "metadata") {
+        const appId = args[args.indexOf("--appId") + 1];
+        if (appId === "prod-base-1") {
+          return { stdout: "", stderr: "404 Not Found", exitCode: 1, command: "qlik", args };
+        }
         return {
-          stdout: JSON.stringify([{ qName: "vD_CM", qInfo: { qId: "vD_CM" } }]),
+          stdout: JSON.stringify({
+            tables: [
+              { name: "Orders", no_of_rows: 100, no_of_fields: 4, no_of_key_fields: 1, is_system: false, is_loose: false },
+              { name: "Time", no_of_rows: 6, no_of_fields: 1, no_of_key_fields: 0, is_system: false, is_loose: false },
+            ],
+            fields: [],
+          }),
           stderr: "",
           exitCode: 0,
           command: "qlik",
           args,
         };
       }
-      if (args[0] === "app" && args[1] === "variable" && args[2] === "layout") {
+      if (args[0] === "app" && (args[1] === "meta" || args[1] === "tables")) {
+        const appId = args[args.indexOf("--app") + 1];
+        if (appId === "prod-base-1" && args[1] === "meta") {
+          return { stdout: "", stderr: "404 Not Found", exitCode: 1, command: "qlik", args };
+        }
         return {
-          stdout: JSON.stringify({ qName: "vD_CM", qText: "2026-12-01" }),
+          stdout: JSON.stringify({
+            qtr: [
+              { qName: "Orders", qNoOfRows: 100, qNoOfFields: 4, qNoOfKeyFields: 1 },
+              { qName: "Time", qNoOfRows: 6, qNoOfFields: 1, qNoOfKeyFields: 0, qLoose: false },
+            ],
+            qk: [],
+          }),
           stderr: "",
           exitCode: 0,
           command: "qlik",
@@ -1094,11 +1550,81 @@ describe("verify-data metadata 404 fallbacks", () => {
     await engine.close();
 
     expect(report.passed).toBe(true);
-    expect(report.apps[0]?.measures[0]).toMatchObject({
+    expect(report.apps[0]?.anchors?.find((anchor) => anchor.name === "Time rows")).toMatchObject({
       status: "PASS",
-      sandboxValue: 42,
-      baselineValue: 42,
+      baselineValue: 6,
+      sandboxValue: 6,
     });
+  });
+
+  it("retries sandbox build after a transient Engine websocket protocol error", async () => {
+    const root = await mkdtemp(join(tmpdir(), "qlik-forge-verify-build-retry-"));
+    temps.push(root);
+    const src = join(root, "apps", "Sales", "src");
+    await mkdir(src, { recursive: true });
+    await mkdir(join(root, "qlik cloud"), { recursive: true });
+    await mkdir(join(root, ".qlik-forge"), { recursive: true });
+    await cp(fixtureDir, src, { recursive: true });
+    await unlink(join(src, "script.qvs")).catch(() => undefined);
+    await unlink(join(src, "variables.json")).catch(() => undefined);
+    await writeFile(join(root, "qlik cloud", "Sales.app.qvs"), "LOAD 1 AS n AUTOGENERATE 1;\n", "utf8");
+    await writeFile(
+      join(root, ".qlik-forge", "manifest.json"),
+      `${JSON.stringify({
+        version: 1,
+        defaults: { autoPublish: false },
+        apps: [
+          {
+            appId: "live-app-1",
+            appName: "Sales",
+            srcPath: "apps/Sales/src",
+            scriptPath: "qlik cloud/Sales.app.qvs",
+          },
+        ],
+      })}\n`,
+      "utf8",
+    );
+    await writeFile(
+      join(root, VERIFY_CONFIG_FILE),
+      `${JSON.stringify(
+        {
+          app: "Sales",
+          measures: [{ name: "Revenue", expression: "Sum(Revenue)", tolerancePct: 0 }],
+        },
+        null,
+        2,
+      )}\n`,
+      "utf8",
+    );
+    let builds = 0;
+    const cli = mockLifecycleCli({
+      evalImpl: () => ({ stdout: JSON.stringify([{ "Sum(Revenue)": 1000 }]) }),
+    });
+    const original = cli.run.bind(cli);
+    cli.run = async (args, options) => {
+      if (args[0] === "app" && args[1] === "build") {
+        builds += 1;
+        if (builds === 1) {
+          return {
+            stdout: "",
+            stderr:
+              "qlik app build failed: Error: failed to create object EYkcXy: websocket: close 1002 (protocol error)",
+            exitCode: 1,
+            command: "qlik",
+            args,
+          };
+        }
+      }
+      return original(args, options);
+    };
+
+    const report = await verifySandboxData(cli, root, {
+      reloadOptions: { pollIntervalMs: 1, sleep: async () => undefined },
+    });
+
+    expect(builds).toBe(2);
+    expect(report.passed).toBe(true);
+    expect(report.apps[0]?.objectsBuilt).toBe(true);
   });
 
   it("loads app variable values once per app and skips $(=...) expressions", async () => {
@@ -1390,9 +1916,24 @@ describe("verify-data metadata 404 fallbacks", () => {
   });
 });
 
-async function startEmptyHypercubeEngine(): Promise<{ port: number; close: () => Promise<void> }> {
+async function startEmptyHypercubeEngine(
+  options: {
+    emptyCell?: boolean;
+    nullCell?: boolean;
+    nullKeysCell?: boolean;
+    measureValue?: number;
+    requireSelection?: { field: string; value: string };
+    tables?: Array<{ qName: string; qNoOfRows: number; qNoOfFields?: number; qNoOfKeyFields?: number }>;
+  } = {},
+): Promise<{
+  port: number;
+  close: () => Promise<void>;
+  selectionsApplied: () => Array<{ field: string; value: string }>;
+}> {
   const server = createServer();
   const sockets = new Set<Socket>();
+  const applied: Array<{ field: string; value: string }> = [];
+  let selectedField = "";
   server.on("upgrade", (request, socket) => {
     const conn = socket as Socket;
     sockets.add(conn);
@@ -1411,19 +1952,69 @@ async function startEmptyHypercubeEngine(): Promise<{ port: number; close: () =>
         const frame = decodeClientFrame(buffer);
         if (!frame) break;
         buffer = buffer.subarray(frame.bytes);
-        const message = JSON.parse(frame.payload.toString("utf8")) as { id: number; method: string };
+        const message = JSON.parse(frame.payload.toString("utf8")) as {
+          id: number;
+          method: string;
+          params?: unknown[];
+        };
+        if (message.method === "GetField") {
+          selectedField = String(message.params?.[0] ?? "");
+        }
+        if (message.method === "SelectValues") {
+          const values = Array.isArray(message.params?.[0]) ? message.params[0] : [];
+          for (const entry of values) {
+            const text =
+              entry && typeof entry === "object" && "qText" in entry
+                ? String((entry as { qText?: unknown }).qText ?? "")
+                : "";
+            if (selectedField && text) {
+              applied.push({ field: selectedField, value: text });
+            }
+          }
+        }
+        const selectionReady =
+          !options.requireSelection ||
+          applied.some(
+            (item) =>
+              item.field === options.requireSelection?.field && item.value === options.requireSelection.value,
+          );
+        const visibleValue = selectionReady ? options.measureValue : undefined;
         const result =
           message.method === "OpenDoc"
             ? { qReturn: { qHandle: 1 } }
-            : message.method === "CreateSessionObject"
-              ? { qReturn: { qHandle: 2, qGenericId: "kpi-1" } }
-              : message.method === "GetLayout"
-                ? { qLayout: { qInfo: { qId: "kpi-1" }, qHyperCube: { qSize: { qcx: 1, qcy: 0 }, qDataPages: [] } } }
-                : message.method === "GetHyperCubeData"
-                  ? [{ qMatrix: [] }]
-                  : message.method === "GetTablesAndKeys"
-                    ? { qtr: [{ qName: "Orders", qNoOfRows: 100 }], qk: [] }
-                    : {};
+            : message.method === "GetField"
+              ? { qReturn: { qHandle: 3 } }
+              : message.method === "SelectValues" || message.method === "ClearAll" || message.method === "ApplyBookmark"
+                ? { qReturn: true }
+                : message.method === "CreateSessionObject"
+                  ? { qReturn: { qHandle: 2, qGenericId: "kpi-1" } }
+                  : message.method === "GetLayout"
+                    ? visibleValue !== undefined
+                      ? {
+                          qLayout: {
+                            qInfo: { qId: "kpi-1" },
+                            qHyperCube: {
+                              qSize: { qcx: 1, qcy: 1 },
+                              qDataPages: [{ qMatrix: [[{ qText: String(visibleValue), qNum: visibleValue }]] }],
+                            },
+                          },
+                        }
+                      : { qLayout: { qInfo: { qId: "kpi-1" }, qHyperCube: { qSize: { qcx: 1, qcy: 0 }, qDataPages: [] } } }
+                    : message.method === "GetHyperCubeData"
+                      ? !selectionReady
+                        ? [{ qMatrix: [] }]
+                        : options.nullKeysCell
+                          ? [{ qMatrix: [[{ qNum: null, qText: null }]] }]
+                          : options.nullCell
+                            ? [{ qMatrix: [[{ qIsNull: true }]] }]
+                            : options.emptyCell
+                              ? [{ qMatrix: [[{ qText: "-", qNum: "NaN" }]] }]
+                            : visibleValue !== undefined
+                              ? [{ qMatrix: [[{ qText: String(visibleValue), qNum: visibleValue }]] }]
+                              : [{ qMatrix: [] }]
+                      : message.method === "GetTablesAndKeys"
+                        ? { qtr: options.tables ?? [{ qName: "Orders", qNoOfRows: 100 }], qk: [] }
+                        : {};
         socket.write(encodeServerFrame(JSON.stringify({ jsonrpc: "2.0", id: message.id, result })));
       }
     });
@@ -1431,6 +2022,7 @@ async function startEmptyHypercubeEngine(): Promise<{ port: number; close: () =>
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   return {
     port: (server.address() as AddressInfo).port,
+    selectionsApplied: () => [...applied],
     close: () =>
       new Promise((resolve, reject) => {
         for (const socket of sockets) socket.destroy();

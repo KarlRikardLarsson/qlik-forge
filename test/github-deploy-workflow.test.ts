@@ -102,12 +102,17 @@ function assertSafeBuildWorkflow(yaml: string): void {
 
 function assertVerifyDataWorkflow(yaml: string): void {
   expect(yaml).toContain("  verify-data:\n");
+  expect(yaml).toContain("    timeout-minutes: 45\n");
+  expect(yaml).toContain("      group: qlik-verify-data\n");
+  expect(yaml).toContain("      cancel-in-progress: false\n");
   expect(yaml).toContain("github.event.pull_request.head.repo.full_name == github.repository");
   expect(yaml).toContain("qlik-forge.verify.json");
   expect(yaml).toContain("QLIK_SANDBOX_SPACE_ID");
   expect(yaml).toContain("QLIK_BASELINE_APP_ID");
   expect(yaml).toContain('cli.js verify-data --qlik "$PWD/qlik" --summary-file "$GITHUB_STEP_SUMMARY" </dev/null');
   expect(yaml).toContain("./qlik context use qlik-forge-ci </dev/null");
+  expect(yaml).toContain("if: always() && steps.verify_config.outputs.run == 'true'");
+  expect(yaml).toContain("Delete leftover verify sandbox apps after verification");
 }
 
 function assertAutoPublishWorkflow(yaml: string): void {

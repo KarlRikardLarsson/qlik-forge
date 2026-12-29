@@ -7,10 +7,30 @@ import { asRecord } from "../parsers/json";
 import { DEFAULT_DIMENSION_CAP } from "./config";
 import { openJsonRpcSocket, type JsonRpcSocket } from "./wsClient";
 
+export const ENGINE_RPC_TIMEOUT_MS = 30_000;
+export const ENGINE_CONNECT_TIMEOUT_MS = 15_000;
+
 export interface EngineEvalOptions {
   dimension?: string;
   selections?: Record<string, string[]>;
   dimensionCap?: number;
+}
+
+export interface EngineSessionOptions {
+  rpcTimeoutMs?: number;
+  connectTimeoutMs?: number;
+  onProgress?: (message: string) => void;
+}
+
+export interface EngineEvalContext {
+  bookmarkId?: string;
+  selections?: Record<string, string[]>;
+}
+
+export interface EngineBookmark {
+  id: string;
+  title: string;
+  isDefault: boolean;
 }
 
 export interface EngineEvalSession {
@@ -18,6 +38,9 @@ export interface EngineEvalSession {
   evalMeasureRows(expression: string, options?: EngineEvalOptions): Promise<EvalRow[]>;
   getDataModelMetadata(): Promise<DataModelMetadata>;
   getVariableValue(name: string): Promise<string | undefined>;
+  listBookmarks(): Promise<EngineBookmark[]>;
+  listFieldValues(field: string): Promise<string[]>;
+  setContext(context: EngineEvalContext): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -33,13 +56,15 @@ interface EngineCredentials {
 export async function openEngineEvalSession(
   appId: string,
   env: NodeJS.ProcessEnv = process.env,
+  options: EngineSessionOptions = {},
 ): Promise<EngineEvalSession | undefined> {
   const credentials = await resolveEngineCredentials(env);
   if (!credentials) {
     return undefined;
   }
   try {
-    return await EngineSession.connect(credentials, appId);
+    options.onProgress?.(`Opening Engine session for ${appId}`);
+    return await EngineSession.connect(credentials, appId, options);
   } catch {
     return undefined;
   }
@@ -175,11 +200,14 @@ export function parseContextsYaml(raw: string): StoredContext | undefined {
 
 class EngineSession implements EngineEvalSession {
   private nextId = 1;
+  private context: EngineEvalContext = {};
   private readonly pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
 
   private constructor(
     private readonly socket: JsonRpcSocket,
     private docHandle: number,
+    private readonly rpcTimeoutMs: number,
+    private readonly onProgress?: (message: string) => void,
   ) {
     this.socket.onMessage((text) => this.onMessage(text));
     this.socket.onClose(() => {
@@ -190,10 +218,23 @@ class EngineSession implements EngineEvalSession {
     });
   }
 
-  static async connect(credentials: EngineCredentials, appId: string): Promise<EngineSession> {
+  static async connect(
+    credentials: EngineCredentials,
+    appId: string,
+    options: EngineSessionOptions = {},
+  ): Promise<EngineSession> {
     const url = engineUrl(credentials.server, appId);
-    const socket = await openJsonRpcSocket(url, { Authorization: `Bearer ${credentials.token}` });
-    const session = new EngineSession(socket, -1);
+    const socket = await openJsonRpcSocket(
+      url,
+      { Authorization: `Bearer ${credentials.token}` },
+      options.connectTimeoutMs ?? ENGINE_CONNECT_TIMEOUT_MS,
+    );
+    const session = new EngineSession(
+      socket,
+      -1,
+      options.rpcTimeoutMs ?? ENGINE_RPC_TIMEOUT_MS,
+      options.onProgress,
+    );
     const opened = asRecord(await session.rpc(-1, "OpenDoc", [appId, "", "", "", false]));
     const handle = Number(asRecord(opened?.qReturn)?.qHandle);
     if (!Number.isFinite(handle)) {
@@ -205,6 +246,7 @@ class EngineSession implements EngineEvalSession {
   }
 
   async getVariableValue(name: string): Promise<string | undefined> {
+    await this.applyContext();
     const opened = asRecord(await this.rpc(this.docHandle, "GetVariableByName", [name]));
     const handle = Number(asRecord(opened?.qReturn)?.qHandle);
     if (!Number.isFinite(handle)) {
@@ -240,7 +282,106 @@ class EngineSession implements EngineEvalSession {
     return rows[0]?.value ?? { numeric: null, evaluationError: "Engine evaluation returned no rows." };
   }
 
+  async listBookmarks(): Promise<EngineBookmark[]> {
+    const created = asRecord(
+      await this.rpc(this.docHandle, "CreateSessionObject", [
+        {
+          qInfo: { qType: "BookmarkList" },
+          qBookmarkListDef: {
+            qType: "bookmark",
+            qData: { title: "/qMetaDef/title", isDefault: "/qIsDefault" },
+          },
+        },
+      ]),
+    );
+    const handle = Number(asRecord(created?.qReturn)?.qHandle);
+    if (!Number.isFinite(handle)) {
+      return [];
+    }
+    try {
+      const layout = asRecord(await this.rpc(handle, "GetLayout", []));
+      const list = asRecord(asRecord(layout?.qLayout)?.qBookmarkList) ?? asRecord(layout?.qBookmarkList);
+      const items = Array.isArray(list?.qItems) ? list.qItems : [];
+      return items
+        .map((item) => {
+          const record = asRecord(item);
+          const id = typeof asRecord(record?.qInfo)?.qId === "string" ? String(asRecord(record?.qInfo)?.qId) : undefined;
+          if (!id) {
+            return undefined;
+          }
+          const data = asRecord(record?.qData);
+          const meta = asRecord(record?.qMeta);
+          const title =
+            (typeof data?.title === "string" && data.title) ||
+            (typeof meta?.title === "string" && meta.title) ||
+            id;
+          return {
+            id,
+            title,
+            isDefault: Boolean(data?.isDefault ?? record?.qIsDefault),
+          };
+        })
+        .filter((item): item is EngineBookmark => Boolean(item));
+    } finally {
+      await this.rpc(this.docHandle, "DestroySessionObject", [
+        asRecord(created?.qReturn)?.qGenericId ?? "",
+      ]).catch(() => undefined);
+    }
+  }
+
+  async listFieldValues(field: string): Promise<string[]> {
+    const created = asRecord(
+      await this.rpc(this.docHandle, "CreateSessionObject", [
+        {
+          qInfo: { qType: "qlik-forge-values" },
+          qListObjectDef: {
+            qDef: { qFieldDefs: [field] },
+            qInitialDataFetch: [{ qTop: 0, qLeft: 0, qWidth: 1, qHeight: 50 }],
+          },
+        },
+      ]),
+    );
+    const handle = Number(asRecord(created?.qReturn)?.qHandle);
+    if (!Number.isFinite(handle)) {
+      return [];
+    }
+    try {
+      const layout = asRecord(await this.rpc(handle, "GetLayout", []));
+      const list = asRecord(asRecord(layout?.qLayout)?.qListObject) ?? asRecord(layout?.qListObject);
+      const pages = Array.isArray(list?.qDataPages) ? list.qDataPages : [];
+      const values: string[] = [];
+      for (const page of pages) {
+        const matrix = asRecord(page)?.qMatrix;
+        if (!Array.isArray(matrix)) {
+          continue;
+        }
+        for (const row of matrix) {
+          const cell = Array.isArray(row) ? asRecord(row[0]) : asRecord(row);
+          const text = typeof cell?.qText === "string" ? cell.qText.trim() : "";
+          if (text) {
+            values.push(text);
+          }
+        }
+      }
+      return [...new Set(values)];
+    } finally {
+      await this.rpc(this.docHandle, "DestroySessionObject", [
+        asRecord(created?.qReturn)?.qGenericId ?? "",
+      ]).catch(() => undefined);
+    }
+  }
+
+  async setContext(context: EngineEvalContext): Promise<void> {
+    this.context = {
+      ...(context.bookmarkId ? { bookmarkId: context.bookmarkId } : {}),
+      ...(context.selections ? { selections: context.selections } : {}),
+    };
+    await this.clearSelections();
+    await this.applyContext();
+  }
+
   async evalMeasureRows(expression: string, options: EngineEvalOptions = {}): Promise<EvalRow[]> {
+    await this.applyContext();
     await this.applySelections(options.selections);
     const qDef = expression.trim().startsWith("=") ? expression.trim() : `=${expression.trim()}`;
     const cap = options.dimensionCap ?? DEFAULT_DIMENSION_CAP;
@@ -289,7 +430,15 @@ class EngineSession implements EngineEvalSession {
         asRecord(created?.qReturn)?.qGenericId ?? "",
       ]).catch(() => undefined);
       await this.clearSelections();
+      await this.applyContext();
     }
+  }
+
+  private async applyContext(): Promise<void> {
+    if (this.context.bookmarkId) {
+      await this.rpc(this.docHandle, "ApplyBookmark", [this.context.bookmarkId]);
+    }
+    await this.applySelections(this.context.selections);
   }
 
   private async applySelections(selections?: Record<string, string[]>): Promise<void> {
@@ -326,11 +475,12 @@ class EngineSession implements EngineEvalSession {
   private rpc(handle: number, method: string, params: unknown[]): Promise<unknown> {
     const id = this.nextId;
     this.nextId += 1;
+    this.onProgress?.(`Engine ${method}`);
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        reject(new Error(`Engine ${method} timed out.`));
-      }, 30_000);
+        reject(new Error(`Engine ${method} timed out after ${this.rpcTimeoutMs}ms.`));
+      }, this.rpcTimeoutMs);
       this.pending.set(id, {
         resolve: (value) => {
           clearTimeout(timer);

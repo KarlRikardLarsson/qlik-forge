@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Make `qlik-forge verify-data` compare master measures under the same evaluation context in the baseline app and the sandbox: apply a default bookmark when one exists, otherwise configured or discovered `Select*` island selections, then let variables expand in the engine. `verify-data init` records those island defaults. Empty measures stay `NOT_CHECKED` only with a printed reason. Measures that are blank at grand total but defined per `Structure Line` are compared row by row. `qlik app eval --selections` is skipped when qlik-cli 4.1.0 does not support that flag.
+- Stop `qlik-forge verify-data` from hanging with no output: print each qlik-cli call and Engine wait while it runs, fail Engine websocket waits with a timed-out message, kill a hung qlik-cli after its command timeout, and fail the command after 40 minutes. The generated GitHub sandbox verification job now has `timeout-minutes: 45` and a concurrency group so live verify runs do not overlap.
+- Fix live Engine reads that timed out on large replies: assemble fragmented Engine websocket messages, and keep the session open after one timed-out call so later KPI checks do not each wait 30 seconds. The 40-minute command timeout now exits instead of leaving the process running until the GitHub job is cancelled.
+- Fix live `qlik-forge verify-data` after Engine evaluation started working: keep completed empty Engine KPI cells instead of falling back to `qlik app eval` with unselected variable values, and merge `qlik app tables` into published-app metadata so island tables omitted by `GetTablesAndKeys` still get row-count anchors.
+- Retry sandbox `qlik app build` when Qlik Cloud closes the Engine websocket with a transient protocol error.
+- Treat a null Engine or `qlik app eval` hypercube cell as empty, and expand `$($(variable))` to the variable's evaluated value so a blank grand-total measure is compared instead of reported as `EVAL_ERROR`.
+- Keep Engine hypercube results as the only KPI and variable values after a selection context is applied. A completed null cell is compared under the both-blank rule, and an Engine error is `EVAL_ERROR`. `qlik app eval` is not used once that context is in place. Temporary sandbox apps are deleted in a `finally` path, including after the 40-minute command timeout, and the generated verification job deletes leftover `[Verify]` apps again with `if: always()`.
+- Treat an Engine hypercube cell whose `qNum` or `qText` is null, or whose `qNum` is `NaN` with no text, as empty. A grand-total expression that returns `''` can then be compared row by row instead of failing as `EVAL_ERROR`.
+
 ## 0.21.1
 
 - Fix `qlik-forge verify-data` DataFiles copy for load scripts that build `lib://DataFiles/` paths from `$1`..`$9` parameters or `$(variable)` expansion, as in `SET vXLSXfile = 'lib://DataFiles/$1.xlsx'` and `FROM '$(vXLSXfile(KPI_Structure))'`. Unresolved dynamic paths and statically named files missing from the baseline space are warnings, and the summary lists copied and skipped files. ([#61](https://github.com/KarlRikardLarsson/qlik-forge/pull/61))

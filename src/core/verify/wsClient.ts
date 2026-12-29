@@ -102,6 +102,7 @@ function writeAndReadHeaders(
 
 class Rfc6455Socket implements JsonRpcSocket {
   private buffer: Buffer;
+  private fragments: Buffer[] = [];
   private messageHandler: ((text: string) => void) | undefined;
   private closeHandler: (() => void) | undefined;
 
@@ -156,8 +157,18 @@ class Rfc6455Socket implements JsonRpcSocket {
         continue;
       }
       if (frame.opcode === 0x1 || frame.opcode === 0x2) {
-        this.messageHandler?.(frame.payload.toString("utf8"));
+        this.fragments = [frame.payload];
+      } else if (frame.opcode === 0x0 && this.fragments.length > 0) {
+        this.fragments.push(frame.payload);
+      } else {
+        continue;
       }
+      if (!frame.fin) {
+        continue;
+      }
+      const payload = Buffer.concat(this.fragments);
+      this.fragments = [];
+      this.messageHandler?.(payload.toString("utf8"));
     }
   }
 }
@@ -186,10 +197,13 @@ function encodeFrame(payload: Buffer, opcode: number): Buffer {
   return Buffer.concat([header, mask, masked]);
 }
 
-function decodeFrame(buffer: Buffer): { opcode: number; payload: Buffer; bytes: number } | undefined {
+function decodeFrame(
+  buffer: Buffer,
+): { fin: boolean; opcode: number; payload: Buffer; bytes: number } | undefined {
   if (buffer.length < 2) {
     return undefined;
   }
+  const fin = (buffer[0]! & 0x80) !== 0;
   const opcode = buffer[0]! & 0x0f;
   const masked = (buffer[1]! & 0x80) !== 0;
   let length = buffer[1]! & 0x7f;
@@ -216,5 +230,5 @@ function decodeFrame(buffer: Buffer): { opcode: number; payload: Buffer; bytes: 
     }
     payload = unmasked;
   }
-  return { opcode, payload, bytes: offset + maskLength + length };
+  return { fin, opcode, payload, bytes: offset + maskLength + length };
 }

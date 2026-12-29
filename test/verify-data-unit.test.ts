@@ -249,6 +249,27 @@ describe("data model metadata and eval parsers", () => {
     expect(parseEvalOutput('[{"Sum(Bad)": "-"}]', "Sum(Bad)").numeric).toBeNull();
     expect(parseEvalOutput('[{"Sum(Bad)": "NaN"}]', "Sum(Bad)").numeric).toBeNull();
     expect(parseEvalOutput("").numeric).toBeNull();
+    expect(
+      parseEvalOutput(
+        JSON.stringify({
+          qHyperCube: { qDataPages: [{ qMatrix: [[{ qIsNull: true }]] }] },
+        }),
+      ),
+    ).toEqual({ numeric: null, text: "-" });
+    expect(
+      parseEvalOutput(
+        JSON.stringify({
+          qHyperCube: { qDataPages: [{ qMatrix: [[{ qNum: null, qText: null }]] }] },
+        }),
+      ),
+    ).toEqual({ numeric: null, text: "-" });
+    expect(
+      parseEvalOutput(
+        JSON.stringify({
+          qHyperCube: { qDataPages: [{ qMatrix: [[{ qNum: "NaN" }]] }] },
+        }),
+      ),
+    ).toEqual({ numeric: null, text: "-" });
   });
 
   it("reads the hypercube cell value and never a session object id", () => {
@@ -603,6 +624,28 @@ describe("verifySandboxData lifecycle and guaranteed cleanup", () => {
     expect(report.apps[0]?.reload.log).toContain("Error: Field Missing not found");
     expect(report.apps[0]?.sandboxCleanedUp).toBe(true);
     expect(cli.invocations()).toContain("app rm temp-sbx-1");
+  });
+
+  it("fails with a clear message when verification exceeds the command timeout", async () => {
+    const root = await createWorkspace({ app: "Sales" });
+    const cli = {
+      path: "qlik",
+      run: () =>
+        new Promise<{ stdout: string; stderr: string; exitCode: number; command: string; args: string[] }>(
+          (resolve) => {
+            setTimeout(() => {
+              resolve({ stdout: "", stderr: "hung", exitCode: 1, command: "qlik", args: [] });
+            }, 500);
+          },
+        ),
+    };
+
+    await expect(
+      verifySandboxData(cli, root, {
+        verifyTimeoutSec: 0.05,
+        env: { QLIK_SANDBOX_SPACE_ID: "space-ci" },
+      }),
+    ).rejects.toThrow(/verify-data timed out after 0.05s while waiting for Qlik Engine or qlik-cli/);
   });
 
   it("always deletes temporary sandbox app even when an unexpected CLI error is thrown mid-flight", async () => {

@@ -14,6 +14,7 @@ import {
   appScriptSetArgs,
   appTablesArgs,
 } from "../cli/commands";
+import { formatRedactedCliInvocation } from "../cli/redact";
 import { combinedOutput, runChecked } from "../cli/runner";
 import {
   AccessDeniedError,
@@ -37,6 +38,7 @@ import {
 } from "./checks";
 import {
   DEFAULT_DIMENSION_CAP,
+  DEFAULT_VERIFY_TIMEOUT_SEC,
   loadVerifyConfig,
   type AnchorAssertionConfig,
   type AppVerifyConfig,
@@ -44,6 +46,12 @@ import {
   type MeasureAssertionConfig,
 } from "./config";
 import { copyScriptDataFiles, type CopiedDataFile, type SkippedDataFile } from "./dataFiles";
+import {
+  mergeSelections,
+  notCheckedReason,
+  resolveVerifyContext,
+  type VerifyEvalContext,
+} from "./context";
 import { openEngineEvalSession, type EngineEvalOptions, type EngineEvalSession } from "./engineEval";
 import {
   formatVerifySummaryMarkdown,
@@ -80,6 +88,8 @@ export interface VerifyDataOptions {
   partial?: boolean;
   /** Override interactive debug row limit. */
   debugLimit?: number;
+  /** Fail the whole command if it is still running after this many seconds. */
+  verifyTimeoutSec?: number;
   /** Environment variables source (defaults to process.env). */
   env?: NodeJS.ProcessEnv;
   /** Reload polling options (primarily for tests). */
@@ -98,11 +108,27 @@ export interface VerifyDataOptions {
   ) => Promise<EvalRow[]>;
 }
 
+const sandboxesPendingCleanup = new WeakMap<CliExecutor, Set<string>>();
+
 export async function verifySandboxData(
   cli: CliExecutor,
   workspaceRoot: string,
   options: VerifyDataOptions = {},
 ): Promise<VerifyDataReport> {
+  const timeoutSec = options.verifyTimeoutSec ?? DEFAULT_VERIFY_TIMEOUT_SEC;
+  return await withVerifyTimeout(runVerifySandboxData(cli, workspaceRoot, options), timeoutSec, async () => {
+    if (!options.keepSandbox) {
+      await cleanupRememberedSandboxes(cli, options.onProgress);
+    }
+  });
+}
+
+async function runVerifySandboxData(
+  cli: CliExecutor,
+  workspaceRoot: string,
+  options: VerifyDataOptions,
+): Promise<VerifyDataReport> {
+  const tracedCli = withCliProgress(cli, options.onProgress);
   const loaded = await loadVerifyConfig(workspaceRoot, options.configPath);
   const env = options.env ?? process.env;
   const downloadedApps = await discoverDownloadedApps(workspaceRoot);
@@ -111,7 +137,7 @@ export async function verifySandboxData(
   const results: AppVerifyResult[] = [];
   for (const { app, config } of targets) {
     const effective = applyOverrides(config, options, env);
-    const appResult = await verifySingleApp(cli, workspaceRoot, app, effective, options);
+    const appResult = await verifySingleApp(tracedCli, workspaceRoot, app, effective, options);
     results.push(appResult);
   }
 
@@ -125,6 +151,86 @@ export async function verifySandboxData(
     ...baseReport,
     markdown: formatVerifySummaryMarkdown(baseReport),
   };
+}
+
+function withCliProgress(
+  cli: CliExecutor,
+  onProgress?: (message: string) => void,
+): CliExecutor {
+  if (!onProgress) {
+    return cli;
+  }
+  return {
+    run: async (args, runOptions) => {
+      onProgress(formatRedactedCliInvocation(args));
+      return cli.run(args, runOptions);
+    },
+  };
+}
+
+async function withVerifyTimeout<T>(
+  work: Promise<T>,
+  timeoutSec: number,
+  onTimeout?: () => Promise<void>,
+): Promise<T> {
+  if (!Number.isFinite(timeoutSec) || timeoutSec <= 0) {
+    return work;
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let timedOut = false;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => {
+          timedOut = true;
+          reject(
+            new Error(
+              `verify-data timed out after ${timeoutSec}s while waiting for Qlik Engine or qlik-cli.`,
+            ),
+          );
+        }, timeoutSec * 1000);
+      }),
+    ]);
+  } catch (error) {
+    if (timedOut && onTimeout) {
+      await onTimeout().catch(() => undefined);
+    }
+    throw error;
+  } finally {
+    if (timer) {
+      clearTimeout(timer);
+    }
+  }
+}
+
+function rememberSandbox(cli: CliExecutor, appId: string): void {
+  let pending = sandboxesPendingCleanup.get(cli);
+  if (!pending) {
+    pending = new Set();
+    sandboxesPendingCleanup.set(cli, pending);
+  }
+  pending.add(appId);
+}
+
+function forgetSandbox(cli: CliExecutor, appId: string): void {
+  sandboxesPendingCleanup.get(cli)?.delete(appId);
+}
+
+async function cleanupRememberedSandboxes(
+  cli: CliExecutor,
+  onProgress?: (message: string) => void,
+): Promise<void> {
+  const pending = [...(sandboxesPendingCleanup.get(cli) ?? [])];
+  for (const appId of pending) {
+    onProgress?.(`Cleaning up temporary sandbox app ${appId}`);
+    try {
+      await cli.run(appRemoveArgs(appId), { timeoutMs: 30_000 });
+    } catch {
+      // The workflow always() step is the last resort if this delete cannot finish.
+    }
+    forgetSandbox(cli, appId);
+  }
 }
 
 interface ResolvedTarget {
@@ -272,6 +378,7 @@ async function verifySingleApp(
   if (!sandboxAppId) {
     throw new CliCommandError("qlik app create", "Could not parse the temporary sandbox app id.");
   }
+  rememberSandbox(cli, sandboxAppId);
 
   let scriptPushed = false;
   let objectsBuilt = false;
@@ -292,6 +399,7 @@ async function verifySingleApp(
   let dataFilesCopied: CopiedDataFile[] = [];
   let dataFilesSkipped: SkippedDataFile[] = [];
   let evaluationErrorCount = 0;
+  let evalContext: VerifyEvalContext | undefined;
   const engineSessions: EngineEvalSession[] = [];
 
   try {
@@ -313,7 +421,7 @@ async function verifySingleApp(
       : [];
     if (await pathExists(srcDirectory)) {
       options.onProgress?.(`Building app objects into ${sandboxAppName}`);
-      await buildSandboxObjects(cli, sandboxAppId, srcDirectory);
+      await buildSandboxObjects(cli, sandboxAppId, srcDirectory, options);
       objectsBuilt = true;
     }
 
@@ -351,7 +459,13 @@ async function verifySingleApp(
       options.onProgress?.(`Checking data model health for ${sandboxAppName}`);
       let metadata: DataModelMetadata;
       try {
-        metadata = await fetchDataModelMetadata(cli, sandboxAppId, options.env ?? process.env);
+        metadata = await fetchDataModelMetadata(
+          cli,
+          sandboxAppId,
+          options.env ?? process.env,
+          undefined,
+          options.onProgress,
+        );
         modelHealth = evaluateModelHealth(metadata, config.modelHealth);
         for (const check of modelHealth.checks) {
           if (!check.passed) {
@@ -379,29 +493,31 @@ async function verifySingleApp(
       const sandboxEngine =
         options.evaluateMeasure || options.evaluateMeasureRows
           ? undefined
-          : await openEngineSessionWithData(sandboxAppId, options.env ?? process.env);
+          : await openEngineSessionWithData(sandboxAppId, options.env ?? process.env, options.onProgress);
       const baselineEngine =
         !options.evaluateMeasure && !options.evaluateMeasureRows && config.baselineAppId
-          ? await openEngineSessionWithData(config.baselineAppId, options.env ?? process.env)
+          ? await openEngineSessionWithData(config.baselineAppId, options.env ?? process.env, options.onProgress)
           : undefined;
       if (sandboxEngine) engineSessions.push(sandboxEngine);
       if (baselineEngine) engineSessions.push(baselineEngine);
 
+      const baselineMetadata = config.baselineAppId
+        ? await fetchDataModelMetadata(
+            cli,
+            config.baselineAppId,
+            options.env ?? process.env,
+            baselineEngine,
+            options.onProgress,
+          ).catch((error) => {
+            if (error instanceof AccessDeniedError) {
+              throw error;
+            }
+            return undefined;
+          })
+        : undefined;
+
       if (config.anchors.length > 0) {
         options.onProgress?.(`Checking ${config.anchors.length} anchor(s)`);
-        const baselineMetadata = config.baselineAppId
-          ? await fetchDataModelMetadata(
-              cli,
-              config.baselineAppId,
-              options.env ?? process.env,
-              baselineEngine,
-            ).catch((error) => {
-              if (error instanceof AccessDeniedError) {
-                throw error;
-              }
-              return undefined;
-            })
-          : undefined;
         for (const anchor of config.anchors) {
           const result = await evaluateAnchor(
             cli,
@@ -426,6 +542,27 @@ async function verifySingleApp(
 
       if (config.measures.length > 0) {
         options.onProgress?.(`Evaluating ${config.measures.length} measure(s)`);
+        evalContext = await resolveVerifyContext({
+          cli,
+          appId: config.baselineAppId ?? sandboxAppId,
+          metadata: baselineMetadata ?? metadata,
+          configuredSelections: config.defaultSelections,
+          configuredBookmark: config.defaultBookmark,
+          engine: baselineEngine ?? sandboxEngine,
+        });
+        options.onProgress?.(`KPI context: ${evalContext.description}`);
+        if (sandboxEngine) {
+          await sandboxEngine.setContext({
+            ...(evalContext.bookmarkId ? { bookmarkId: evalContext.bookmarkId } : {}),
+            ...(Object.keys(evalContext.selections).length > 0 ? { selections: evalContext.selections } : {}),
+          });
+        }
+        if (baselineEngine) {
+          await baselineEngine.setContext({
+            ...(evalContext.bookmarkId ? { bookmarkId: evalContext.bookmarkId } : {}),
+            ...(Object.keys(evalContext.selections).length > 0 ? { selections: evalContext.selections } : {}),
+          });
+        }
         for (const measureConfig of config.measures) {
           const result = await evaluateConfiguredMeasure(
             cli,
@@ -435,6 +572,7 @@ async function verifySingleApp(
             options,
             sandboxEngine,
             baselineEngine,
+            evalContext,
           );
           measures.push(result);
           if (result.status === "EVAL_ERROR") {
@@ -463,6 +601,9 @@ async function verifySingleApp(
       } catch (error) {
         cleanupError = errorMessage(error);
       }
+    }
+    if (sandboxKept || sandboxCleanedUp) {
+      forgetSandbox(cli, sandboxAppId);
     }
   }
 
@@ -493,6 +634,7 @@ async function verifySingleApp(
     ...(evaluationErrorCount > 0 ? { evaluationErrorCount } : {}),
     notCheckedCount: measures.filter((measure) => measure.status === "NOT_CHECKED").length,
     checkedMeasureCount: measures.filter((measure) => measure.status !== "NOT_CHECKED").length,
+    ...(evalContext ? { evalContext: evalContext.description } : {}),
     failures,
   };
 }
@@ -574,8 +716,9 @@ async function runSandboxReload(
 async function openEngineSessionWithData(
   appId: string,
   env: NodeJS.ProcessEnv,
+  onProgress?: (message: string) => void,
 ): Promise<EngineEvalSession | undefined> {
-  const session = await openEngineEvalSession(appId, env);
+  const session = await openEngineEvalSession(appId, env, { onProgress });
   if (!session) {
     return undefined;
   }
@@ -597,17 +740,39 @@ async function fetchDataModelMetadata(
   appId: string,
   env: NodeJS.ProcessEnv = process.env,
   existingEngine?: EngineEvalSession,
+  onProgress?: (message: string) => void,
 ): Promise<DataModelMetadata> {
+  let engineMetadata: DataModelMetadata | undefined;
   if (existingEngine) {
     try {
-      const engineMetadata = await existingEngine.getDataModelMetadata();
-      if (engineMetadata.tables.length > 0) {
-        return engineMetadata;
+      const parsed = await existingEngine.getDataModelMetadata();
+      if (parsed.tables.length > 0) {
+        engineMetadata = parsed;
       }
     } catch {
       // Fall through to CLI metadata commands.
     }
   }
+  const cliMetadata = await fetchCliDataModelMetadata(cli, appId, env, onProgress, Boolean(engineMetadata));
+  if (engineMetadata && cliMetadata) {
+    return mergeDataModelMetadata(engineMetadata, cliMetadata);
+  }
+  if (engineMetadata) {
+    return engineMetadata;
+  }
+  if (cliMetadata) {
+    return cliMetadata;
+  }
+  throw new CliCommandError("qlik app data metadata", `No table metadata returned for app ${appId}.`);
+}
+
+async function fetchCliDataModelMetadata(
+  cli: CliExecutor,
+  appId: string,
+  env: NodeJS.ProcessEnv,
+  onProgress: ((message: string) => void) | undefined,
+  allowMissing: boolean,
+): Promise<DataModelMetadata | undefined> {
   let restResult = await cli.run(appDataMetadataArgs(appId), { timeoutMs: 60_000 });
   if (isAccessDeniedResult(restResult.stdout, restResult.stderr, restResult.exitCode)) {
     throw new AccessDeniedError(appId, combinedOutput(restResult));
@@ -657,7 +822,7 @@ async function fetchDataModelMetadata(
   }
 
   let engineError: string | undefined;
-  const engine = await openEngineEvalSession(appId, env);
+  const engine = await openEngineEvalSession(appId, env, { onProgress });
   if (engine) {
     try {
       const engineMetadata = await engine.getDataModelMetadata();
@@ -684,6 +849,10 @@ async function fetchDataModelMetadata(
     return parseDataModelMetadata(restResult.stdout || restResult.stderr) ?? { tables: [], fields: [] };
   }
 
+  if (allowMissing) {
+    return undefined;
+  }
+
   throw new CliCommandError(
     "qlik app data metadata",
     [
@@ -697,6 +866,27 @@ async function fetchDataModelMetadata(
   );
 }
 
+function mergeDataModelMetadata(primary: DataModelMetadata, secondary: DataModelMetadata): DataModelMetadata {
+  const tables = [...primary.tables];
+  for (const table of secondary.tables) {
+    const index = tables.findIndex((entry) => entry.name === table.name);
+    if (index < 0) {
+      tables.push(table);
+      continue;
+    }
+    if (tables[index]!.rowCount <= 0 && table.rowCount > 0) {
+      tables[index] = table;
+    }
+  }
+  const fields = [...primary.fields];
+  for (const field of secondary.fields) {
+    if (!fields.some((entry) => entry.name === field.name)) {
+      fields.push(field);
+    }
+  }
+  return { tables, fields };
+}
+
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -707,13 +897,18 @@ function noOfRowsExpression(table: string): string {
   return `NoOfRows('${table.replace(/'/g, "''")}')`;
 }
 
-async function buildSandboxObjects(cli: CliExecutor, appId: string, srcDirectory: string): Promise<void> {
+async function buildSandboxObjects(
+  cli: CliExecutor,
+  appId: string,
+  srcDirectory: string,
+  options: VerifyDataOptions,
+): Promise<void> {
   const entries = await readdir(srcDirectory).catch(() => [] as string[]);
   const hasForbidden = entries.some((name) =>
     (FORBIDDEN_SRC_FILES as readonly string[]).includes(name.toLowerCase()),
   );
   if (!hasForbidden) {
-    await safeBuild(cli, { appId, directory: srcDirectory });
+    await retryTransientSandboxBuild(() => safeBuild(cli, { appId, directory: srcDirectory }), options);
     return;
   }
   const staged = await mkdtemp(join(tmpdir(), "qlik-forge-verify-src-"));
@@ -722,10 +917,35 @@ async function buildSandboxObjects(cli: CliExecutor, appId: string, srcDirectory
     for (const name of FORBIDDEN_SRC_FILES) {
       await unlink(join(staged, name)).catch(() => undefined);
     }
-    await safeBuild(cli, { appId, directory: staged });
+    await retryTransientSandboxBuild(() => safeBuild(cli, { appId, directory: staged }), options);
   } finally {
     await rm(staged, { recursive: true, force: true });
   }
+}
+
+async function retryTransientSandboxBuild(
+  build: () => Promise<unknown>,
+  options: VerifyDataOptions,
+): Promise<void> {
+  const sleep = options.reloadOptions?.sleep ?? delay;
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await build();
+      return;
+    } catch (error) {
+      if (attempt >= 3 || !isTransientBuildError(error)) {
+        throw error;
+      }
+      options.onProgress?.(
+        `qlik app build failed with a transient Engine websocket error; retrying (${attempt}/3)`,
+      );
+      await sleep(1_000 * attempt);
+    }
+  }
+}
+
+function isTransientBuildError(error: unknown): boolean {
+  return /websocket|protocol error|close 1002|ECONNRESET|socket hang up|timed out/i.test(errorMessage(error));
 }
 
 async function evaluateAnchor(
@@ -794,12 +1014,15 @@ async function evaluateConfiguredMeasure(
   options: VerifyDataOptions,
   sandboxEngine?: EngineEvalSession,
   baselineEngine?: EngineEvalSession,
+  evalContext?: VerifyEvalContext,
 ): Promise<ReturnType<typeof evaluateMeasureAssertion>> {
+  const selections = mergeSelections(evalContext?.selections, measureConfig.selections);
   const evalOptions: EngineEvalOptions = {
     ...(measureConfig.dimension ? { dimension: measureConfig.dimension } : {}),
-    ...(measureConfig.selections ? { selections: measureConfig.selections } : {}),
+    ...(selections ? { selections } : {}),
     dimensionCap: measureConfig.dimensionCap ?? DEFAULT_DIMENSION_CAP,
   };
+  const reason = evalContext ? notCheckedReason(evalContext, measureConfig.name) : undefined;
   if (measureConfig.dimension) {
     const sandboxRows = await evalMeasureRows(
       cli,
@@ -822,6 +1045,7 @@ async function evaluateConfiguredMeasure(
     return evaluateDimensionRows(measureConfig, sandboxRows, baselineRows, {
       failOnNotChecked: config.failOnNotChecked,
       cap: evalOptions.dimensionCap ?? DEFAULT_DIMENSION_CAP,
+      ...(reason ? { notCheckedReason: reason } : {}),
     });
   }
   const sandboxEval = await evalMeasure(
@@ -835,9 +1059,49 @@ async function evaluateConfiguredMeasure(
   const baselineEval = config.baselineAppId
     ? await evalMeasure(cli, config.baselineAppId, measureConfig.expression, options, baselineEngine, evalOptions)
     : undefined;
-  return evaluateMeasureAssertion(measureConfig, sandboxEval, baselineEval, {
+  const scalar = evaluateMeasureAssertion(measureConfig, sandboxEval, baselineEval, {
     failOnNotChecked: config.failOnNotChecked,
+    ...(reason ? { notCheckedReason: reason } : {}),
   });
+  const rowDimension = rowContextDimension(measureConfig.expression);
+  if (
+    scalar.status === "NOT_CHECKED" &&
+    rowDimension &&
+    (sandboxEngine || baselineEngine || options.evaluateMeasureRows)
+  ) {
+    const rowOptions = { ...evalOptions, dimension: rowDimension };
+    const sandboxRows = await evalMeasureRows(
+      cli,
+      sandboxAppId,
+      measureConfig.expression,
+      options,
+      sandboxEngine,
+      rowOptions,
+    );
+    const baselineRows = config.baselineAppId
+      ? await evalMeasureRows(
+          cli,
+          config.baselineAppId,
+          measureConfig.expression,
+          options,
+          baselineEngine,
+          rowOptions,
+        )
+      : undefined;
+    return evaluateDimensionRows({ ...measureConfig, dimension: rowDimension }, sandboxRows, baselineRows, {
+      failOnNotChecked: config.failOnNotChecked,
+      cap: rowOptions.dimensionCap ?? DEFAULT_DIMENSION_CAP,
+      ...(reason ? { notCheckedReason: reason } : {}),
+    });
+  }
+  return scalar;
+}
+
+function rowContextDimension(expression: string): string | undefined {
+  if (/\[Structure Line Unique\]/i.test(expression) || /\[Structure Line\]/i.test(expression)) {
+    return "Structure Line";
+  }
+  return undefined;
 }
 
 async function evalMeasureRows(
@@ -869,16 +1133,10 @@ async function evalMeasureRows(
   if (evalOptions.dimension) {
     let resolved = expression;
     if (expressionNeedsVariableValues(expression)) {
-      const values = await loadAppVariableValues(cli, appId);
+      const values = await loadVariableValuesForEval(cli, appId, expression, engine);
       resolved = expandDollarSignExpressions(expression, values);
     }
-    const result = await cli.run(
-      appEvalArgs(appId, resolved, {
-        dimension: evalOptions.dimension,
-        ...(evalOptions.selections ? { selections: evalOptions.selections } : {}),
-      }),
-      { timeoutMs: 60_000 },
-    );
+    const result = await runAppEval(cli, appId, resolved, evalOptions);
     if (result.exitCode !== 0) {
       return [{ value: { numeric: null, evaluationError: combinedOutput(result) || `exit ${result.exitCode}` } }];
     }
@@ -906,17 +1164,11 @@ async function evalMeasure(
 
   if (engine) {
     try {
-      const engineValue = await engine.evalMeasure(expression, evalOptions);
-      if (engineValue.numeric !== null && engineValue.numeric !== 0 && !engineValue.evaluationError) {
-        return engineValue;
-      }
-      if (engineValue.numeric === 0 && !engineValue.evaluationError) {
-        // A published baseline session can open without data and report 0; confirm with CLI eval.
-      } else if (engineValue.numeric !== null && !engineValue.evaluationError) {
-        return engineValue;
-      }
-    } catch {
-      // Expand variables and retry when the raw expression has no cell value.
+      // The Engine session already has the bookmark or island selections.
+      // Keep whatever GetHyperCubeData returned, including a null cell.
+      return await engine.evalMeasure(expression, evalOptions);
+    } catch (error) {
+      return { numeric: null, evaluationError: errorMessage(error) };
     }
   }
 
@@ -926,26 +1178,9 @@ async function evalMeasure(
     resolved = expandDollarSignExpressions(expression, values);
   }
 
-  if (engine && resolved !== expression) {
-    try {
-      const engineValue = await engine.evalMeasure(resolved, evalOptions);
-      if (engineValue.numeric !== null && !engineValue.evaluationError) {
-        return engineValue;
-      }
-    } catch {
-      // Fall back to qlik app eval when the session hypercube has no cell value.
-    }
-  }
-
   const cliExpression = expressionNeedsVariableValues(resolved) ? expression : resolved;
 
-  const result = await cli.run(
-    appEvalArgs(appId, cliExpression, {
-      ...(evalOptions?.dimension ? { dimension: evalOptions.dimension } : {}),
-      ...(evalOptions?.selections ? { selections: evalOptions.selections } : {}),
-    }),
-    { timeoutMs: 60_000 },
-  );
+  const result = await runAppEval(cli, appId, cliExpression, evalOptions);
   if (isAccessDeniedResult(result.stdout, result.stderr, result.exitCode)) {
     throw new AccessDeniedError(appId, combinedOutput(result));
   }
@@ -959,13 +1194,39 @@ async function evalMeasure(
   return parseEvalOutput(result.stdout || result.stderr, cliExpression);
 }
 
+async function runAppEval(
+  cli: CliExecutor,
+  appId: string,
+  expression: string,
+  evalOptions?: EngineEvalOptions,
+): Promise<Awaited<ReturnType<CliExecutor["run"]>>> {
+  const withSelections = appEvalArgs(appId, expression, {
+    ...(evalOptions?.dimension ? { dimension: evalOptions.dimension } : {}),
+    ...(evalOptions?.selections ? { selections: evalOptions.selections } : {}),
+  });
+  const result = await cli.run(withSelections, { timeoutMs: 60_000 });
+  if (
+    evalOptions?.selections &&
+    result.exitCode !== 0 &&
+    /unknown flag:\s*--selections/i.test(combinedOutput(result))
+  ) {
+    return cli.run(
+      appEvalArgs(appId, expression, {
+        ...(evalOptions.dimension ? { dimension: evalOptions.dimension } : {}),
+      }),
+      { timeoutMs: 60_000 },
+    );
+  }
+  return result;
+}
+
 async function loadVariableValuesForEval(
   cli: CliExecutor,
   appId: string,
   expression: string,
   engine?: EngineEvalSession,
 ): Promise<Record<string, string>> {
-  const values = { ...(await loadAppVariableValues(cli, appId)) };
+  const values = engine ? {} : { ...(await loadAppVariableValues(cli, appId)) };
   const names = new Set(namedVariableRefs(expression));
   for (const value of Object.values(values)) {
     if (/^[A-Za-z_][\w]*$/.test(value)) {
@@ -973,14 +1234,7 @@ async function loadVariableValuesForEval(
     }
   }
   for (const name of names) {
-    if (values[name] !== undefined && values[name] !== "") {
-      continue;
-    }
-    const fromEngine = engine ? await engine.getVariableValue(name).catch(() => undefined) : undefined;
-    const text =
-      fromEngine && fromEngine !== ""
-        ? fromEngine
-        : await evaluateVariableValue(cli, appId, name, engine);
+    const text = await evaluateVariableValue(cli, appId, name, engine);
     if (text !== undefined && text !== "") {
       values[name] = text;
       if (/^[A-Za-z_][\w]*$/.test(text) && (values[text] === undefined || values[text] === "")) {
@@ -999,11 +1253,12 @@ async function evaluateVariableValue(
 ): Promise<string | undefined> {
   const expression = `=$(${name})`;
   if (engine) {
-    const engineValue = await engine.evalMeasure(expression).catch(() => undefined);
-    const fromEngine = variableValueFromEval(engineValue);
-    if (fromEngine) {
-      return fromEngine;
+    const fromLayout = await engine.getVariableValue(name).catch(() => undefined);
+    if (fromLayout !== undefined && fromLayout !== "" && fromLayout !== "-" && fromLayout !== "NaN") {
+      return fromLayout;
     }
+    const engineValue = await engine.evalMeasure(expression).catch(() => undefined);
+    return variableValueFromEval(engineValue);
   }
   const result = await cli.run(appEvalArgs(appId, expression), { timeoutMs: 60_000 });
   if (result.exitCode !== 0) {
