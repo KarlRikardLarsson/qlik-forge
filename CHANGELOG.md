@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.21.0
 
 - Fix `qlik-forge verify-data` against a live tenant: close qlik-cli stdin in the generated GitHub workflow so empty Actions stdin is not read as a JSON body; copy `lib://DataFiles/` files from the baseline app space into the sandbox space before reload; evaluate KPIs through an Engine session hypercube with no dimensions (falling back to variable expansion plus `qlik app eval`); treat identical non-numeric baseline and sandbox values as `n/a = n/a`; and report a measure evaluation crash as `EVAL_ERROR` instead of data drift.
+- The simulated `verify-data` journey now diffs KPIs against a baseline: matching values exit 0, drifted values exit 14, and the temporary sandbox app is deleted afterwards. The simulated qlik-cli covers `qlik app eval` and `qlik app rm`.
+- Add `docs/design-principles.md` and `docs/project-goals.md`, with README pointers.
 
 ## 0.20.0
 
