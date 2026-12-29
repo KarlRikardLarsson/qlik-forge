@@ -185,6 +185,16 @@ if (argv[0] === "app" && argv[1] === "variable") {
   process.exit(0);
 }
 
+if (argv[0] === "app" && argv[1] === "bookmark" && argv[2] === "ls") {
+  print([]);
+  process.exit(0);
+}
+
+if (argv[0] === "app" && argv[1] === "values") {
+  print([]);
+  process.exit(0);
+}
+
 if (argv[0] === "app" && argv[1] === "eval") {
   const expr = argv[2];
   const appId = flag("--app");

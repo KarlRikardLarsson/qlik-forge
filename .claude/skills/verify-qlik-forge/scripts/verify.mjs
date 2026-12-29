@@ -412,6 +412,7 @@ async function verifyData(t) {
           { name: "Revenue", expression: "Sum(Amount)", tolerancePct: 0, min: 0 },
           { name: "Scaled", expression: "Sum(Amount)*$(vScale)", tolerancePct: 0 },
           { name: "Blank", expression: "NA_KPI", tolerancePct: 0 },
+          { name: "Context KPI", expression: "CONTEXT_KPI", tolerancePct: 0 },
           {
             name: "North Revenue",
             expression: "Sum(Amount)",
@@ -457,7 +458,12 @@ async function verifyData(t) {
   assert.equal(scaled.sandboxValue, 1);
   const blank = parity.json.data.apps[0].measures.find((measure) => measure.name === "Blank");
   assert.equal(blank.status, "NOT_CHECKED");
-  assert.match(parity.stdout, /Checked 3 \/ 4 measures, 1 not checked \(need context\)/);
+  assert.match(blank.notCheckedReason ?? blank.failures.join(" ") ?? "", /CONTEXT_KPI|empty|island|context/i);
+  const contextKpi = parity.json.data.apps[0].measures.find((measure) => measure.name === "Context KPI");
+  assert.equal(contextKpi.status, "PASS");
+  assert.equal(contextKpi.sandboxValue, 1);
+  assert.match(parity.stdout, /Checked 4 \/ 5 measures, 1 not checked \(need context\)/);
+  assert.match(parity.stdout, /KPI context:.*Select Range=CM/);
   assert.match(JSON.stringify(parity.json.data.apps[0].copiedVariables ?? []), /vScale/);
   const north = parity.json.data.apps[0].measures.find((measure) => measure.name === "North Revenue");
   assert.equal(north.status, "PASS");

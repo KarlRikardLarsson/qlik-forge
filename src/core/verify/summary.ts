@@ -32,6 +32,7 @@ export interface AppVerifyResult {
   evaluationErrorCount?: number;
   notCheckedCount?: number;
   checkedMeasureCount?: number;
+  evalContext?: string;
   failures: string[];
 }
 
@@ -111,6 +112,9 @@ function formatAppSection(app: AppVerifyResult): string {
     lines.push(
       `- **KPI checks:** Checked ${checked} / ${app.measures.length} measures, ${notChecked} not checked (need context)`,
     );
+    if (app.evalContext) {
+      lines.push(`- **KPI context:** ${escapeCell(app.evalContext)}`);
+    }
   }
 
   if (!app.reload.passed && app.reload.log.length > 0) {
@@ -209,7 +213,7 @@ function formatAppSection(app: AppVerifyResult): string {
       const ruleDisplay = measure.rules.length > 0 ? escapeCell(measure.rules.join(", ")) : "info";
       const statusDisplay =
         measure.status === "NOT_CHECKED"
-          ? "NOT_CHECKED (need context)"
+          ? `NOT_CHECKED (${escapeCell(measure.notCheckedReason ?? "need context")})`
           : measure.status === "EVAL_ERROR"
             ? `EVAL_ERROR (${escapeCell(measure.failures.join(" "))})`
             : measure.passed

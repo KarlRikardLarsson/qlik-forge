@@ -6,6 +6,7 @@ import {
   appGetArgs,
   appMeasureListArgs,
   appMeasurePropertiesArgs,
+  appValuesArgs,
 } from "../cli/commands";
 import { combinedOutput } from "../cli/runner";
 import {
@@ -18,7 +19,7 @@ import { discoverDownloadedApps } from "../layout/manifest";
 import { relativeWorkspacePath, toPosixPath } from "../layout/paths";
 import { isAccessDeniedResult } from "../parsers/access";
 import { parseApp } from "../parsers/apps";
-import { isSyntheticName, parseDataModelMetadata } from "../parsers/dataModel";
+import { isSyntheticName, parseDataModelMetadata, type DataModelMetadata } from "../parsers/dataModel";
 import { asArray, asRecord, extractJsonPayload, readString } from "../parsers/json";
 import type { CliExecutor, DownloadedApp } from "../types";
 import {
@@ -33,6 +34,7 @@ import {
   type ModelHealthConfig,
 } from "./config";
 import { generateAnchors } from "./anchors";
+import { islandSelectionFields, parseFieldValues, pickDefaultFieldValue } from "./context";
 
 /**
  * Default percentage drift tolerance assigned to auto-generated Master Measure evals.
@@ -117,6 +119,8 @@ export interface VerifyConfigAppEntry {
   partial?: boolean;
   debugLimit?: number;
   failOnNotChecked?: boolean;
+  defaultBookmark?: string;
+  defaultSelections?: Record<string, string[]>;
   modelHealth?: Partial<ModelHealthConfig>;
   measures?: MeasureAssertionConfig[];
   anchors?: AnchorAssertionConfig[];
@@ -157,6 +161,7 @@ interface ScannedAppData {
   skippedDuplicateMeasures: number;
   expectedTables: string[];
   anchors: AnchorAssertionConfig[];
+  defaultSelections?: Record<string, string[]>;
 }
 
 export async function initVerifyConfig(
@@ -418,6 +423,9 @@ export function mergeVerifyConfigs(
       if (options.baselineAppId) {
         current.baselineAppId = options.baselineAppId;
       }
+      if (!current.defaultSelections && item.defaultSelections) {
+        current.defaultSelections = item.defaultSelections;
+      }
 
       stats.set(targetKey(item.target), { added, preserved });
     } else {
@@ -434,6 +442,7 @@ export function mergeVerifyConfigs(
         },
         measures: item.measures.map((measure) => ({ ...measure })),
         anchors: item.anchors.map((anchor) => ({ ...anchor })),
+        ...(item.defaultSelections ? { defaultSelections: item.defaultSelections } : {}),
       });
       stats.set(targetKey(item.target), { added: item.measures.length, preserved: 0 });
     }
@@ -647,6 +656,9 @@ async function scanSingleTarget(
       ].sort((left, right) => left.localeCompare(right))
     : [];
   const anchors = metadata ? generateAnchors(metadata, tolerancePct) : [];
+  const defaultSelections = target.appId
+    ? await scanIslandDefaultSelections(cli, target.appId, metadata)
+    : undefined;
 
   return {
     target,
@@ -656,7 +668,31 @@ async function scanSingleTarget(
     skippedDuplicateMeasures: sanitized.skippedDuplicates,
     expectedTables,
     anchors,
+    ...(defaultSelections ? { defaultSelections } : {}),
   };
+}
+
+async function scanIslandDefaultSelections(
+  cli: CliExecutor,
+  appId: string,
+  metadata: DataModelMetadata | undefined,
+): Promise<Record<string, string[]> | undefined> {
+  const fields = islandSelectionFields(metadata);
+  if (fields.length === 0) {
+    return undefined;
+  }
+  const selections: Record<string, string[]> = {};
+  for (const field of fields) {
+    const result = await cli.run(appValuesArgs(field, appId), { timeoutMs: 30_000 });
+    if (result.exitCode !== 0) {
+      continue;
+    }
+    const picked = pickDefaultFieldValue(field, parseFieldValues(result.stdout || result.stderr));
+    if (picked) {
+      selections[field] = [picked];
+    }
+  }
+  return Object.keys(selections).length > 0 ? selections : undefined;
 }
 
 async function scanMeasuresViaCli(
@@ -773,6 +809,7 @@ function buildFreshDocument(
     },
     measures: item.measures.map((measure) => ({ ...measure })),
     anchors: item.anchors.map((anchor) => ({ ...anchor })),
+    ...(item.defaultSelections ? { defaultSelections: item.defaultSelections } : {}),
   }));
   return serializeAppConfigs(entries);
 }
@@ -849,6 +886,12 @@ function toConfigEntry(entry: AppVerifyConfig, includeDefaults: boolean): Verify
   result.measures = entry.measures.map((measure) => ({ ...measure }));
   if (includeDefaults || entry.failOnNotChecked) {
     result.failOnNotChecked = entry.failOnNotChecked;
+  }
+  if (entry.defaultBookmark) {
+    result.defaultBookmark = entry.defaultBookmark;
+  }
+  if (entry.defaultSelections && Object.keys(entry.defaultSelections).length > 0) {
+    result.defaultSelections = entry.defaultSelections;
   }
   if (entry.anchors.length > 0) {
     result.anchors = entry.anchors.map((anchor) => ({ ...anchor }));

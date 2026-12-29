@@ -49,6 +49,10 @@ export interface AppVerifyConfig {
   partial: boolean;
   debugLimit?: number;
   failOnNotChecked: boolean;
+  /** Bookmark id or title applied to both apps before KPI evaluation. */
+  defaultBookmark?: string;
+  /** Field selections applied to both apps when no default bookmark exists. */
+  defaultSelections?: Record<string, string[]>;
   modelHealth: ModelHealthConfig;
   measures: MeasureAssertionConfig[];
   anchors: AnchorAssertionConfig[];
@@ -156,6 +160,13 @@ function parseAppEntry(
     defaults?.failOnNotChecked ??
     false;
 
+  const defaultBookmark =
+    readOptionalString(record, "defaultBookmark", configPath, path("defaultBookmark")) ??
+    defaults?.defaultBookmark;
+  const defaultSelections =
+    parseSelections(record.defaultSelections, configPath, path("defaultSelections")) ??
+    defaults?.defaultSelections;
+
   const modelHealth = parseModelHealth(
     record.modelHealth,
     configPath,
@@ -181,6 +192,8 @@ function parseAppEntry(
     partial,
     debugLimit,
     failOnNotChecked,
+    ...(defaultBookmark ? { defaultBookmark } : {}),
+    ...(defaultSelections ? { defaultSelections } : {}),
     modelHealth,
     measures,
     anchors,

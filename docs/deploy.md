@@ -151,6 +151,8 @@ Model health and row-count anchors read table metadata from `qlik app data metad
 
 KPI values come from an Engine session hypercube. Evaluation reads the numeric or text cell, never a session object id. A GUID or other non-value is `EVAL_ERROR`, not drift. Optional per-measure `dimension` evaluates one row per field value (capped, default 50) and compares row by row. Optional `selections` applies field values in the session before that measure runs.
 
+Before comparing master measures, `verify-data` applies the same evaluation context to the baseline app and the sandbox. It uses the app default bookmark when one exists, otherwise `defaultBookmark` or `defaultSelections` from `qlik-forge.verify.json`, otherwise one deterministic value per `Select*` island field. `verify-data init` records those island defaults. Variables such as `$(vD_CM)` then expand in the engine under that context. The summary prints the context used.
+
 Anchor checks compare table row counts and `Sum()` of numeric fact fields. They do not depend on master measures.
 
-When baseline and sandbox are both empty, the row is `NOT_CHECKED` (need context). That is neither a pass nor a fail unless `failOnNotChecked` is true (default false). The summary reports `Checked N / M measures, K not checked (need context)`. The job passes only when every checked KPI and every anchor passes. A crash while evaluating one measure is `EVAL_ERROR`, not data drift.
+When baseline and sandbox are both empty, the row is `NOT_CHECKED`. That is neither a pass nor a fail unless `failOnNotChecked` is true (default false). Each `NOT_CHECKED` row prints why, including the context that was applied. The summary reports `Checked N / M measures, K not checked (need context)`. The job passes only when every checked KPI and every anchor passes. A crash while evaluating one measure is `EVAL_ERROR`, not data drift.

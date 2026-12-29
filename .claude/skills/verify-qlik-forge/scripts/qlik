@@ -208,6 +208,13 @@ function run() {
   if (starts("app tables")) {
     return print(engineMetadata(content.script ?? ""));
   }
+  if (starts("app bookmark ls")) {
+    return print(content.bookmarks ?? []);
+  }
+  if (starts("app values")) {
+    const field = argv[2];
+    return print(fieldValues(content.script ?? "", field).map((value) => ({ qText: String(value) })));
+  }
   if (starts("app variable ls")) {
     const variables = content.variables ?? {};
     return print(Object.keys(variables).map((name) => ({ qName: name, qInfo: { qId: name } })));
@@ -244,7 +251,7 @@ function run() {
         console.error("panic: runtime error: index out of range [0] with length 0");
         process.exit(2);
       }
-      return print([{ [expression]: evaluateKpi(content.script ?? "", expanded, content) }]);
+      return print([{ [expression]: evaluateKpi(content.script ?? "", expanded, content, flag("--selections")) }]);
     }
     if (expression.includes("GUID_KPI")) {
       return print({
@@ -324,21 +331,60 @@ function inlineRowCount(script) {
   return Math.max(1, parseInlineTables(script).reduce((acc, table) => acc + table.rows.length, 0));
 }
 
+function labeledInlineTables(script) {
+  const tables = [];
+  const pattern = /(?:(?:"([^"]+)"|\[([^\]]+)\]|([A-Za-z_][\w ]*))\s*:\s*)?(?:LOAD[\s\S]*?)?INLINE\s*\[([\s\S]*?)\]/gi;
+  let match;
+  let unlabeled = 0;
+  while ((match = pattern.exec(script))) {
+    const name = match[1] || match[2] || match[3] || (unlabeled === 0 ? "Data" : `INLINE_${++unlabeled}`);
+    if (!match[1] && !match[2] && !match[3]) unlabeled += 1;
+    const lines = match[4]
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    if (lines.length === 0) continue;
+    const fields = lines[0].split(/[\t,]/).map((field) => field.trim());
+    tables.push({ name, fields, rows: Math.max(0, lines.length - 1) });
+  }
+  if (tables.length === 0) {
+    tables.push({ name: "Data", fields: ["Amount", "Region"], rows: inlineRowCount(script) });
+  }
+  return tables;
+}
+
 function restMetadata(script) {
-  const rows = inlineRowCount(script);
+  const tables = labeledInlineTables(script);
   return {
-    tables: [{ name: "Data", no_of_rows: rows, no_of_fields: 2, no_of_key_fields: 0, is_system: false, is_loose: false }],
-    fields: [
-      { name: "Amount", src_tables: ["Data"], is_system: false, tags: ["$numeric"] },
-      { name: "Region", src_tables: ["Data"], is_system: false, tags: ["$text"] },
-    ],
+    tables: tables.map((table) => ({
+      name: table.name,
+      no_of_rows: Math.max(1, table.rows),
+      no_of_fields: table.fields.length,
+      no_of_key_fields: 0,
+      is_system: false,
+      is_loose: false,
+    })),
+    fields: tables.flatMap((table) =>
+      table.fields.map((name) => ({
+        name,
+        src_tables: [table.name],
+        is_system: false,
+        tags: name === "Amount" || name.startsWith("#") ? ["$numeric"] : ["$text"],
+      })),
+    ),
   };
 }
 
 function engineMetadata(script) {
-  const rows = inlineRowCount(script);
+  const tables = labeledInlineTables(script);
   return {
-    qtr: [{ qName: "Data", qNoOfRows: rows, qNoOfFields: 2, qNoOfKeyFields: 0, qLoose: false }],
+    qtr: tables.map((table) => ({
+      qName: table.name,
+      qNoOfRows: Math.max(1, table.rows),
+      qNoOfFields: table.fields.length,
+      qNoOfKeyFields: 0,
+      qLoose: false,
+    })),
     qk: [],
   };
 }
@@ -367,7 +413,7 @@ function parseInlineTables(script) {
 function fieldValues(script, field) {
   const tables = parseInlineTables(script);
   const table = tables.find((entry) => entry.fields.includes(field));
-  if (!table) fail(`Field not found: ${field}`);
+  if (!table) return [];
   return table.rows.map((row) => row[field]).filter((value) => value !== undefined && value !== "");
 }
 
@@ -440,7 +486,11 @@ function selectedRows(script, selections) {
   if (!table) return [];
   const filters = parseSelections(selections);
   return table.rows.filter((row) =>
-    Object.entries(filters).every(([field, values]) => values.includes(String(row[field] ?? ""))),
+    Object.entries(filters).every(([field, values]) => {
+      // Island fields such as Select Range are not on the fact table, so they do not filter it.
+      if (!table.fields.includes(field)) return true;
+      return values.includes(String(row[field] ?? ""));
+    }),
   );
 }
 
@@ -468,6 +518,19 @@ function evaluateDimension(content, expression, dimension, selections) {
 function evaluateKpi(script, expression, content = {}, selections) {
   const expr = String(expression ?? "").trim();
   const rows = selectedRows(script, selections);
+  if (expr.includes("CONTEXT_KPI")) {
+    const filters = parseSelections(selections);
+    const range = filters["Select Range"] ?? [];
+    if (!range.includes("CM")) {
+      return "-";
+    }
+    const total = parseInlineTables(script)
+      .flatMap((table) => table.rows)
+      .map((row) => row.Amount)
+      .filter((value) => value !== undefined && value !== "")
+      .reduce((acc, value) => acc + Number(value), 0);
+    return script.includes("DRIFT_KPI") ? total * 2 : total;
+  }
   const sumField = expr.match(/^Sum\(\s*\[?([#A-Za-z_][\w]*)\]?\s*\)(?:\s*\*\s*([0-9.]+))?$/i);
   if (sumField) {
     const total = (rows.length > 0 ? rows : parseInlineTables(script).flatMap((table) => table.rows))

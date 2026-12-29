@@ -44,6 +44,12 @@ import {
   type MeasureAssertionConfig,
 } from "./config";
 import { copyScriptDataFiles, type CopiedDataFile, type SkippedDataFile } from "./dataFiles";
+import {
+  mergeSelections,
+  notCheckedReason,
+  resolveVerifyContext,
+  type VerifyEvalContext,
+} from "./context";
 import { openEngineEvalSession, type EngineEvalOptions, type EngineEvalSession } from "./engineEval";
 import {
   formatVerifySummaryMarkdown,
@@ -292,6 +298,7 @@ async function verifySingleApp(
   let dataFilesCopied: CopiedDataFile[] = [];
   let dataFilesSkipped: SkippedDataFile[] = [];
   let evaluationErrorCount = 0;
+  let evalContext: VerifyEvalContext | undefined;
   const engineSessions: EngineEvalSession[] = [];
 
   try {
@@ -387,21 +394,22 @@ async function verifySingleApp(
       if (sandboxEngine) engineSessions.push(sandboxEngine);
       if (baselineEngine) engineSessions.push(baselineEngine);
 
+      const baselineMetadata = config.baselineAppId
+        ? await fetchDataModelMetadata(
+            cli,
+            config.baselineAppId,
+            options.env ?? process.env,
+            baselineEngine,
+          ).catch((error) => {
+            if (error instanceof AccessDeniedError) {
+              throw error;
+            }
+            return undefined;
+          })
+        : undefined;
+
       if (config.anchors.length > 0) {
         options.onProgress?.(`Checking ${config.anchors.length} anchor(s)`);
-        const baselineMetadata = config.baselineAppId
-          ? await fetchDataModelMetadata(
-              cli,
-              config.baselineAppId,
-              options.env ?? process.env,
-              baselineEngine,
-            ).catch((error) => {
-              if (error instanceof AccessDeniedError) {
-                throw error;
-              }
-              return undefined;
-            })
-          : undefined;
         for (const anchor of config.anchors) {
           const result = await evaluateAnchor(
             cli,
@@ -426,6 +434,27 @@ async function verifySingleApp(
 
       if (config.measures.length > 0) {
         options.onProgress?.(`Evaluating ${config.measures.length} measure(s)`);
+        evalContext = await resolveVerifyContext({
+          cli,
+          appId: config.baselineAppId ?? sandboxAppId,
+          metadata: baselineMetadata ?? metadata,
+          configuredSelections: config.defaultSelections,
+          configuredBookmark: config.defaultBookmark,
+          engine: baselineEngine ?? sandboxEngine,
+        });
+        options.onProgress?.(`KPI context: ${evalContext.description}`);
+        if (sandboxEngine) {
+          await sandboxEngine.setContext({
+            ...(evalContext.bookmarkId ? { bookmarkId: evalContext.bookmarkId } : {}),
+            ...(Object.keys(evalContext.selections).length > 0 ? { selections: evalContext.selections } : {}),
+          }).catch(() => undefined);
+        }
+        if (baselineEngine) {
+          await baselineEngine.setContext({
+            ...(evalContext.bookmarkId ? { bookmarkId: evalContext.bookmarkId } : {}),
+            ...(Object.keys(evalContext.selections).length > 0 ? { selections: evalContext.selections } : {}),
+          }).catch(() => undefined);
+        }
         for (const measureConfig of config.measures) {
           const result = await evaluateConfiguredMeasure(
             cli,
@@ -435,6 +464,7 @@ async function verifySingleApp(
             options,
             sandboxEngine,
             baselineEngine,
+            evalContext,
           );
           measures.push(result);
           if (result.status === "EVAL_ERROR") {
@@ -493,6 +523,7 @@ async function verifySingleApp(
     ...(evaluationErrorCount > 0 ? { evaluationErrorCount } : {}),
     notCheckedCount: measures.filter((measure) => measure.status === "NOT_CHECKED").length,
     checkedMeasureCount: measures.filter((measure) => measure.status !== "NOT_CHECKED").length,
+    ...(evalContext ? { evalContext: evalContext.description } : {}),
     failures,
   };
 }
@@ -794,12 +825,15 @@ async function evaluateConfiguredMeasure(
   options: VerifyDataOptions,
   sandboxEngine?: EngineEvalSession,
   baselineEngine?: EngineEvalSession,
+  evalContext?: VerifyEvalContext,
 ): Promise<ReturnType<typeof evaluateMeasureAssertion>> {
+  const selections = mergeSelections(evalContext?.selections, measureConfig.selections);
   const evalOptions: EngineEvalOptions = {
     ...(measureConfig.dimension ? { dimension: measureConfig.dimension } : {}),
-    ...(measureConfig.selections ? { selections: measureConfig.selections } : {}),
+    ...(selections ? { selections } : {}),
     dimensionCap: measureConfig.dimensionCap ?? DEFAULT_DIMENSION_CAP,
   };
+  const reason = evalContext ? notCheckedReason(evalContext, measureConfig.name) : undefined;
   if (measureConfig.dimension) {
     const sandboxRows = await evalMeasureRows(
       cli,
@@ -822,6 +856,7 @@ async function evaluateConfiguredMeasure(
     return evaluateDimensionRows(measureConfig, sandboxRows, baselineRows, {
       failOnNotChecked: config.failOnNotChecked,
       cap: evalOptions.dimensionCap ?? DEFAULT_DIMENSION_CAP,
+      ...(reason ? { notCheckedReason: reason } : {}),
     });
   }
   const sandboxEval = await evalMeasure(
@@ -837,6 +872,7 @@ async function evaluateConfiguredMeasure(
     : undefined;
   return evaluateMeasureAssertion(measureConfig, sandboxEval, baselineEval, {
     failOnNotChecked: config.failOnNotChecked,
+    ...(reason ? { notCheckedReason: reason } : {}),
   });
 }
 
