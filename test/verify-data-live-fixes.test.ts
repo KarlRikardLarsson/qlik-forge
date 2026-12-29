@@ -1289,6 +1289,76 @@ describe("verify-data metadata 404 fallbacks", () => {
     });
   });
 
+  it("retries sandbox build after a transient Engine websocket protocol error", async () => {
+    const root = await mkdtemp(join(tmpdir(), "qlik-forge-verify-build-retry-"));
+    temps.push(root);
+    const src = join(root, "apps", "Sales", "src");
+    await mkdir(src, { recursive: true });
+    await mkdir(join(root, "qlik cloud"), { recursive: true });
+    await mkdir(join(root, ".qlik-forge"), { recursive: true });
+    await cp(fixtureDir, src, { recursive: true });
+    await unlink(join(src, "script.qvs")).catch(() => undefined);
+    await unlink(join(src, "variables.json")).catch(() => undefined);
+    await writeFile(join(root, "qlik cloud", "Sales.app.qvs"), "LOAD 1 AS n AUTOGENERATE 1;\n", "utf8");
+    await writeFile(
+      join(root, ".qlik-forge", "manifest.json"),
+      `${JSON.stringify({
+        version: 1,
+        defaults: { autoPublish: false },
+        apps: [
+          {
+            appId: "live-app-1",
+            appName: "Sales",
+            srcPath: "apps/Sales/src",
+            scriptPath: "qlik cloud/Sales.app.qvs",
+          },
+        ],
+      })}\n`,
+      "utf8",
+    );
+    await writeFile(
+      join(root, VERIFY_CONFIG_FILE),
+      `${JSON.stringify(
+        {
+          app: "Sales",
+          measures: [{ name: "Revenue", expression: "Sum(Revenue)", tolerancePct: 0 }],
+        },
+        null,
+        2,
+      )}\n`,
+      "utf8",
+    );
+    let builds = 0;
+    const cli = mockLifecycleCli({
+      evalImpl: () => ({ stdout: JSON.stringify([{ "Sum(Revenue)": 1000 }]) }),
+    });
+    const original = cli.run.bind(cli);
+    cli.run = async (args, options) => {
+      if (args[0] === "app" && args[1] === "build") {
+        builds += 1;
+        if (builds === 1) {
+          return {
+            stdout: "",
+            stderr:
+              "qlik app build failed: Error: failed to create object EYkcXy: websocket: close 1002 (protocol error)",
+            exitCode: 1,
+            command: "qlik",
+            args,
+          };
+        }
+      }
+      return original(args, options);
+    };
+
+    const report = await verifySandboxData(cli, root, {
+      reloadOptions: { pollIntervalMs: 1, sleep: async () => undefined },
+    });
+
+    expect(builds).toBe(2);
+    expect(report.passed).toBe(true);
+    expect(report.apps[0]?.objectsBuilt).toBe(true);
+  });
+
   it("loads app variable values once per app and skips $(=...) expressions", async () => {
     const root = await mkdtemp(join(tmpdir(), "qlik-forge-verify-var-cache-"));
     temps.push(root);

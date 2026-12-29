@@ -374,7 +374,7 @@ async function verifySingleApp(
       : [];
     if (await pathExists(srcDirectory)) {
       options.onProgress?.(`Building app objects into ${sandboxAppName}`);
-      await buildSandboxObjects(cli, sandboxAppId, srcDirectory);
+      await buildSandboxObjects(cli, sandboxAppId, srcDirectory, options);
       objectsBuilt = true;
     }
 
@@ -847,13 +847,18 @@ function noOfRowsExpression(table: string): string {
   return `NoOfRows('${table.replace(/'/g, "''")}')`;
 }
 
-async function buildSandboxObjects(cli: CliExecutor, appId: string, srcDirectory: string): Promise<void> {
+async function buildSandboxObjects(
+  cli: CliExecutor,
+  appId: string,
+  srcDirectory: string,
+  options: VerifyDataOptions,
+): Promise<void> {
   const entries = await readdir(srcDirectory).catch(() => [] as string[]);
   const hasForbidden = entries.some((name) =>
     (FORBIDDEN_SRC_FILES as readonly string[]).includes(name.toLowerCase()),
   );
   if (!hasForbidden) {
-    await safeBuild(cli, { appId, directory: srcDirectory });
+    await retryTransientSandboxBuild(() => safeBuild(cli, { appId, directory: srcDirectory }), options);
     return;
   }
   const staged = await mkdtemp(join(tmpdir(), "qlik-forge-verify-src-"));
@@ -862,10 +867,35 @@ async function buildSandboxObjects(cli: CliExecutor, appId: string, srcDirectory
     for (const name of FORBIDDEN_SRC_FILES) {
       await unlink(join(staged, name)).catch(() => undefined);
     }
-    await safeBuild(cli, { appId, directory: staged });
+    await retryTransientSandboxBuild(() => safeBuild(cli, { appId, directory: staged }), options);
   } finally {
     await rm(staged, { recursive: true, force: true });
   }
+}
+
+async function retryTransientSandboxBuild(
+  build: () => Promise<unknown>,
+  options: VerifyDataOptions,
+): Promise<void> {
+  const sleep = options.reloadOptions?.sleep ?? delay;
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await build();
+      return;
+    } catch (error) {
+      if (attempt >= 3 || !isTransientBuildError(error)) {
+        throw error;
+      }
+      options.onProgress?.(
+        `qlik app build failed with a transient Engine websocket error; retrying (${attempt}/3)`,
+      );
+      await sleep(1_000 * attempt);
+    }
+  }
+}
+
+function isTransientBuildError(error: unknown): boolean {
+  return /websocket|protocol error|close 1002|ECONNRESET|socket hang up|timed out/i.test(errorMessage(error));
 }
 
 async function evaluateAnchor(

@@ -6,6 +6,7 @@
 - Stop `qlik-forge verify-data` from hanging with no output: print each qlik-cli call and Engine wait while it runs, fail Engine websocket waits with a timed-out message, kill a hung qlik-cli after its command timeout, and fail the command after 40 minutes. The generated GitHub sandbox verification job now has `timeout-minutes: 45` and a concurrency group so live verify runs do not overlap.
 - Fix live Engine reads that timed out on large replies: assemble fragmented Engine websocket messages, and keep the session open after one timed-out call so later KPI checks do not each wait 30 seconds. The 40-minute command timeout now exits instead of leaving the process running until the GitHub job is cancelled.
 - Fix live `qlik-forge verify-data` after Engine evaluation started working: keep completed empty Engine KPI cells instead of falling back to `qlik app eval` with unselected variable values, and merge `qlik app tables` into published-app metadata so island tables omitted by `GetTablesAndKeys` still get row-count anchors.
+- Retry sandbox `qlik app build` when Qlik Cloud closes the Engine websocket with a transient protocol error.
 
 ## 0.21.1
 
