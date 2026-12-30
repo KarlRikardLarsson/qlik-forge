@@ -614,7 +614,7 @@ async function verifySingleApp(
           sandboxEngine,
           baselineEngine,
           onProgress: options.onProgress,
-          probeAlternatives: true,
+          diagnostics: verifyDiagnosticsEnabled(options.env ?? process.env),
         });
         if (contextFailure) {
           failures.push(contextFailure);
@@ -728,7 +728,7 @@ async function confirmAndLogEvalContext(options: {
   sandboxEngine?: EngineEvalSession;
   baselineEngine?: EngineEvalSession;
   onProgress?: (message: string) => void;
-  probeAlternatives?: boolean;
+  diagnostics?: boolean;
 }): Promise<string | undefined> {
   const engines = [
     options.sandboxEngine ? { label: "sandbox", engine: options.sandboxEngine } : undefined,
@@ -762,9 +762,10 @@ async function confirmAndLogEvalContext(options: {
       }
     }
 
-    const allVariables = engine.listVariables
-      ? await engine.listVariables().catch(() => [] as EngineVariable[])
-      : [];
+    const allVariables =
+      options.diagnostics && engine.listVariables
+        ? await engine.listVariables().catch(() => [] as EngineVariable[])
+        : [];
     if (allVariables.length > 0) {
       options.onProgress?.(`KPI context all variables (${label}): ${allVariables.length} variable(s)`);
       for (const variable of allVariables) {
@@ -780,21 +781,15 @@ async function confirmAndLogEvalContext(options: {
     const definitions: Record<string, string> = {};
     const pending = [...variableNames];
     for (const variable of allVariables) {
-      resolved[variable.name] = variable.value ?? "";
+      if (variable.value !== undefined) {
+        resolved[variable.name] = variable.value;
+      }
       if (variable.definition) {
         definitions[variable.name] = variable.definition;
-        for (const nested of namedVariableRefs(variable.definition)) {
-          if (resolved[nested] === undefined && !pending.includes(nested)) {
-            pending.push(nested);
-          }
-        }
       }
     }
     for (let index = 0; index < pending.length; index += 1) {
       const name = pending[index]!;
-      if (resolved[name] !== undefined && definitions[name] !== undefined) {
-        continue;
-      }
       if (resolved[name] === undefined) {
         const value = await engine.getVariableValue(name).catch(() => undefined);
         resolved[name] = value ?? "";
@@ -803,15 +798,17 @@ async function confirmAndLogEvalContext(options: {
         const definition = await engine.getVariableDefinition(name).catch(() => undefined);
         if (definition) {
           definitions[name] = definition;
-          for (const nested of namedVariableRefs(definition)) {
-            if (resolved[nested] === undefined && !pending.includes(nested)) {
-              pending.push(nested);
-            }
+        }
+      }
+      const value = resolved[name] ?? "";
+      if (isDroppedFilterValue(value)) {
+        for (const nested of namedVariableRefs(definitions[name] ?? "")) {
+          if (!pending.includes(nested)) {
+            pending.push(nested);
           }
         }
       }
-      const value = resolved[name];
-      if (value && /^[A-Za-z_][\w]*$/.test(value) && resolved[value] === undefined && !pending.includes(value)) {
+      if (value && /^[A-Za-z_][\w]*$/.test(value) && !pending.includes(value)) {
         pending.push(value);
       }
     }
@@ -855,7 +852,7 @@ async function confirmAndLogEvalContext(options: {
         .map((name) => `${name}=${resolved[name] || "(empty)"}`)
         .join(", ")} after ${options.evalContext.description}.`;
     }
-    if (options.probeAlternatives && label === "sandbox") {
+    if (options.diagnostics && label === "sandbox") {
       await probeAlternativeContexts({
         engine,
         evalContext: options.evalContext,
@@ -879,17 +876,31 @@ function collectDroppedFilterNames(
   }
   seen.add(name);
   const dropped: string[] = [];
-  if (resolved[name] !== undefined && isDroppedFilterValue(resolved[name] ?? "")) {
+  const value = resolved[name];
+  const droppedHere = value !== undefined && isDroppedFilterValue(value);
+  if (droppedHere) {
     dropped.push(name);
+  }
+  // A usable value means unused branches in the definition are not in force.
+  // Follow only an identifier alias, such as vD_SelectedRange evaluating to vD_CM.
+  if (!droppedHere) {
+    if (value && resolved[value] !== undefined) {
+      dropped.push(...collectDroppedFilterNames(value, resolved, definitions, seen));
+    }
+    return dropped;
   }
   for (const nested of namedVariableRefs(definitions[name] ?? "")) {
     dropped.push(...collectDroppedFilterNames(nested, resolved, definitions, seen));
   }
-  const value = resolved[name];
   if (value && resolved[value] !== undefined) {
     dropped.push(...collectDroppedFilterNames(value, resolved, definitions, seen));
   }
   return dropped;
+}
+
+function verifyDiagnosticsEnabled(env: NodeJS.ProcessEnv): boolean {
+  const raw = env.HYPERSMITH_VERIFY_DIAGNOSTICS ?? env.QLIK_FORGE_VERIFY_DIAGNOSTICS ?? "";
+  return /^(1|true|yes)$/i.test(raw.trim());
 }
 
 async function probeAlternativeContexts(options: {
