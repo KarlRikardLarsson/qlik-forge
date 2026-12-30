@@ -307,6 +307,38 @@ describe.skipIf(process.platform === "win32")("generated deploy workflow, execut
       },
     );
     expect(ready.output.trim()).toBe("run=true");
+
+    const docsRoot = await mkdtemp(join(tmpdir(), "hypersmith-vskip-"));
+    temps.push(docsRoot);
+    await writeFile(join(docsRoot, "hypersmith.verify.json"), "{}");
+    await writeFile(join(docsRoot, "README.md"), "before\n");
+    execFileSync("git", ["init"], { cwd: docsRoot });
+    execFileSync("git", ["add", "."], { cwd: docsRoot });
+    execFileSync("git", ["-c", "user.email=test@example.com", "-c", "user.name=Test", "commit", "-m", "base"], {
+      cwd: docsRoot,
+    });
+    const base = execFileSync("git", ["rev-parse", "HEAD"], { cwd: docsRoot, encoding: "utf8" }).trim();
+    await writeFile(join(docsRoot, "README.md"), "after\n");
+    execFileSync("git", ["add", "README.md"], { cwd: docsRoot });
+    execFileSync("git", ["-c", "user.email=test@example.com", "-c", "user.name=Test", "commit", "-m", "docs"], {
+      cwd: docsRoot,
+    });
+    const skipOut = join(docsRoot, "out");
+    const skipStdout = execFileSync("bash", ["-c", stepScript("Check verification configuration", docsRoot)], {
+      cwd: docsRoot,
+      env: {
+        PATH: process.env.PATH,
+        HOME: process.env.HOME,
+        GITHUB_OUTPUT: skipOut,
+        QLIK_TENANT_URL: "https://t.example",
+        QLIK_OAUTH_CLIENT_ID: "id",
+        QLIK_OAUTH_CLIENT_SECRET: "sec",
+        VERIFY_CHANGES_BASE_SHA: base,
+      },
+      encoding: "utf8",
+    });
+    expect(skipStdout).toContain("only changes documentation");
+    expect((await readFile(skipOut, "utf8")).trim()).toBe("run=false");
   });
 
   it("resolves app ids from resource-map.json and fails when an app is unknown", async () => {

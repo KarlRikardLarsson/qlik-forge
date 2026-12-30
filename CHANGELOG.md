@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Let a pull request declare expected verify-data measure or anchor changes in `hypersmith.verify-changes.json` (or `qlik-forge.verify-changes.json`). Declared value changes are shown with before and after values and do not fail the check. Undeclared changes, evaluation errors, and model-health failures still fail. A declaration file that is unchanged from the pull request base is ignored, so it does not carry into later pull requests.
+- Skip the generated sandbox data verification job when a pull request only changes documentation. Any other changed file still runs the check, and the job log says why it ran or skipped.
+- Allow `rowContextDimension` in the verify config so a blank grand-total measure can be compared per value of a configured field. The previous `Structure Line` fallback remains when the field is not configured.
+
 ## 0.23.0
 
 - Qlik Forge is now called **Hypersmith**, because Qlik's trademark policy does not allow "Qlik" in the name of someone else's product. The extension, the `hypersmith` command, the settings, and the download have the new name.

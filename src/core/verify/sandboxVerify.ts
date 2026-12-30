@@ -52,6 +52,11 @@ import {
   resolveVerifyContext,
   type VerifyEvalContext,
 } from "./context";
+import {
+  applyDeclaredAnchorChange,
+  applyDeclaredMeasureChange,
+  loadVerifyChangeDeclaration,
+} from "./changes";
 import { openEngineEvalSession, type EngineEvalOptions, type EngineEvalSession } from "./engineEval";
 import {
   formatVerifySummaryMarkdown,
@@ -106,6 +111,8 @@ export interface VerifyDataOptions {
     expression: string,
     options?: EngineEvalOptions,
   ) => Promise<EvalRow[]>;
+  /** Pull request base commit. An unchanged verify-changes file is ignored. */
+  changesBaseSha?: string;
 }
 
 const sandboxesPendingCleanup = new WeakMap<CliExecutor, Set<string>>();
@@ -130,6 +137,18 @@ async function runVerifySandboxData(
 ): Promise<VerifyDataReport> {
   const tracedCli = withCliProgress(cli, options.onProgress);
   const loaded = await loadVerifyConfig(workspaceRoot, options.configPath);
+  const declaration = await loadVerifyChangeDeclaration(workspaceRoot, {
+    baseSha: options.changesBaseSha ?? options.env?.VERIFY_CHANGES_BASE_SHA ?? process.env.VERIFY_CHANGES_BASE_SHA,
+  });
+  if (declaration?.ignoredReason) {
+    options.onProgress?.(declaration.ignoredReason);
+  } else if (declaration) {
+    options.onProgress?.(
+      `Declared changes from ${declaration.sourcePath}: ${declaration.measures.length} measure(s), ${declaration.anchors.length} anchor(s).`,
+    );
+  }
+  const declaredMeasures = new Set(declaration?.ignoredReason ? [] : (declaration?.measures ?? []));
+  const declaredAnchors = new Set(declaration?.ignoredReason ? [] : (declaration?.anchors ?? []));
   const env = options.env ?? process.env;
   const downloadedApps = await discoverDownloadedApps(workspaceRoot);
   const targets = selectVerifyTargets(loaded, workspaceRoot, downloadedApps, options.appSelector);
@@ -137,7 +156,16 @@ async function runVerifySandboxData(
   const results: AppVerifyResult[] = [];
   for (const { app, config } of targets) {
     const effective = applyOverrides(config, options, env);
-    const appResult = await verifySingleApp(tracedCli, workspaceRoot, app, effective, options);
+    const appResult = await verifySingleApp(
+      tracedCli,
+      workspaceRoot,
+      app,
+      effective,
+      options,
+      declaredMeasures,
+      declaredAnchors,
+      declaration,
+    );
     results.push(appResult);
   }
 
@@ -364,6 +392,9 @@ async function verifySingleApp(
   app: DownloadedApp,
   config: AppVerifyConfig,
   options: VerifyDataOptions,
+  declaredMeasures: ReadonlySet<string> = new Set(),
+  declaredAnchors: ReadonlySet<string> = new Set(),
+  declaration?: { sourcePath: string; ignoredReason?: string; measures: string[]; anchors: string[] },
 ): Promise<AppVerifyResult> {
   const sandboxAppName = makeTempSandboxName(app.appName);
   options.onProgress?.(`Creating temporary sandbox app ${sandboxAppName}`);
@@ -519,7 +550,7 @@ async function verifySingleApp(
       if (config.anchors.length > 0) {
         options.onProgress?.(`Checking ${config.anchors.length} anchor(s)`);
         for (const anchor of config.anchors) {
-          const result = await evaluateAnchor(
+          const evaluated = await evaluateAnchor(
             cli,
             sandboxAppId,
             metadata,
@@ -530,9 +561,13 @@ async function verifySingleApp(
             sandboxEngine,
             baselineEngine,
           );
+          const result = applyDeclaredAnchorChange(evaluated, declaredAnchors);
           anchors.push(result);
           if (result.status === "EVAL_ERROR") {
             evaluationErrorCount += 1;
+          }
+          if (result.status === "EXPECTED_CHANGE") {
+            continue;
           }
           for (const reason of result.failures) {
             failures.push(`Anchor "${result.name}": ${reason}`);
@@ -564,7 +599,7 @@ async function verifySingleApp(
           });
         }
         for (const measureConfig of config.measures) {
-          const result = await evaluateConfiguredMeasure(
+          const evaluated = await evaluateConfiguredMeasure(
             cli,
             sandboxAppId,
             measureConfig,
@@ -574,9 +609,13 @@ async function verifySingleApp(
             baselineEngine,
             evalContext,
           );
+          const result = applyDeclaredMeasureChange(evaluated, declaredMeasures);
           measures.push(result);
           if (result.status === "EVAL_ERROR") {
             evaluationErrorCount += 1;
+          }
+          if (result.status === "EXPECTED_CHANGE") {
+            continue;
           }
           if (result.status === "NOT_CHECKED" && !config.failOnNotChecked) {
             continue;
@@ -584,6 +623,19 @@ async function verifySingleApp(
           for (const reason of result.failures) {
             failures.push(`Measure "${result.name}": ${reason}`);
           }
+        }
+      }
+
+      const knownMeasures = new Set(config.measures.map((measure) => measure.name));
+      const knownAnchors = new Set(config.anchors.map((anchor) => anchor.name));
+      for (const name of declaredMeasures) {
+        if (!knownMeasures.has(name)) {
+          failures.push(`Declared measure "${name}" is not in the verification config.`);
+        }
+      }
+      for (const name of declaredAnchors) {
+        if (!knownAnchors.has(name)) {
+          failures.push(`Declared anchor "${name}" is not in the verification config.`);
         }
       }
     }
@@ -635,6 +687,16 @@ async function verifySingleApp(
     notCheckedCount: measures.filter((measure) => measure.status === "NOT_CHECKED").length,
     checkedMeasureCount: measures.filter((measure) => measure.status !== "NOT_CHECKED").length,
     ...(evalContext ? { evalContext: evalContext.description } : {}),
+    ...(declaration && !declaration.ignoredReason
+      ? {
+          declaredChanges: {
+            sourcePath: declaration.sourcePath,
+            measures: declaration.measures,
+            anchors: declaration.anchors,
+          },
+        }
+      : {}),
+    ...(declaration?.ignoredReason ? { declaredChangesIgnored: declaration.ignoredReason } : {}),
     failures,
   };
 }
@@ -1063,7 +1125,7 @@ async function evaluateConfiguredMeasure(
     failOnNotChecked: config.failOnNotChecked,
     ...(reason ? { notCheckedReason: reason } : {}),
   });
-  const rowDimension = rowContextDimension(measureConfig.expression);
+  const rowDimension = config.rowContextDimension ?? rowContextDimension(measureConfig.expression);
   if (
     scalar.status === "NOT_CHECKED" &&
     rowDimension &&

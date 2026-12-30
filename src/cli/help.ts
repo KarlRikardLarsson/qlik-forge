@@ -35,6 +35,7 @@ Global flags:
   --since <commit>       check: report only what the commit does not already have
   --github               check: write GitHub Actions annotations
   --config <path>        verify-data: verification config JSON (default: hypersmith.verify.json)
+                         A pull request can declare expected KPI changes in hypersmith.verify-changes.json
   --sandbox-space <id>   verify-data: space ID for temporary sandbox app (or QLIK_SANDBOX_SPACE_ID)
   --baseline-app <id>    verify-data: baseline app ID for KPI diff (or QLIK_BASELINE_APP_ID)
   --summary-file <path>  verify-data: write Markdown summary to file (also appends to GITHUB_STEP_SUMMARY)

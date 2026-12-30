@@ -107,6 +107,9 @@ function assertVerifyDataWorkflow(yaml: string): void {
   expect(yaml).toContain("      cancel-in-progress: false\n");
   expect(yaml).toContain("github.event.pull_request.head.repo.full_name == github.repository");
   expect(yaml).toContain("hypersmith.verify.json");
+  expect(yaml).toContain("VERIFY_CHANGES_BASE_SHA");
+  expect(yaml).toContain("Skipping sandbox data verification: this pull request only changes documentation");
+  expect(yaml).toContain("fetch-depth: 0");
   expect(yaml).toContain("QLIK_SANDBOX_SPACE_ID");
   expect(yaml).toContain("QLIK_BASELINE_APP_ID");
   expect(yaml).toContain('cli.js verify-data --qlik "$PWD/qlik" --summary-file "$GITHUB_STEP_SUMMARY" </dev/null');

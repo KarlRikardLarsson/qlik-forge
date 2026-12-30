@@ -24,7 +24,7 @@ export interface ModelHealthResult {
   totalRows: number;
 }
 
-export type MeasureStatus = "PASS" | "FAIL" | "NOT_CHECKED" | "EVAL_ERROR";
+export type MeasureStatus = "PASS" | "FAIL" | "NOT_CHECKED" | "EVAL_ERROR" | "EXPECTED_CHANGE";
 
 export interface MeasureRowResult {
   dimensionValue: string;
@@ -59,7 +59,7 @@ export interface AnchorAssertionResult {
   kind: AnchorAssertionConfig["kind"];
   expression: string;
   passed: boolean;
-  status: "PASS" | "FAIL" | "EVAL_ERROR";
+  status: "PASS" | "FAIL" | "EVAL_ERROR" | "EXPECTED_CHANGE";
   sandboxValue: number | null;
   baselineValue?: number | null;
   deltaAbs?: number | null;

@@ -596,9 +596,12 @@ function renderVerifyDataJob(
 ${envBlock}
       QLIK_SANDBOX_SPACE_ID: \${{ secrets.QLIK_SANDBOX_SPACE_ID || vars.QLIK_SANDBOX_SPACE_ID }}
       QLIK_BASELINE_APP_ID: \${{ secrets.QLIK_BASELINE_APP_ID || vars.QLIK_BASELINE_APP_ID }}
+      VERIFY_CHANGES_BASE_SHA: \${{ github.event.pull_request.base.sha }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Check verification configuration
         id: verify_config
@@ -616,6 +619,7 @@ ${secretChecks}
             echo "run=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+${renderVerifyRelevanceCheck()}
           echo "run=true" >> "$GITHUB_OUTPUT"
 
       - name: Install qlik-cli for verification
@@ -647,6 +651,35 @@ ${renderVerifySandboxCleanupScript()}
         run: |
 ${renderVerifySandboxCleanupScript()}
 `;
+}
+
+function renderVerifyRelevanceCheck(): string {
+  return `          base_sha="\${VERIFY_CHANGES_BASE_SHA:-}"
+          if [ -z "$base_sha" ] || ! git cat-file -e "$base_sha^{commit}" 2>/dev/null; then
+            echo "Running sandbox data verification: the pull request base commit is unavailable, so changed files cannot be ruled out."
+          else
+            changed_files="$(git diff --name-only "$base_sha"...HEAD || true)"
+            if [ -z "$changed_files" ]; then
+              echo "Running sandbox data verification: no changed files were listed, so the check stays on."
+            else
+              relevant=0
+              while IFS= read -r changed; do
+                [ -z "$changed" ] && continue
+                case "$changed" in
+                  *.md|docs/*|LICENSE|.gitignore) ;;
+                  *) relevant=1 ;;
+                esac
+              done <<< "$changed_files"
+              if [ "$relevant" -eq 0 ]; then
+                echo "Skipping sandbox data verification: this pull request only changes documentation or other files that cannot affect the app, load script, verify config, or verification workflow."
+                echo "$changed_files"
+                echo "run=false" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+              echo "Running sandbox data verification because these files changed:"
+              echo "$changed_files"
+            fi
+          fi`;
 }
 
 function renderVerifySandboxCleanupScript(): string {

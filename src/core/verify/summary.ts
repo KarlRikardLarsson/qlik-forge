@@ -33,6 +33,8 @@ export interface AppVerifyResult {
   notCheckedCount?: number;
   checkedMeasureCount?: number;
   evalContext?: string;
+  declaredChanges?: { sourcePath: string; measures: string[]; anchors: string[] };
+  declaredChangesIgnored?: string;
   failures: string[];
 }
 
@@ -116,6 +118,14 @@ function formatAppSection(app: AppVerifyResult): string {
       lines.push(`- **KPI context:** ${escapeCell(app.evalContext)}`);
     }
   }
+  if (app.declaredChangesIgnored) {
+    lines.push(`- **Declared changes:** ignored — ${escapeCell(app.declaredChangesIgnored)}`);
+  } else if (app.declaredChanges) {
+    const names = [...app.declaredChanges.measures, ...app.declaredChanges.anchors];
+    lines.push(
+      `- **Declared changes:** ${names.length} name(s) from \`${escapeCell(app.declaredChanges.sourcePath)}\``,
+    );
+  }
 
   if (!app.reload.passed && app.reload.log.length > 0) {
     const tail = app.reload.log.slice(-LOG_TAIL_LINES).join("\n");
@@ -190,9 +200,11 @@ function formatAppSection(app: AppVerifyResult): string {
       const statusDisplay =
         anchor.status === "EVAL_ERROR"
           ? `EVAL_ERROR (${escapeCell(anchor.failures.join(" "))})`
-          : anchor.passed
-            ? "PASS"
-            : `FAIL (${escapeCell(anchor.failures.join(" "))})`;
+          : anchor.status === "EXPECTED_CHANGE"
+            ? "EXPECTED CHANGE"
+            : anchor.passed
+              ? "PASS"
+              : `FAIL (${escapeCell(anchor.failures.join(" "))})`;
       lines.push(
         `| ${escapeCell(anchor.name)} | \`${escapeCodeCell(anchor.expression)}\` | ${baselineDisplay} | ${sandboxDisplay} | ${deltaAbsDisplay} | ${deltaPctDisplay} | ${ruleDisplay} | ${statusDisplay} |`,
       );
@@ -216,11 +228,33 @@ function formatAppSection(app: AppVerifyResult): string {
           ? `NOT_CHECKED (${escapeCell(measure.notCheckedReason ?? "need context")})`
           : measure.status === "EVAL_ERROR"
             ? `EVAL_ERROR (${escapeCell(measure.failures.join(" "))})`
-            : measure.passed
-              ? "PASS"
-              : `FAIL (${escapeCell(measure.failures.join(" "))})`;
+            : measure.status === "EXPECTED_CHANGE"
+              ? "EXPECTED CHANGE"
+              : measure.passed
+                ? "PASS"
+                : `FAIL (${escapeCell(measure.failures.join(" "))})`;
       lines.push(
         `| ${escapeCell(measure.name)} | \`${escapeCodeCell(measure.expression)}\` | ${baselineDisplay} | ${sandboxDisplay} | ${deltaAbsDisplay} | ${deltaPctDisplay} | ${ruleDisplay} | ${statusDisplay} |`,
+      );
+    }
+  }
+
+  const expectedMeasures = app.measures.filter((measure) => measure.status === "EXPECTED_CHANGE");
+  const expectedAnchors = (app.anchors ?? []).filter((anchor) => anchor.status === "EXPECTED_CHANGE");
+  if (expectedMeasures.length > 0 || expectedAnchors.length > 0) {
+    lines.push("");
+    lines.push("### Declared changes");
+    lines.push("");
+    lines.push("| Kind | Name | Baseline | Sandbox | Delta | Delta % |");
+    lines.push("| --- | --- | ---: | ---: | ---: | ---: |");
+    for (const anchor of expectedAnchors) {
+      lines.push(
+        `| Anchor | ${escapeCell(anchor.name)} | ${formatOptionalNumber(anchor.baselineValue, undefined, Boolean(app.baselineAppId))} | ${formatValue(anchor.sandboxValue)} | ${formatSignedOptional(anchor.deltaAbs)} | ${formatDeltaPct({ ...anchor, passed: true, rules: anchor.rules, failures: [], status: "PASS" })} |`,
+      );
+    }
+    for (const measure of expectedMeasures) {
+      lines.push(
+        `| Measure | ${escapeCell(measure.name)} | ${formatOptionalNumber(measure.baselineValue, measure.baselineText, Boolean(app.baselineAppId))} | ${formatValue(measure.sandboxValue, measure.sandboxText)} | ${formatSignedOptional(measure.deltaAbs)} | ${formatDeltaPct(measure)} |`,
       );
     }
   }
