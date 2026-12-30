@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { type AddressInfo, type Socket } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
-import { openEngineEvalSession } from "../src/core/verify/engineEval";
+import { engineFieldValue, openEngineEvalSession } from "../src/core/verify/engineEval";
 import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,6 +16,11 @@ afterEach(async () => {
 });
 
 describe("Engine session hypercube KPI evaluation", () => {
+  it("selects numeric island values as numbers", () => {
+    expect(engineFieldValue("2026")).toEqual({ qText: "2026", qIsNumeric: true, qNumber: 2026 });
+    expect(engineFieldValue("CM")).toEqual({ qText: "CM", qIsNumeric: false });
+  });
+
   it("evaluates a measure through a no-dimension session object", async () => {
     const { port } = await startEngineMock();
     const home = await mkdtemp(join(tmpdir(), "hypersmith-engine-"));

@@ -33,13 +33,22 @@ export interface EngineBookmark {
   isDefault: boolean;
 }
 
+export interface EngineVariable {
+  name: string;
+  definition?: string;
+  value?: string;
+}
+
 export interface EngineEvalSession {
   evalMeasure(expression: string, options?: EngineEvalOptions): Promise<EvalValue>;
   evalMeasureRows(expression: string, options?: EngineEvalOptions): Promise<EvalRow[]>;
   getDataModelMetadata(): Promise<DataModelMetadata>;
   getVariableValue(name: string): Promise<string | undefined>;
+  getVariableDefinition(name: string): Promise<string | undefined>;
+  listVariables(): Promise<EngineVariable[]>;
   listBookmarks(): Promise<EngineBookmark[]>;
   listFieldValues(field: string): Promise<string[]>;
+  listCurrentSelections(): Promise<Record<string, string[]>>;
   setContext(context: EngineEvalContext): Promise<void>;
   close(): Promise<void>;
 }
@@ -262,6 +271,78 @@ class EngineSession implements EngineEvalSession {
     return typeof num === "number" && Number.isFinite(num) ? String(num) : undefined;
   }
 
+  async getVariableDefinition(name: string): Promise<string | undefined> {
+    const opened = asRecord(await this.rpc(this.docHandle, "GetVariableByName", [name]));
+    const handle = Number(asRecord(opened?.qReturn)?.qHandle);
+    if (!Number.isFinite(handle)) {
+      return undefined;
+    }
+    const properties = asRecord(await this.rpc(handle, "GetProperties", []));
+    const qProp = asRecord(properties?.qProp) ?? properties;
+    const definition = qProp?.qDefinition;
+    return typeof definition === "string" ? definition : undefined;
+  }
+
+  async listVariables(): Promise<EngineVariable[]> {
+    await this.applyContext();
+    const created = asRecord(
+      await this.rpc(this.docHandle, "CreateSessionObject", [
+        {
+          qInfo: { qType: "VariableList" },
+          qVariableListDef: {
+            qType: "variable",
+            qShowReserved: false,
+            qShowConfig: false,
+            qData: { definition: "/qDefinition" },
+          },
+        },
+      ]),
+    );
+    const handle = Number(asRecord(created?.qReturn)?.qHandle);
+    if (!Number.isFinite(handle)) {
+      return [];
+    }
+    try {
+      const layout = asRecord(await this.rpc(handle, "GetLayout", []));
+      const list = asRecord(asRecord(layout?.qLayout)?.qVariableList) ?? asRecord(layout?.qVariableList);
+      const items = Array.isArray(list?.qItems) ? list.qItems : [];
+      const variables: EngineVariable[] = [];
+      for (const item of items) {
+        const record = asRecord(item);
+        const name = typeof record?.qName === "string" ? record.qName.trim() : "";
+        if (!name) {
+          continue;
+        }
+        const data = asRecord(record?.qData);
+        const definition =
+          (typeof record?.qDefinition === "string" && record.qDefinition) ||
+          (typeof data?.definition === "string" && data.definition) ||
+          undefined;
+        variables.push({
+          name,
+          ...(definition ? { definition } : {}),
+        });
+      }
+      for (const variable of variables) {
+        const value = await this.getVariableValue(variable.name).catch(() => undefined);
+        if (value !== undefined) {
+          variable.value = value;
+        }
+        if (!variable.definition) {
+          const definition = await this.getVariableDefinition(variable.name).catch(() => undefined);
+          if (definition) {
+            variable.definition = definition;
+          }
+        }
+      }
+      return variables;
+    } finally {
+      await this.rpc(this.docHandle, "DestroySessionObject", [
+        asRecord(created?.qReturn)?.qGenericId ?? "",
+      ]).catch(() => undefined);
+    }
+  }
+
   async getDataModelMetadata(): Promise<DataModelMetadata> {
     const result = await this.rpc(this.docHandle, "GetTablesAndKeys", [
       { qcx: 0, qcy: 0 },
@@ -322,6 +403,47 @@ class EngineSession implements EngineEvalSession {
           };
         })
         .filter((item): item is EngineBookmark => Boolean(item));
+    } finally {
+      await this.rpc(this.docHandle, "DestroySessionObject", [
+        asRecord(created?.qReturn)?.qGenericId ?? "",
+      ]).catch(() => undefined);
+    }
+  }
+
+  async listCurrentSelections(): Promise<Record<string, string[]>> {
+    await this.applyContext();
+    const created = asRecord(
+      await this.rpc(this.docHandle, "CreateSessionObject", [
+        {
+          qInfo: { qType: "CurrentSelection" },
+          qSelectionObjectDef: {},
+        },
+      ]),
+    );
+    const handle = Number(asRecord(created?.qReturn)?.qHandle);
+    if (!Number.isFinite(handle)) {
+      return {};
+    }
+    try {
+      const layout = asRecord(await this.rpc(handle, "GetLayout", []));
+      const selectionObject =
+        asRecord(asRecord(layout?.qLayout)?.qSelectionObject) ?? asRecord(layout?.qSelectionObject);
+      const items = Array.isArray(selectionObject?.qSelections) ? selectionObject.qSelections : [];
+      const selections: Record<string, string[]> = {};
+      for (const item of items) {
+        const record = asRecord(item);
+        const field = typeof record?.qField === "string" ? record.qField.trim() : "";
+        if (!field) {
+          continue;
+        }
+        const selected = typeof record?.qSelected === "string" ? record.qSelected : "";
+        const values = selected
+          .split(/,\s*/)
+          .map((value) => value.trim())
+          .filter(Boolean);
+        selections[field] = values.length > 0 ? values : selected ? [selected] : [];
+      }
+      return selections;
     } finally {
       await this.rpc(this.docHandle, "DestroySessionObject", [
         asRecord(created?.qReturn)?.qGenericId ?? "",
@@ -452,11 +574,16 @@ class EngineSession implements EngineEvalSession {
       if (!Number.isFinite(fieldHandle)) {
         throw new Error(`Engine GetField did not return a handle for ${field}.`);
       }
-      await this.rpc(fieldHandle, "SelectValues", [
-        values.map((value) => ({ qText: value, qIsNumeric: false })),
-        false,
-        false,
-      ]);
+      const selected = asRecord(
+        await this.rpc(fieldHandle, "SelectValues", [
+          values.map((value) => engineFieldValue(value)),
+          false,
+          false,
+        ]),
+      );
+      if (selected?.qReturn === false) {
+        throw new Error(`Engine SelectValues did not select ${field}=${values.join("|")}.`);
+      }
     }
   }
 
@@ -517,6 +644,15 @@ class EngineSession implements EngineEvalSession {
     }
     waiter.resolve(record.result ?? record);
   }
+}
+
+/** Numeric island values such as a year must be selected as numbers, not only as text. */
+export function engineFieldValue(value: string): { qText: string; qIsNumeric: boolean; qNumber?: number } {
+  const trimmed = value.trim();
+  if (/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(trimmed)) {
+    return { qText: value, qIsNumeric: true, qNumber: Number(trimmed) };
+  }
+  return { qText: value, qIsNumeric: false };
 }
 
 function engineUrl(server: string, appId: string): string {

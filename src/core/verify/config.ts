@@ -63,6 +63,8 @@ export interface AppVerifyConfig {
   defaultBookmark?: string;
   /** Field selections applied to both apps when no default bookmark exists. */
   defaultSelections?: Record<string, string[]>;
+  /** When a grand-total measure is blank, compare it once per value of this field. */
+  rowContextDimension?: string;
   modelHealth: ModelHealthConfig;
   measures: MeasureAssertionConfig[];
   anchors: AnchorAssertionConfig[];
@@ -176,6 +178,9 @@ function parseAppEntry(
   const defaultSelections =
     parseSelections(record.defaultSelections, configPath, path("defaultSelections")) ??
     defaults?.defaultSelections;
+  const rowContextDimension =
+    readOptionalString(record, "rowContextDimension", configPath, path("rowContextDimension")) ??
+    defaults?.rowContextDimension;
 
   const modelHealth = parseModelHealth(
     record.modelHealth,
@@ -204,6 +209,7 @@ function parseAppEntry(
     failOnNotChecked,
     ...(defaultBookmark ? { defaultBookmark } : {}),
     ...(defaultSelections ? { defaultSelections } : {}),
+    ...(rowContextDimension ? { rowContextDimension } : {}),
     modelHealth,
     measures,
     anchors,

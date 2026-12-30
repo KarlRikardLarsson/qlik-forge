@@ -52,7 +52,17 @@ import {
   resolveVerifyContext,
   type VerifyEvalContext,
 } from "./context";
-import { openEngineEvalSession, type EngineEvalOptions, type EngineEvalSession } from "./engineEval";
+import {
+  applyDeclaredAnchorChange,
+  applyDeclaredMeasureChange,
+  loadVerifyChangeDeclaration,
+} from "./changes";
+import {
+  openEngineEvalSession,
+  type EngineEvalOptions,
+  type EngineEvalSession,
+  type EngineVariable,
+} from "./engineEval";
 import {
   formatVerifySummaryMarkdown,
   type AppVerifyResult,
@@ -106,6 +116,8 @@ export interface VerifyDataOptions {
     expression: string,
     options?: EngineEvalOptions,
   ) => Promise<EvalRow[]>;
+  /** Pull request base commit. An unchanged verify-changes file is ignored. */
+  changesBaseSha?: string;
 }
 
 const sandboxesPendingCleanup = new WeakMap<CliExecutor, Set<string>>();
@@ -130,6 +142,23 @@ async function runVerifySandboxData(
 ): Promise<VerifyDataReport> {
   const tracedCli = withCliProgress(cli, options.onProgress);
   const loaded = await loadVerifyConfig(workspaceRoot, options.configPath);
+  const envForDeclaration = options.env ?? process.env;
+  const declaration = await loadVerifyChangeDeclaration(workspaceRoot, {
+    baseSha: options.changesBaseSha ?? envForDeclaration.VERIFY_CHANGES_BASE_SHA,
+    declarationId:
+      envForDeclaration.VERIFY_CHANGES_ID ??
+      envForDeclaration.GITHUB_PR_NUMBER ??
+      envForDeclaration.VERIFY_CHANGES_PR,
+  });
+  if (declaration?.ignoredReason) {
+    options.onProgress?.(declaration.ignoredReason);
+  } else if (declaration) {
+    options.onProgress?.(
+      `Declared changes from ${declaration.sourcePath}: ${declaration.measures.length} measure(s), ${declaration.anchors.length} anchor(s).`,
+    );
+  }
+  const declaredMeasures = new Set(declaration?.ignoredReason ? [] : (declaration?.measures ?? []));
+  const declaredAnchors = new Set(declaration?.ignoredReason ? [] : (declaration?.anchors ?? []));
   const env = options.env ?? process.env;
   const downloadedApps = await discoverDownloadedApps(workspaceRoot);
   const targets = selectVerifyTargets(loaded, workspaceRoot, downloadedApps, options.appSelector);
@@ -137,7 +166,16 @@ async function runVerifySandboxData(
   const results: AppVerifyResult[] = [];
   for (const { app, config } of targets) {
     const effective = applyOverrides(config, options, env);
-    const appResult = await verifySingleApp(tracedCli, workspaceRoot, app, effective, options);
+    const appResult = await verifySingleApp(
+      tracedCli,
+      workspaceRoot,
+      app,
+      effective,
+      options,
+      declaredMeasures,
+      declaredAnchors,
+      declaration,
+    );
     results.push(appResult);
   }
 
@@ -364,6 +402,9 @@ async function verifySingleApp(
   app: DownloadedApp,
   config: AppVerifyConfig,
   options: VerifyDataOptions,
+  declaredMeasures: ReadonlySet<string> = new Set(),
+  declaredAnchors: ReadonlySet<string> = new Set(),
+  declaration?: { sourcePath: string; ignoredReason?: string; measures: string[]; anchors: string[] },
 ): Promise<AppVerifyResult> {
   const sandboxAppName = makeTempSandboxName(app.appName);
   options.onProgress?.(`Creating temporary sandbox app ${sandboxAppName}`);
@@ -519,7 +560,7 @@ async function verifySingleApp(
       if (config.anchors.length > 0) {
         options.onProgress?.(`Checking ${config.anchors.length} anchor(s)`);
         for (const anchor of config.anchors) {
-          const result = await evaluateAnchor(
+          const evaluated = await evaluateAnchor(
             cli,
             sandboxAppId,
             metadata,
@@ -530,9 +571,13 @@ async function verifySingleApp(
             sandboxEngine,
             baselineEngine,
           );
+          const result = applyDeclaredAnchorChange(evaluated, declaredAnchors);
           anchors.push(result);
           if (result.status === "EVAL_ERROR") {
             evaluationErrorCount += 1;
+          }
+          if (result.status === "EXPECTED_CHANGE") {
+            continue;
           }
           for (const reason of result.failures) {
             failures.push(`Anchor "${result.name}": ${reason}`);
@@ -563,8 +608,19 @@ async function verifySingleApp(
             ...(Object.keys(evalContext.selections).length > 0 ? { selections: evalContext.selections } : {}),
           });
         }
+        const contextFailure = await confirmAndLogEvalContext({
+          evalContext,
+          measures: config.measures,
+          sandboxEngine,
+          baselineEngine,
+          onProgress: options.onProgress,
+          diagnostics: verifyDiagnosticsEnabled(options.env ?? process.env),
+        });
+        if (contextFailure) {
+          failures.push(contextFailure);
+        }
         for (const measureConfig of config.measures) {
-          const result = await evaluateConfiguredMeasure(
+          const evaluated = await evaluateConfiguredMeasure(
             cli,
             sandboxAppId,
             measureConfig,
@@ -574,9 +630,13 @@ async function verifySingleApp(
             baselineEngine,
             evalContext,
           );
+          const result = applyDeclaredMeasureChange(evaluated, declaredMeasures);
           measures.push(result);
           if (result.status === "EVAL_ERROR") {
             evaluationErrorCount += 1;
+          }
+          if (result.status === "EXPECTED_CHANGE") {
+            continue;
           }
           if (result.status === "NOT_CHECKED" && !config.failOnNotChecked) {
             continue;
@@ -584,6 +644,19 @@ async function verifySingleApp(
           for (const reason of result.failures) {
             failures.push(`Measure "${result.name}": ${reason}`);
           }
+        }
+      }
+
+      const knownMeasures = new Set(config.measures.map((measure) => measure.name));
+      const knownAnchors = new Set(config.anchors.map((anchor) => anchor.name));
+      for (const name of declaredMeasures) {
+        if (!knownMeasures.has(name)) {
+          failures.push(`Declared measure "${name}" is not in the verification config.`);
+        }
+      }
+      for (const name of declaredAnchors) {
+        if (!knownAnchors.has(name)) {
+          failures.push(`Declared anchor "${name}" is not in the verification config.`);
         }
       }
     }
@@ -635,8 +708,300 @@ async function verifySingleApp(
     notCheckedCount: measures.filter((measure) => measure.status === "NOT_CHECKED").length,
     checkedMeasureCount: measures.filter((measure) => measure.status !== "NOT_CHECKED").length,
     ...(evalContext ? { evalContext: evalContext.description } : {}),
+    ...(declaration && !declaration.ignoredReason
+      ? {
+          declaredChanges: {
+            sourcePath: declaration.sourcePath,
+            measures: declaration.measures,
+            anchors: declaration.anchors,
+          },
+        }
+      : {}),
+    ...(declaration?.ignoredReason ? { declaredChangesIgnored: declaration.ignoredReason } : {}),
     failures,
   };
+}
+
+async function confirmAndLogEvalContext(options: {
+  evalContext: VerifyEvalContext;
+  measures: Array<{ name?: string; expression: string }>;
+  sandboxEngine?: EngineEvalSession;
+  baselineEngine?: EngineEvalSession;
+  onProgress?: (message: string) => void;
+  diagnostics?: boolean;
+}): Promise<string | undefined> {
+  const engines = [
+    options.sandboxEngine ? { label: "sandbox", engine: options.sandboxEngine } : undefined,
+    options.baselineEngine ? { label: "baseline", engine: options.baselineEngine } : undefined,
+  ].filter((entry): entry is { label: string; engine: EngineEvalSession } => Boolean(entry));
+  if (engines.length === 0) {
+    return undefined;
+  }
+
+  const variableNames = [
+    ...new Set(options.measures.flatMap((measure) => namedVariableRefs(measure.expression))),
+  ];
+  let failure: string | undefined;
+  for (const { label, engine } of engines) {
+    if (Object.keys(options.evalContext.selections).length > 0 && engine.listCurrentSelections) {
+      const current: Record<string, string[]> = await engine.listCurrentSelections().catch(() => ({}));
+      const currentText = Object.entries(current)
+        .map(([field, values]) => `${field}=${values.join("|") || "(none)"}`)
+        .join(", ");
+      options.onProgress?.(
+        `KPI context selections (${label}): ${currentText || "none"}`,
+      );
+      for (const [field, requested] of Object.entries(options.evalContext.selections)) {
+        const selected = current[field] ?? [];
+        const missing = requested.filter(
+          (value) => !selected.some((actual) => actual === value || actual === String(Number(value))),
+        );
+        if (missing.length > 0) {
+          return `KPI context did not apply on the ${label} app: ${field}=${requested.join("|")} was requested, but the current selection is ${selected.join("|") || "empty"}.`;
+        }
+      }
+    }
+
+    const allVariables =
+      options.diagnostics && engine.listVariables
+        ? await engine.listVariables().catch(() => [] as EngineVariable[])
+        : [];
+    if (allVariables.length > 0) {
+      options.onProgress?.(`KPI context all variables (${label}): ${allVariables.length} variable(s)`);
+      for (const variable of allVariables) {
+        const definition = (variable.definition ?? "").replace(/\s+/g, " ").trim() || "(no definition)";
+        const value = variable.value === undefined || variable.value === "" ? "(empty)" : variable.value;
+        options.onProgress?.(
+          `KPI context variable (${label}): ${variable.name}=${value} | ${definition}`,
+        );
+      }
+    }
+
+    const resolved: Record<string, string> = {};
+    const definitions: Record<string, string> = {};
+    const pending = [...variableNames];
+    for (const variable of allVariables) {
+      if (variable.value !== undefined) {
+        resolved[variable.name] = variable.value;
+      }
+      if (variable.definition) {
+        definitions[variable.name] = variable.definition;
+      }
+    }
+    for (let index = 0; index < pending.length; index += 1) {
+      const name = pending[index]!;
+      if (resolved[name] === undefined) {
+        const value = await engine.getVariableValue(name).catch(() => undefined);
+        resolved[name] = value ?? "";
+      }
+      if (engine.getVariableDefinition && definitions[name] === undefined) {
+        const definition = await engine.getVariableDefinition(name).catch(() => undefined);
+        if (definition) {
+          definitions[name] = definition;
+        }
+      }
+      const value = resolved[name] ?? "";
+      if (isDroppedFilterValue(value)) {
+        for (const nested of namedVariableRefs(definitions[name] ?? "")) {
+          if (!pending.includes(nested)) {
+            pending.push(nested);
+          }
+        }
+      }
+      if (value && /^[A-Za-z_][\w]*$/.test(value) && !pending.includes(value)) {
+        pending.push(value);
+      }
+    }
+    if (variableNames.length > 0) {
+      const rendered = Object.entries(resolved)
+        .filter(([name]) => variableNames.includes(name) || pending.includes(name))
+        .map(([name, value]) => `${name}=${value === "" ? "(empty)" : value}`)
+        .join(", ");
+      options.onProgress?.(`KPI context variables (${label}): ${rendered}`);
+    }
+    if (Object.keys(definitions).length > 0 && allVariables.length === 0) {
+      const rendered = Object.entries(definitions)
+        .map(([name, definition]) => `${name}: ${definition.replace(/\s+/g, " ").trim()}`)
+        .join(" | ");
+      options.onProgress?.(`KPI context variable definitions (${label}): ${rendered}`);
+    }
+    if (Object.keys(options.evalContext.selections).length > 0) {
+      const onlyValues: string[] = [];
+      for (const field of Object.keys(options.evalContext.selections)) {
+        const only = await engine
+          .evalMeasure(`Only([${field.replace(/]/g, "]]")}])`)
+          .catch(() => undefined);
+        const text = only?.text ?? (only?.numeric !== null && only?.numeric !== undefined ? String(only.numeric) : "");
+        onlyValues.push(`${field}=${text || "(empty)"}`);
+      }
+      options.onProgress?.(`KPI context Only() (${label}): ${onlyValues.join(", ")}`);
+    }
+    if (engine.listBookmarks) {
+      const bookmarks = await engine.listBookmarks().catch(() => []);
+      const rendered =
+        bookmarks.length === 0
+          ? "none"
+          : bookmarks.map((bookmark) => `${bookmark.title}${bookmark.isDefault ? " (default)" : ""}`).join(", ");
+      options.onProgress?.(`KPI context bookmarks (${label}): ${rendered}`);
+    }
+    const dropped = variableNames
+      .flatMap((name) => collectDroppedFilterNames(name, resolved, definitions))
+      .filter((name, index, names) => names.indexOf(name) === index);
+    if (dropped.length > 0 && !failure) {
+      failure = `KPI context dropped expression filters on the ${label} app: ${dropped.join(", ")} expanded to ${dropped
+        .map((name) => `${name}=${resolved[name] || "(empty)"}`)
+        .join(", ")} after ${options.evalContext.description}.`;
+    }
+    if (options.diagnostics && label === "sandbox") {
+      await probeAlternativeContexts({
+        engine,
+        evalContext: options.evalContext,
+        measures: options.measures,
+        variables: allVariables,
+        onProgress: options.onProgress,
+      });
+    }
+  }
+  return failure;
+}
+
+function collectDroppedFilterNames(
+  name: string,
+  resolved: Record<string, string>,
+  definitions: Record<string, string>,
+  seen: Set<string> = new Set(),
+): string[] {
+  if (seen.has(name)) {
+    return [];
+  }
+  seen.add(name);
+  const dropped: string[] = [];
+  const value = resolved[name];
+  const droppedHere = value !== undefined && isDroppedFilterValue(value);
+  if (droppedHere) {
+    dropped.push(name);
+  }
+  // A usable value means unused branches in the definition are not in force.
+  // Follow only an identifier alias, such as vD_SelectedRange evaluating to vD_CM.
+  if (!droppedHere) {
+    if (value && resolved[value] !== undefined) {
+      dropped.push(...collectDroppedFilterNames(value, resolved, definitions, seen));
+    }
+    return dropped;
+  }
+  for (const nested of namedVariableRefs(definitions[name] ?? "")) {
+    dropped.push(...collectDroppedFilterNames(nested, resolved, definitions, seen));
+  }
+  if (value && resolved[value] !== undefined) {
+    dropped.push(...collectDroppedFilterNames(value, resolved, definitions, seen));
+  }
+  return dropped;
+}
+
+function verifyDiagnosticsEnabled(env: NodeJS.ProcessEnv): boolean {
+  const raw = env.HYPERSMITH_VERIFY_DIAGNOSTICS ?? env.QLIK_FORGE_VERIFY_DIAGNOSTICS ?? "";
+  return /^(1|true|yes)$/i.test(raw.trim());
+}
+
+async function probeAlternativeContexts(options: {
+  engine: EngineEvalSession;
+  evalContext: VerifyEvalContext;
+  measures: Array<{ name?: string; expression: string }>;
+  variables: EngineVariable[];
+  onProgress?: (message: string) => void;
+}): Promise<void> {
+  const configured = options.evalContext.selections;
+  const fields = Object.keys(configured);
+  if (fields.length === 0) {
+    return;
+  }
+  const rangeField = fields.find((field) => /range/i.test(field));
+  const yearField = fields.find((field) => /year/i.test(field));
+  const monthField = fields.find((field) => /month/i.test(field));
+  const rangeValues = rangeField
+    ? [
+        ...new Set([
+          ...(configured[rangeField] ?? []),
+          ...(await options.engine.listFieldValues(rangeField).catch(() => [])),
+        ]),
+      ]
+    : [];
+  const candidates: Array<{ label: string; selections: Record<string, string[]> }> = [];
+  for (const value of rangeValues) {
+    candidates.push({
+      label: `${rangeField}=${value} with configured year/month`,
+      selections: { ...configured, [rangeField!]: [value] },
+    });
+  }
+  if (yearField || monthField) {
+    const withoutMonth = { ...configured };
+    if (monthField) {
+      delete withoutMonth[monthField];
+    }
+    candidates.push({ label: "configured range without month", selections: withoutMonth });
+    const withoutYear = { ...configured };
+    if (yearField) {
+      delete withoutYear[yearField];
+    }
+    candidates.push({ label: "configured range without year", selections: withoutYear });
+    const withoutYearMonth = { ...configured };
+    if (yearField) {
+      delete withoutYearMonth[yearField];
+    }
+    if (monthField) {
+      delete withoutYearMonth[monthField];
+    }
+    candidates.push({ label: "configured range without year and month", selections: withoutYearMonth });
+  }
+  candidates.push({ label: "no selections", selections: {} });
+
+  const probeVariables = [
+    ...new Set(
+      options.variables
+        .map((variable) => variable.name)
+        .filter((name) => /^vD_/i.test(name) || /SelectedRange|SelectedScale/i.test(name)),
+    ),
+  ];
+  const probeMeasures = options.measures.filter((measure) =>
+    /^(Net Sales|AC|Balance Check)$/i.test(measure.name ?? ""),
+  );
+  const measuresToProbe = probeMeasures.length > 0 ? probeMeasures : options.measures.slice(0, 2);
+
+  try {
+    for (const candidate of candidates) {
+      await options.engine.setContext({
+        ...(options.evalContext.bookmarkId ? { bookmarkId: options.evalContext.bookmarkId } : {}),
+        selections: candidate.selections,
+      });
+      const parts = [
+        Object.entries(candidate.selections)
+          .map(([field, values]) => `${field}=${values.join("|")}`)
+          .join(", ") || "none",
+      ];
+      for (const name of probeVariables) {
+        const value = await options.engine.getVariableValue(name).catch(() => undefined);
+        parts.push(`${name}=${value === undefined || value === "" ? "(empty)" : value}`);
+      }
+      for (const measure of measuresToProbe) {
+        const evaluated = await options.engine.evalMeasure(measure.expression).catch(() => undefined);
+        const text =
+          evaluated?.text ??
+          (evaluated?.numeric !== null && evaluated?.numeric !== undefined ? String(evaluated.numeric) : "(error)");
+        parts.push(`${measure.name ?? "measure"}=${text}`);
+      }
+      options.onProgress?.(`KPI context candidate (${candidate.label}): ${parts.join(" | ")}`);
+    }
+  } finally {
+    await options.engine.setContext({
+      ...(options.evalContext.bookmarkId ? { bookmarkId: options.evalContext.bookmarkId } : {}),
+      ...(Object.keys(configured).length > 0 ? { selections: configured } : {}),
+    });
+  }
+}
+
+function isDroppedFilterValue(value: string): boolean {
+  const trimmed = value.trim();
+  return trimmed === "" || trimmed === "-" || trimmed === "NaN" || !/[A-Za-z0-9]/.test(trimmed);
 }
 
 function makeTempSandboxName(appName: string): string {
@@ -1063,7 +1428,7 @@ async function evaluateConfiguredMeasure(
     failOnNotChecked: config.failOnNotChecked,
     ...(reason ? { notCheckedReason: reason } : {}),
   });
-  const rowDimension = rowContextDimension(measureConfig.expression);
+  const rowDimension = config.rowContextDimension ?? rowContextDimension(measureConfig.expression);
   if (
     scalar.status === "NOT_CHECKED" &&
     rowDimension &&
