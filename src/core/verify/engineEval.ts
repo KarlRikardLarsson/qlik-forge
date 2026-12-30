@@ -38,6 +38,7 @@ export interface EngineEvalSession {
   evalMeasureRows(expression: string, options?: EngineEvalOptions): Promise<EvalRow[]>;
   getDataModelMetadata(): Promise<DataModelMetadata>;
   getVariableValue(name: string): Promise<string | undefined>;
+  getVariableDefinition(name: string): Promise<string | undefined>;
   listBookmarks(): Promise<EngineBookmark[]>;
   listFieldValues(field: string): Promise<string[]>;
   listCurrentSelections(): Promise<Record<string, string[]>>;
@@ -261,6 +262,18 @@ class EngineSession implements EngineEvalSession {
     }
     const num = qLayout?.qNum;
     return typeof num === "number" && Number.isFinite(num) ? String(num) : undefined;
+  }
+
+  async getVariableDefinition(name: string): Promise<string | undefined> {
+    const opened = asRecord(await this.rpc(this.docHandle, "GetVariableByName", [name]));
+    const handle = Number(asRecord(opened?.qReturn)?.qHandle);
+    if (!Number.isFinite(handle)) {
+      return undefined;
+    }
+    const properties = asRecord(await this.rpc(handle, "GetProperties", []));
+    const qProp = asRecord(properties?.qProp) ?? properties;
+    const definition = qProp?.qDefinition;
+    return typeof definition === "string" ? definition : undefined;
   }
 
   async getDataModelMetadata(): Promise<DataModelMetadata> {

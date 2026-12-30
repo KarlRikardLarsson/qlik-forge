@@ -755,12 +755,25 @@ async function confirmAndLogEvalContext(options: {
     }
 
     const resolved: Record<string, string> = {};
+    const definitions: Record<string, string> = {};
     for (const name of variableNames) {
       const value = await engine.getVariableValue(name).catch(() => undefined);
       resolved[name] = value ?? "";
+      if (engine.getVariableDefinition) {
+        const definition = await engine.getVariableDefinition(name).catch(() => undefined);
+        if (definition) {
+          definitions[name] = definition;
+        }
+      }
       if (value && /^[A-Za-z_][\w]*$/.test(value) && resolved[value] === undefined) {
         const nested = await engine.getVariableValue(value).catch(() => undefined);
         resolved[value] = nested ?? "";
+        if (engine.getVariableDefinition) {
+          const nestedDefinition = await engine.getVariableDefinition(value).catch(() => undefined);
+          if (nestedDefinition) {
+            definitions[value] = nestedDefinition;
+          }
+        }
       }
     }
     if (variableNames.length > 0) {
@@ -769,14 +782,38 @@ async function confirmAndLogEvalContext(options: {
         .join(", ");
       options.onProgress?.(`KPI context variables (${label}): ${rendered}`);
     }
-    const empty = Object.entries(resolved)
-      .filter(([, value]) => value.trim() === "" || value === "-" || value === "NaN")
+    if (Object.keys(definitions).length > 0) {
+      const rendered = Object.entries(definitions)
+        .map(([name, definition]) => `${name}: ${definition.replace(/\s+/g, " ").trim()}`)
+        .join(" | ");
+      options.onProgress?.(`KPI context variable definitions (${label}): ${rendered}`);
+    }
+    if (Object.keys(options.evalContext.selections).length > 0) {
+      const onlyValues: string[] = [];
+      for (const field of Object.keys(options.evalContext.selections)) {
+        const only = await engine
+          .evalMeasure(`Only([${field.replace(/]/g, "]]")}])`)
+          .catch(() => undefined);
+        const text = only?.text ?? (only?.numeric !== null && only?.numeric !== undefined ? String(only.numeric) : "");
+        onlyValues.push(`${field}=${text || "(empty)"}`);
+      }
+      options.onProgress?.(`KPI context Only() (${label}): ${onlyValues.join(", ")}`);
+    }
+    const dropped = Object.entries(resolved)
+      .filter(([, value]) => isDroppedFilterValue(value))
       .map(([name]) => name);
-    if (empty.length > 0) {
-      return `KPI context dropped expression filters on the ${label} app: ${empty.join(", ")} expanded empty after ${options.evalContext.description}.`;
+    if (dropped.length > 0) {
+      return `KPI context dropped expression filters on the ${label} app: ${dropped.join(", ")} expanded to ${dropped
+        .map((name) => `${name}=${resolved[name] || "(empty)"}`)
+        .join(", ")} after ${options.evalContext.description}.`;
     }
   }
   return undefined;
+}
+
+function isDroppedFilterValue(value: string): boolean {
+  const trimmed = value.trim();
+  return trimmed === "" || trimmed === "-" || trimmed === "NaN" || !/[A-Za-z0-9]/.test(trimmed);
 }
 
 function makeTempSandboxName(appName: string): string {

@@ -1503,8 +1503,81 @@ describe("verify-data metadata 404 fallbacks", () => {
     );
     await engine.close();
     expect(report.passed).toBe(false);
-    expect(report.apps[0]?.failures.join(" ")).toContain("expanded empty");
+    expect(report.apps[0]?.failures.join(" ")).toContain("dropped expression filters");
     expect(report.apps[0]?.failures.join(" ")).toContain("vD_SelectedRange");
+  });
+
+  it("fails when a date-range variable expands to an empty search", async () => {
+    const root = await mkdtemp(join(tmpdir(), "hypersmith-verify-engine-blank-range-"));
+    temps.push(root);
+    const src = join(root, "apps", "Sales", "src");
+    await mkdir(src, { recursive: true });
+    await mkdir(join(root, "qlik cloud"), { recursive: true });
+    await mkdir(join(root, ".hypersmith"), { recursive: true });
+    await cp(fixtureDir, src, { recursive: true });
+    await unlink(join(src, "script.qvs")).catch(() => undefined);
+    await unlink(join(src, "variables.json")).catch(() => undefined);
+    await writeFile(join(root, "qlik cloud", "Sales.app.qvs"), "LOAD 1 AS n AUTOGENERATE 1;\n", "utf8");
+    await writeFile(
+      join(root, ".hypersmith", "manifest.json"),
+      `${JSON.stringify({
+        version: 1,
+        defaults: { autoPublish: false },
+        apps: [
+          {
+            appId: "live-app-1",
+            appName: "Sales",
+            srcPath: "apps/Sales/src",
+            scriptPath: "qlik cloud/Sales.app.qvs",
+          },
+        ],
+      })}\n`,
+      "utf8",
+    );
+    await writeFile(
+      join(root, VERIFY_CONFIG_FILE),
+      `${JSON.stringify(
+        {
+          app: "Sales",
+          baselineAppId: "prod-base-1",
+          defaultSelections: { "Select Range": ["CM"] },
+          measures: [
+            {
+              name: "AC",
+              expression: 'Sum({<Date={"$(vD_CM)"}>} Amount)',
+              tolerancePct: 0,
+            },
+          ],
+        },
+        null,
+        2,
+      )}\n`,
+      "utf8",
+    );
+    const engine = await startEmptyHypercubeEngine({
+      measureValue: 42,
+      blankRangeVariables: true,
+    });
+    const home = await mkdtemp(join(tmpdir(), "hypersmith-engine-blank-range-home-"));
+    temps.push(home);
+    await writeFile(
+      join(home, "contexts.yml"),
+      `current-context: local\ncontexts:\n  local:\n    server: http://127.0.0.1:${engine.port}\n    api-key: test-token\n`,
+      "utf8",
+    );
+    const report = await verifySandboxData(
+      mockLifecycleCli({
+        evalImpl: () => ({ stdout: JSON.stringify([{ Amount: 42 }]) }),
+      }),
+      root,
+      {
+        env: { QLIK_BASELINE_APP_ID: "prod-base-1", QLIK_CLI_USER_HOME_DIR: home },
+        reloadOptions: { pollIntervalMs: 1, sleep: async () => undefined },
+      },
+    );
+    await engine.close();
+    expect(report.passed).toBe(false);
+    expect(report.apps[0]?.failures.join(" ")).toContain("vD_CM=>=<=");
   });
 
   it("keeps an Engine error after selection context instead of passing a qlik app eval fallback", async () => {
@@ -2067,6 +2140,7 @@ async function startEmptyHypercubeEngine(
     requireSelection?: { field: string; value: string };
     dropSelections?: boolean;
     emptyVariables?: boolean;
+    blankRangeVariables?: boolean;
     tables?: Array<{ qName: string; qNoOfRows: number; qNoOfFields?: number; qNoOfKeyFields?: number }>;
   } = {},
 ): Promise<{
@@ -2152,6 +2226,8 @@ async function startEmptyHypercubeEngine(
               ? { qReturn: { qHandle: 3 } }
               : message.method === "GetVariableByName"
                 ? { qReturn: { qHandle: 4 } }
+              : message.method === "GetProperties" && message.handle === 4
+                ? { qProp: { qDefinition: variableName ? `=${variableName}` : "=1" } }
               : message.method === "SelectValues" || message.method === "ClearAll" || message.method === "ApplyBookmark"
                 ? { qReturn: true }
                 : message.method === "CreateSessionObject"
@@ -2159,7 +2235,17 @@ async function startEmptyHypercubeEngine(
                     ? { qReturn: { qHandle: 5, qGenericId: "current-selection" } }
                     : { qReturn: { qHandle: 2, qGenericId: "kpi-1" } }
                   : message.method === "GetLayout" && message.handle === 4
-                    ? { qLayout: { qText: options.emptyVariables ? "" : variableName ? `mock-${variableName}` : "mock-variable" } }
+                    ? {
+                        qLayout: {
+                          qText: options.emptyVariables
+                            ? ""
+                            : options.blankRangeVariables
+                              ? ">=<="
+                              : variableName
+                                ? `mock-${variableName}`
+                                : "mock-variable",
+                        },
+                      }
                   : message.method === "GetLayout" && message.handle === 5
                     ? { qLayout: { qSelectionObject: { qSelections: currentSelections } } }
                   : message.method === "GetLayout"
