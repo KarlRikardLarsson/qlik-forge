@@ -23,7 +23,7 @@ export function expressionNeedsVariableValues(expression: string): boolean {
 }
 
 export function namedVariableRefs(expression: string): string[] {
-  return [...expression.matchAll(/\$\(([A-Za-z_][\w]*)\)/g)].map((match) => match[1]!);
+  return [...expression.matchAll(/\$\(([A-Za-z_][\w]*)(?:\([^)]*\))?\)/g)].map((match) => match[1]!);
 }
 
 export interface AppVariableDefinition {
