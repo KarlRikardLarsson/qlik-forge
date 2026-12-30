@@ -1,5 +1,5 @@
 import { join, relative } from "node:path";
-import { QlikForgeError } from "../errors";
+import { HypersmithError } from "../errors";
 import { discoverDownloadedApps } from "../layout/manifest";
 import { toPosixPath } from "../layout/paths";
 import { rewriteCleanFiles } from "./cleanup";
@@ -17,7 +17,7 @@ export async function formatWorkspace(root: string, app?: string): Promise<Forma
     (entry) => !app || entry.appId === app || entry.appName === app,
   );
   if (app && apps.length === 0) {
-    throw new QlikForgeError("APP_NOT_FOUND", `No downloaded app has the id or name ${app}.`);
+    throw new HypersmithError("APP_NOT_FOUND", `No downloaded app has the id or name ${app}.`);
   }
   const result: FormatResult = { apps: apps.length, filesRewritten: [], invalidFiles: [] };
   const toRelative = (path: string): string => toPosixPath(relative(root, path));

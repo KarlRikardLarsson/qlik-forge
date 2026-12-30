@@ -17,18 +17,18 @@ afterEach(async () => {
 });
 
 async function sandboxWorkspace(options: { sandboxAppId?: string; sandboxAppName?: string } = {}): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), "qlik-forge-sandbox-"));
+  const root = await mkdtemp(join(tmpdir(), "hypersmith-sandbox-"));
   temps.push(root);
   const src = join(root, "apps", "Sales", "src");
   await mkdir(src, { recursive: true });
   await mkdir(join(root, "qlik cloud"), { recursive: true });
-  await mkdir(join(root, ".qlik-forge"), { recursive: true });
+  await mkdir(join(root, ".hypersmith"), { recursive: true });
   await cp(fixtureDir, src, { recursive: true });
   await unlink(join(src, "script.qvs")).catch(() => undefined);
   await unlink(join(src, "variables.json")).catch(() => undefined);
   await writeFile(join(root, "qlik cloud", "Sales.app.qvs"), "TRACE sandbox;\n", "utf8");
   await writeFile(
-    join(root, ".qlik-forge", "manifest.json"),
+    join(root, ".hypersmith", "manifest.json"),
     `${JSON.stringify({
       version: 1,
       defaults: { autoPublish: false },
@@ -311,7 +311,7 @@ describe("personal sandbox", () => {
       srcPath: "apps/Sales/src",
       scriptPath: "qlik cloud/Sales.app.qvs",
     });
-    const manifest = JSON.parse(await readFile(join(root, ".qlik-forge", "manifest.json"), "utf8")) as {
+    const manifest = JSON.parse(await readFile(join(root, ".hypersmith", "manifest.json"), "utf8")) as {
       apps: Array<Record<string, unknown>>;
     };
     expect(manifest.apps[0]).toMatchObject({
@@ -324,7 +324,7 @@ describe("personal sandbox", () => {
     });
   });
 
-  it("exposes qlik-forge sandbox --json and the shared-space guardrail exit code", async () => {
+  it("exposes hypersmith sandbox --json and the shared-space guardrail exit code", async () => {
     const root = await sandboxWorkspace({ sandboxAppId: "sandbox-shared", sandboxAppName: "[Sandbox] Sales" });
     const cli = sandboxCli({ spaceById: { "sandbox-shared": "managed-space-1" } });
     const result = await runCli(["sandbox", "app-1", "--cwd", root, "--json"], { cli });

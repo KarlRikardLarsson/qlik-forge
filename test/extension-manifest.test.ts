@@ -57,7 +57,7 @@ describe("extension manifest and command registration contract", () => {
 
     // Registered directly in extension.ts alongside Updates lifecycle.
     const extensionSource = await readFile(join(process.cwd(), "src/extension/extension.ts"), "utf8");
-    for (const match of extensionSource.matchAll(/registerCommand\(\s*"(qlikForge\.[^"]+)"/g)) {
+    for (const match of extensionSource.matchAll(/registerCommand\(\s*"(hypersmith\.[^"]+)"/g)) {
       registered.add(match[1]!);
     }
 
@@ -83,7 +83,7 @@ describe("extension manifest and command registration contract", () => {
     expect(menuCommands.filter((id) => !contributed.has(id))).toEqual([]);
 
     const welcomeCommands = manifest.contributes.viewsWelcome.flatMap((entry) =>
-      [...entry.contents.matchAll(/\(command:(qlikForge\.[^)]+)\)/g)].map((match) => match[1]!),
+      [...entry.contents.matchAll(/\(command:(hypersmith\.[^)]+)\)/g)].map((match) => match[1]!),
     );
     expect(welcomeCommands.length).toBeGreaterThan(0);
     expect(welcomeCommands.filter((id) => !contributed.has(id))).toEqual([]);

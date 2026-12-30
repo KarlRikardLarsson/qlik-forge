@@ -1,5 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { dataDir } from "../layout/paths";
 import { PACKAGE_ROOT } from "../packageRoot";
 import { asRecord } from "../parsers/json";
 
@@ -11,20 +12,24 @@ export interface AgentFile {
 }
 
 export const AGENTS_FILE = "AGENTS.md";
-const FORMAT_FILE = ".qlik-forge/FORMAT.md";
 const CLAUDE_SETTINGS_FILE = ".claude/settings.json";
 
-const START = "<!-- qlik-forge:start -->";
-const END = "<!-- qlik-forge:end -->";
+const START = "<!-- hypersmith:start -->";
+const END = "<!-- hypersmith:end -->";
+/** Blocks from before 0.23.0, when Hypersmith was called Qlik Forge. */
+const MARKERS = [
+  [START, END],
+  ["<!-- qlik-forge:start -->", "<!-- qlik-forge:end -->"],
+] as const;
 
 /** The skill in the package is the one source for the instructions. */
-const SKILL_DIR = join(PACKAGE_ROOT, "skills", "qlik-forge");
+const SKILL_DIR = join(PACKAGE_ROOT, "skills", "hypersmith");
 
 /** Claude Code asks the person before these commands, also in auto mode. */
 const ASK_FIRST = [
-  "*qlik-forge* --approved*",
-  "*qlik-forge* --force*",
-  "*qlik-forge* contexts use *",
+  "*hypersmith* --approved*",
+  "*hypersmith* --force*",
+  "*hypersmith* contexts use *",
   "qlik app build *",
   "qlik app script set *",
   "qlik context use *",
@@ -37,7 +42,7 @@ export const CLAUDE_ASK_RULES = ["Bash", "PowerShell"].flatMap((tool) =>
 export async function setUpAgents(root: string): Promise<AgentFile[]> {
   const files = [
     await update(root, AGENTS_FILE, await instructionsBlock(), withBlock),
-    await update(root, FORMAT_FILE, await readFile(join(SKILL_DIR, "FORMAT.md"), "utf8"), (_, text) => text),
+    await update(root, `${dataDir(root)}/FORMAT.md`, await readFile(join(SKILL_DIR, "FORMAT.md"), "utf8"), (_, text) => text),
   ];
   // Claude Code reads AGENTS.md itself, but only when there is no CLAUDE.md.
   for (const [path, line] of [
@@ -59,17 +64,19 @@ async function instructionsBlock(): Promise<string> {
     .replace(/^---\n[\s\S]*?\n---\n/, "")
     .trim()
     .replace(/^#/gm, "##");
-  return `${START}\n<!-- Written by Qlik Forge. Text between these markers is replaced by "qlik-forge agents init". -->\n\n${body}\n\n${END}`;
+  return `${START}\n<!-- Written by Hypersmith. Text between these markers is replaced by "hypersmith agents init". -->\n\n${body}\n\n${END}`;
 }
 
 function withBlock(current: string | undefined, block: string): string {
   if (current === undefined) {
     return `# Instructions for AI agents\n\n${block}\n`;
   }
-  const start = current.indexOf(START);
-  const end = current.indexOf(END, start);
-  if (start >= 0 && end >= 0) {
-    return current.slice(0, start) + block + current.slice(end + END.length);
+  for (const [startMarker, endMarker] of MARKERS) {
+    const start = current.indexOf(startMarker);
+    const end = current.indexOf(endMarker, start);
+    if (start >= 0 && end >= 0) {
+      return current.slice(0, start) + block + current.slice(end + endMarker.length);
+    }
   }
   return appendTo(current, block);
 }
@@ -77,7 +84,7 @@ function withBlock(current: string | undefined, block: string): string {
 function withImport(current: string | undefined, line: string): string {
   const text = current ?? "";
   // A CLAUDE.md that links to AGENTS.md already holds the block.
-  if (text.includes(START) || /(^|\s)@\S*AGENTS\.md\b/m.test(text)) {
+  if (MARKERS.some(([start]) => text.includes(start)) || /(^|\s)@\S*AGENTS\.md\b/m.test(text)) {
     return text;
   }
   return appendTo(text, line);

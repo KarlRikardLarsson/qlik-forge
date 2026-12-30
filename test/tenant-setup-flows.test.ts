@@ -476,7 +476,7 @@ describe("asAdmin and connectAsYourself flows", () => {
 
 describe("connectRepository and deploySetup flows", () => {
   it("picks spaces, confirms plan with warnings, runs setup, and opens PR and secrets links", async () => {
-    const root = await mkdtemp(join(tmpdir(), "qlik-forge-setup-flow-"));
+    const root = await mkdtemp(join(tmpdir(), "hypersmith-setup-flow-"));
     temps.push(root);
 
     const { session } = createSession();
@@ -520,7 +520,7 @@ describe("connectRepository and deploySetup flows", () => {
   });
 
   it("offers to retry GitHub setup when runDeploySetup fails", async () => {
-    const root = await mkdtemp(join(tmpdir(), "qlik-forge-setup-retry-"));
+    const root = await mkdtemp(join(tmpdir(), "hypersmith-setup-retry-"));
     temps.push(root);
 
     const { session } = createSession();
@@ -548,7 +548,7 @@ describe("connectRepository and deploySetup flows", () => {
   });
 
   it("writes the workflow file locally when opening a pull request fails", async () => {
-    const root = await mkdtemp(join(tmpdir(), "qlik-forge-wf-fallback-"));
+    const root = await mkdtemp(join(tmpdir(), "hypersmith-wf-fallback-"));
     temps.push(root);
 
     const { session } = createSession();
@@ -568,7 +568,7 @@ describe("connectRepository and deploySetup flows", () => {
   });
 
   it("offers manual setup when qlik-cli is unavailable or user is not a tenant admin", async () => {
-    const root = await mkdtemp(join(tmpdir(), "qlik-forge-manual-"));
+    const root = await mkdtemp(join(tmpdir(), "hypersmith-manual-"));
     temps.push(root);
     const { session: noCliSession } = createSession({ cliAvailable: false });
     mocks.warningQueue.push(undefined); // cancel manual setup
@@ -576,7 +576,7 @@ describe("connectRepository and deploySetup flows", () => {
     await setUpGitHubDeploy(noCliSession, root, "0.19.0", async () => true, vi.fn());
 
     expect(mocks.showWarningMessage).toHaveBeenCalledWith(
-      "Qlik Forge cannot set this up automatically.",
+      "Hypersmith cannot set this up automatically.",
       expect.objectContaining({
         modal: true,
         detail: expect.stringContaining("qlik-cli is not installed."),
@@ -592,14 +592,14 @@ describe("connectRepository and deploySetup flows", () => {
     await connectRepository(session, root, "0.19.0", "acme");
 
     expect(mocks.showWarningMessage).toHaveBeenCalledWith(
-      "Qlik Forge cannot set this up automatically.",
+      "Hypersmith cannot set this up automatically.",
       expect.objectContaining({ modal: true }),
       "Set Up by Hand",
     );
   });
 
-  it("includes generated qlik-forge.verify.json in the setup PR when the user opts in", async () => {
-    const root = await mkdtemp(join(tmpdir(), "qlik-forge-verify-hook-yes-"));
+  it("includes generated hypersmith.verify.json in the setup PR when the user opts in", async () => {
+    const root = await mkdtemp(join(tmpdir(), "hypersmith-verify-hook-yes-"));
     temps.push(root);
 
     const cli = new FakeCli((args) => {
@@ -636,7 +636,7 @@ describe("connectRepository and deploySetup flows", () => {
     });
 
     mocks.warningQueue.push("Set Up");
-    mocks.quickPickQueue.push(0); // "Yes, generate qlik-forge.verify.json"
+    mocks.quickPickQueue.push(0); // "Yes, generate hypersmith.verify.json"
     mocks.infoQueue.push(undefined);
 
     const done = await connectRepository(session, root, "0.19.0", "acme");
@@ -650,7 +650,7 @@ describe("connectRepository and deploySetup flows", () => {
       { extraFiles?: Array<{ path: string; content: string }> } | undefined,
     ];
     expect(prCall[3]?.extraFiles).toHaveLength(1);
-    expect(prCall[3]?.extraFiles?.[0]?.path).toBe("qlik-forge.verify.json");
+    expect(prCall[3]?.extraFiles?.[0]?.path).toBe("hypersmith.verify.json");
     const verifyConfig = JSON.parse(prCall[3]!.extraFiles![0]!.content) as {
       app: string;
       modelHealth: { expectedTables: string[] };
@@ -664,7 +664,7 @@ describe("connectRepository and deploySetup flows", () => {
   });
 
   it("proceeds cleanly without blocking setup when user skips or no measures are found", async () => {
-    const root = await mkdtemp(join(tmpdir(), "qlik-forge-verify-hook-skip-"));
+    const root = await mkdtemp(join(tmpdir(), "hypersmith-verify-hook-skip-"));
     temps.push(root);
 
     // Case 1: user picks Skip
@@ -702,7 +702,7 @@ describe("connectRepository and deploySetup flows", () => {
       url: "https://github.com/acme/qlik-apps/pull/44",
     });
     mocks.warningQueue.push("Set Up");
-    mocks.quickPickQueue.push(0); // Yes, generate qlik-forge.verify.json
+    mocks.quickPickQueue.push(0); // Yes, generate hypersmith.verify.json
     mocks.infoQueue.push(undefined);
 
     expect(await connectRepository(emptySession, root, "0.19.0", "acme")).toBe(true);
@@ -723,7 +723,7 @@ describe("command entry points for Create Context, Create Both, and Create GitHu
   }
 
   it("checks GitHub first in Create Both and stops without touching Qlik Cloud when cancelled", async () => {
-    const root = await mkdtemp(join(tmpdir(), "qlik-forge-cmd-both-"));
+    const root = await mkdtemp(join(tmpdir(), "hypersmith-cmd-both-"));
     temps.push(root);
     mocks.workspaceFolders.push({ name: "apps", uri: { fsPath: root } });
     mocks.readGitHubRepository.mockRejectedValue(new GitHubAccessError("signed-out", "The GitHub CLI is not signed in."));
@@ -731,7 +731,7 @@ describe("command entry points for Create Context, Create Both, and Create GitHu
 
     const { session } = createSession();
     register(session);
-    await mocks.registered.get("qlikForge.createContextAndGitHub")!();
+    await mocks.registered.get("hypersmith.createContextAndGitHub")!();
 
     expect(mocks.readGitHubRepository).toHaveBeenCalledWith(root);
     expect(mocks.showInputBox).not.toHaveBeenCalled();
@@ -739,7 +739,7 @@ describe("command entry points for Create Context, Create Both, and Create GitHu
   });
 
   it("runs Create Both end to end for a new tenant", async () => {
-    const root = await mkdtemp(join(tmpdir(), "qlik-forge-cmd-both-ok-"));
+    const root = await mkdtemp(join(tmpdir(), "hypersmith-cmd-both-ok-"));
     temps.push(root);
     mocks.workspaceFolders.push({ name: "apps", uri: { fsPath: root } });
     mocks.readGitHubRepository.mockResolvedValue({
@@ -787,21 +787,21 @@ describe("command entry points for Create Context, Create Both, and Create GitHu
     mocks.infoQueue.push(undefined);
 
     register(session);
-    await mocks.registered.get("qlikForge.createContextAndGitHub")!();
+    await mocks.registered.get("hypersmith.createContextAndGitHub")!();
 
     expect(mocks.runDeploySetup).toHaveBeenCalledTimes(1);
     expect(mocks.openWorkflowPullRequest).toHaveBeenCalledTimes(1);
   });
 
   it("offers Create Both when Create GitHub Integration is run with no connected contexts", async () => {
-    const root = await mkdtemp(join(tmpdir(), "qlik-forge-cmd-gh-no-ctx-"));
+    const root = await mkdtemp(join(tmpdir(), "hypersmith-cmd-gh-no-ctx-"));
     temps.push(root);
     mocks.workspaceFolders.push({ name: "apps", uri: { fsPath: root } });
     const { session } = createSession({ contexts: [] });
     register(session);
     mocks.infoQueue.push(undefined); // cancel
 
-    await mocks.registered.get("qlikForge.generateGitHubDeployWorkflow")!();
+    await mocks.registered.get("hypersmith.generateGitHubDeployWorkflow")!();
 
     expect(mocks.showInformationMessage).toHaveBeenCalledWith(
       "The GitHub integration needs a context first.",
@@ -828,7 +828,7 @@ describe("command entry points for Create Context, Create Both, and Create GitHu
     mocks.quickPickQueue.push(1); // Client ID and Secret
     mocks.inputBoxQueue.push(TENANT_URL, "c1", "secret-1");
 
-    await mocks.registered.get("qlikForge.connectTenant")!();
+    await mocks.registered.get("hypersmith.connectTenant")!();
 
     expect(mocks.showWarningMessage).toHaveBeenCalledWith(
       expect.stringContaining("cannot see any spaces"),

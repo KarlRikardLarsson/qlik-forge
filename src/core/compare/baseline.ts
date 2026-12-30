@@ -1,15 +1,13 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { asRecord } from "../parsers/json";
-import { sanitizeFileName } from "../layout/paths";
+import { dataDir, sanitizeFileName } from "../layout/paths";
 
 /** Item key to content hash, as the cloud app was when it was last downloaded or built. */
 export type Baseline = Record<string, string>;
 
-const FORGE_DIR = ".qlik-forge";
-
 function baselinePath(workspaceRoot: string, appId: string): string {
-  return join(workspaceRoot, FORGE_DIR, "baseline", `${sanitizeFileName(appId)}.json`);
+  return join(workspaceRoot, dataDir(workspaceRoot), "baseline", `${sanitizeFileName(appId)}.json`);
 }
 
 export async function readBaseline(workspaceRoot: string, appId: string): Promise<Baseline> {
@@ -31,7 +29,7 @@ export async function writeBaseline(
   const path = baselinePath(workspaceRoot, appId);
   await mkdir(join(path, ".."), { recursive: true });
   // The baseline describes this machine's last sync, so it stays out of git.
-  await writeFile(join(workspaceRoot, FORGE_DIR, ".gitignore"), "baseline/\n", { flag: "wx" }).catch(
+  await writeFile(join(workspaceRoot, dataDir(workspaceRoot), ".gitignore"), "baseline/\n", { flag: "wx" }).catch(
     (error: NodeJS.ErrnoException) => {
       if (error.code !== "EEXIST") {
         throw error;

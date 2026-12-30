@@ -1,11 +1,11 @@
 ---
-name: verify-qlik-forge
-description: Verify Qlik Forge end to end by driving the packaged VS Code extension and the qlik-forge command line against a simulated Qlik Cloud tenant. Use after changing anything under src/, package.json, or the build, before saying that a change works, and to compare speed between two builds.
+name: verify-hypersmith
+description: Verify Hypersmith end to end by driving the packaged VS Code extension and the hypersmith command line against a simulated Qlik Cloud tenant. Use after changing anything under src/, package.json, or the build, before saying that a change works, and to compare speed between two builds.
 ---
 
-# Verify Qlik Forge
+# Verify Hypersmith
 
-Installs the `.vsix` that users get into a real editor, clicks through it with a browser, and runs the installed command line. Only `qlik` (qlik-cli), `gh` (the GitHub CLI), and the sign-in of an OAuth client are simulated, because that is where Qlik Forge ends and Qlik Cloud begins. Never point this at a real tenant.
+Installs the `.vsix` that users get into a real editor, clicks through it with a browser, and runs the installed command line. Only `qlik` (qlik-cli), `gh` (the GitHub CLI), and the sign-in of an OAuth client are simulated, because that is where Hypersmith ends and Qlik Cloud begins. Never point this at a real tenant.
 
 Run every command from the repository root.
 
@@ -21,7 +21,7 @@ There is nothing to start by hand. Each journey starts its own editor on a free 
 ## Doctor
 
 ```sh
-.claude/skills/verify-qlik-forge/scripts/verify.mjs doctor
+.claude/skills/verify-hypersmith/scripts/verify.mjs doctor
 ```
 
 Every line must say `ok`. A run does this check first and stops if a line says `FAIL`.
@@ -30,10 +30,10 @@ Every line must say `ok`. A run does this check first and stops if a line says `
 
 ```sh
 # Package this checkout and run every journey. Takes about a minute.
-.claude/skills/verify-qlik-forge/scripts/verify.mjs run
+.claude/skills/verify-hypersmith/scripts/verify.mjs run
 
 # Run some journeys, on a package that you already have.
-.claude/skills/verify-qlik-forge/scripts/verify.mjs run download build --vsix qlik-forge-0.14.0.vsix
+.claude/skills/verify-hypersmith/scripts/verify.mjs run download build --vsix hypersmith-0.14.0.vsix
 ```
 
 The journeys are `cli`, `browse`, `setup`, `connected`, `yourself`, `download`, `build`, `sandbox`, and `verify-data`. Each one maps to a file in [features](features/README.md). The exit code is 0 only when every journey passes.
@@ -42,7 +42,7 @@ If a journey fails, look at its `failure.png` and the end of `steps.txt` before 
 
 ## Evidence
 
-Everything goes to `--evidence`, by default `verify-qlik-forge-evidence` in the temporary folder. A new run replaces the folder.
+Everything goes to `--evidence`, by default `verify-hypersmith-evidence` in the temporary folder. A new run replaces the folder.
 
 - `results.json`: each journey's result, and timings in milliseconds.
 - `<journey>/steps.txt`: each user action, the full text of each dialog, and each command's output and exit code.
@@ -53,7 +53,7 @@ To compare the speed of two builds, run the same journeys on both packages with 
 
 ## Cleanup
 
-Each journey stops the editor and browser that it started and deletes its temporary folder, also when it fails. The evidence stays. Use `--keep` to keep the temporary folders, which are named `verify-qlik-forge-<journey>-*`, and delete them yourself afterwards.
+Each journey stops the editor and browser that it started and deletes its temporary folder, also when it fails. The evidence stays. Use `--keep` to keep the temporary folders, which are named `verify-hypersmith-<journey>-*`, and delete them yourself afterwards.
 
 ## Helpers
 
@@ -68,4 +68,4 @@ Each journey stops the editor and browser that it started and deletes its tempor
 - The desktop apps. code-server runs the same extension host as VS Code, but Cursor, Windows, and macOS need a manual check.
 - Installing a new release with the Update button, and publishing.
 - The generated deploy workflow on GitHub. `test/deploy-workflow-run.test.ts` runs its steps locally.
-- Live `qlik-forge verify-data` against Qlik Cloud. The `verify-data` journey uses simulated `qlik app eval`, `qlik app rm`, `qlik app variable ls/properties/set/layout`, `qlik app meta`, `qlik app tables`, and `qlik data-file` copy.
+- Live `hypersmith verify-data` against Qlik Cloud. The `verify-data` journey uses simulated `qlik app eval`, `qlik app rm`, `qlik app variable ls/properties/set/layout`, `qlik app meta`, `qlik app tables`, and `qlik data-file` copy.

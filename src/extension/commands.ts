@@ -206,7 +206,7 @@ export function registerCommands(context: vscode.ExtensionContext, { session, re
       button,
     );
     if (choice) {
-      await vscode.commands.executeCommand(`qlikForge.${command}`);
+      await vscode.commands.executeCommand(`hypersmith.${command}`);
     }
     return false;
   };
@@ -323,13 +323,13 @@ export function registerCommands(context: vscode.ExtensionContext, { session, re
     refresh: refreshAll,
     setCliPath: async () => {
       const value = await vscode.window.showInputBox({
-        title: "Qlik Forge CLI path",
+        title: "Hypersmith CLI path",
         prompt: "Path to the qlik executable",
         value: readConfig().cliPath,
       });
       if (value) {
         await vscode.workspace
-          .getConfiguration("qlikForge")
+          .getConfiguration("hypersmith")
           .update("cliPath", value.trim(), vscode.ConfigurationTarget.Global);
         await refreshAll();
       }
@@ -341,7 +341,7 @@ export function registerCommands(context: vscode.ExtensionContext, { session, re
         return;
       }
       if (choice.action === "connect") {
-        await vscode.commands.executeCommand("qlikForge.connectTenant");
+        await vscode.commands.executeCommand("hypersmith.connectTenant");
       } else if (choice.action === "as-yourself") {
         await connectAsYourself(session, refreshAll);
       } else {
@@ -557,7 +557,7 @@ export function registerCommands(context: vscode.ExtensionContext, { session, re
 
   context.subscriptions.push(
     ...Object.entries(commands).map(([name, command]) =>
-      vscode.commands.registerCommand(`qlikForge.${name}`, command as (...args: unknown[]) => unknown),
+      vscode.commands.registerCommand(`hypersmith.${name}`, command as (...args: unknown[]) => unknown),
     ),
   );
 }

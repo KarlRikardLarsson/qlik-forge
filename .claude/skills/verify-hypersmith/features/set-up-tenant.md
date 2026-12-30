@@ -1,6 +1,6 @@
 # Create a context and the GitHub integration
 
-Three commands: Create Context, Create GitHub Integration, and Create Both. With Create Both, Qlik Forge checks GitHub first, and a tenant admin connects as themselves with an API key, and then creates the client that only GitHub uses.
+Three commands: Create Context, Create GitHub Integration, and Create Both. With Create Both, Hypersmith checks GitHub first, and a tenant admin connects as themselves with an API key, and then creates the client that only GitHub uses.
 
 ## Sub-features
 
@@ -15,14 +15,14 @@ Three commands: Create Context, Create GitHub Integration, and Create Both. With
 
 ## How to get to it (user POV)
 
-Open the Qlik Forge view without a context, and click a button or open the `...` menu.
+Open the Hypersmith view without a context, and click a button or open the `...` menu.
 
 ## Driving it with verify.mjs
 
 Preconditions: no context, no GitHub sign-in, and a folder that is not on GitHub.
 
 ```sh
-.claude/skills/verify-qlik-forge/scripts/verify.mjs run setup
+.claude/skills/verify-hypersmith/scripts/verify.mjs run setup
 ```
 
 - **Start.** The view has the three buttons (`empty-view.png`), and so has the menu (`menu.png`). Create GitHub Integration offers Create Both (`needs-context.png`).

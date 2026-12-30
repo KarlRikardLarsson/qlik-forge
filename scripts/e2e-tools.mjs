@@ -27,7 +27,7 @@ export function getToolPaths(env = process.env) {
   if (!osName || !archName) {
     throw new Error(`Unsupported platform/arch for automated E2E tool setup: ${process.platform}/${process.arch}`);
   }
-  const cacheRoot = resolve(env.QLIK_FORGE_E2E_CACHE || join(homedir(), ".cache", "qlik-forge-e2e"));
+  const cacheRoot = resolve(env.HYPERSMITH_E2E_CACHE || join(homedir(), ".cache", "hypersmith-e2e"));
   const codeServerDir = join(cacheRoot, `code-server-${CODE_SERVER_VERSION}-${osName}-${archName}`);
   const codeServerBin = join(codeServerDir, "bin", "code-server");
   const playwrightDir = join(cacheRoot, `playwright-${PLAYWRIGHT_VERSION}`);

@@ -8,13 +8,19 @@ import {
   spaceAssignmentUpdateArgs,
 } from "../cli/commands";
 import { combinedOutput } from "../cli/runner";
-import { CliCommandError, QlikForgeError } from "../errors";
+import { CliCommandError, HypersmithError } from "../errors";
 import { isAccessDeniedText } from "../parsers/access";
 import { asArray, asRecord, extractJsonPayload, readString } from "../parsers/json";
 import type { CliExecutor, CliResult } from "../types";
 
 /** One client for each tenant. Its repositories share it, each with a secret of its own. */
-export const SHARED_CLIENT_NAME = "Qlik Forge";
+export const SHARED_CLIENT_NAME = "Hypersmith";
+/** Tenants that were set up before the rename still have a client with this name, and keep it. */
+const LEGACY_SHARED_CLIENT_NAME = "Qlik Forge";
+
+export function isSharedClient(name: string): boolean {
+  return name === SHARED_CLIENT_NAME || name === LEGACY_SHARED_CLIENT_NAME;
+}
 
 /** Qlik Cloud's limit for one client. */
 const MAX_SECRETS = 5;
@@ -51,7 +57,7 @@ export interface ClientSecret {
   hint?: string;
 }
 
-export class NotTenantAdminError extends QlikForgeError {
+export class NotTenantAdminError extends HypersmithError {
   constructor(host: string) {
     super(
       "NOT_TENANT_ADMIN",
@@ -89,7 +95,7 @@ export async function issueSecret(
   existing: OauthClient | undefined,
 ): Promise<ClientSecret> {
   if (existing && existing.secretHints.length >= MAX_SECRETS) {
-    throw new QlikForgeError(
+    throw new HypersmithError(
       "TOO_MANY_SECRETS",
       `"${name}" has ${existing.secretHints.length} secrets, and Qlik Cloud allows ${MAX_SECRETS}. Delete one that nobody uses under Administration > OAuth, and try again.`,
     );
@@ -98,7 +104,7 @@ export async function issueSecret(
   const result = await cli.run(
     existing
       ? oauthClientSecretCreateArgs(existing.id)
-      : oauthClientCreateArgs(name, "Created by Qlik Forge. GitHub Actions uses it to deploy apps."),
+      : oauthClientCreateArgs(name, "Created by Hypersmith. GitHub Actions uses it to deploy apps."),
   );
   assertAdminResult(command, result, host);
 

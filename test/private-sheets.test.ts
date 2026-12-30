@@ -44,7 +44,7 @@ const files = () => readdir(join(src, "objects"));
 const layouts = () => cli.invocations().filter((call) => call.startsWith("app object layout"));
 
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), "qlik-forge-private-"));
+  root = await mkdtemp(join(tmpdir(), "hypersmith-private-"));
   src = join(root, "apps", "Sales", "src");
   cloud = { open: true, mine: false };
   cli.calls.length = 0;

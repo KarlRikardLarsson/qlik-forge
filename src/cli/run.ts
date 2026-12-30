@@ -56,7 +56,7 @@ export async function runCli(argv: string[], runtime: CliRuntime = {}): Promise<
   } catch (thrown) {
     const error = mapCliError(thrown);
     const label = thrown instanceof UsageError ? [parsed.command] : [parsed.command, parsed.subcommand];
-    const command = label.filter(Boolean).join(" ") || "qlik-forge";
+    const command = label.filter(Boolean).join(" ") || "hypersmith";
     return {
       exitCode: error.exitCode,
       stdout: parsed.json ? formatJson({ ok: false, command, error }) : "",

@@ -1,6 +1,6 @@
 # Verify data
 
-`qlik-forge verify-data` reloads a temporary sandbox copy of a downloaded app, checks model health, and diffs configured KPIs against a baseline app. The live app is not changed. The temporary sandbox is deleted afterwards.
+`hypersmith verify-data` reloads a temporary sandbox copy of a downloaded app, checks model health, and diffs configured KPIs against a baseline app. The live app is not changed. The temporary sandbox is deleted afterwards.
 
 ## Sub-features
 
@@ -20,17 +20,17 @@
 
 ## How to get to it (user POV)
 
-Download an app, write `qlik-forge.verify.json`, and run `qlik-forge verify-data`. The generated deploy workflow runs the same command on a pull request when the config and Qlik secrets exist.
+Download an app, write `hypersmith.verify.json`, and run `hypersmith verify-data`. The generated deploy workflow runs the same command on a pull request when the config and Qlik secrets exist.
 
 ## Driving it with verify.mjs
 
 Preconditions: an empty git workspace. The journey runs `dist/cli.js` from the installed package.
 
 ```sh
-.claude/skills/verify-qlik-forge/scripts/verify.mjs run verify-data
+.claude/skills/verify-hypersmith/scripts/verify.mjs run verify-data
 ```
 
-- **Download Sales and write `qlik-forge.verify.json`.** The measures are `Sum(Amount)`, `Sum(Amount)*$(vScale)`, `NA_KPI`, `CONTEXT_KPI`, and `Sum(Amount)` by `Region` with selection North. Anchors check `Data` row counts and `Sum(Amount)`. The baseline app is `app-sales-prod`. The load script sets `vXLSXfile` to `lib://DataFiles/$1.xlsx` and reads `$(vXLSXfile(KPI_Structure))`. A `Select Range` island table is present so `CONTEXT_KPI` can be evaluated under `Select Range=CM`.
+- **Download Sales and write `hypersmith.verify.json`.** The measures are `Sum(Amount)`, `Sum(Amount)*$(vScale)`, `NA_KPI`, `CONTEXT_KPI`, and `Sum(Amount)` by `Region` with selection North. Anchors check `Data` row counts and `Sum(Amount)`. The baseline app is `app-sales-prod`. The load script sets `vXLSXfile` to `lib://DataFiles/$1.xlsx` and reads `$(vXLSXfile(KPI_Structure))`. A `Select Range` island table is present so `CONTEXT_KPI` can be evaluated under `Select Range=CM`.
 - **`verify-data` with matching scripts.** Exit code 0. Baseline and sandbox `Sum(Amount)` are both 1, delta 0. `vScale` is copied from the baseline app. `KPI_Structure.xlsx` is copied from the Production space. `$1.xlsx` is not treated as a file name. `NA_KPI` is `NOT_CHECKED` with a reason. `CONTEXT_KPI` is `PASS` after the island default is applied. Anchors pass. The temporary sandbox app is gone.
 - **Add `DRIFT_KPI` to the local load script, then `verify-data` again.** Exit code 14. Sandbox `Sum(Amount)` is 2, baseline stays 1, delta +100.00%. The temporary sandbox app is gone, and the live Sales script is unchanged.
 - **Evaluate `GUID_KPI`.** Exit code 14. The measure is `EVAL_ERROR` because the simulator returns a session object id instead of a cell value.

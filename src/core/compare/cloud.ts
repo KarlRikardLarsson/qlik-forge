@@ -10,7 +10,7 @@ import {
   type SafeBuildRequest,
   type SafeBuildResult,
 } from "../build/safeBuild";
-import { AccessDeniedError, CliCommandError, InvalidJsonError, QlikForgeError } from "../errors";
+import { AccessDeniedError, CliCommandError, InvalidJsonError, HypersmithError } from "../errors";
 import type { CliExecutor } from "../types";
 import { defaultGitRunner, type GitRunner } from "../unbuild/gitCheck";
 import { isAccessDeniedResult } from "../parsers/access";
@@ -46,7 +46,7 @@ export interface CloudComparison {
   dispose: () => Promise<void>;
 }
 
-export class CloudChangedError extends QlikForgeError {
+export class CloudChangedError extends HypersmithError {
   readonly items: ItemChange[];
 
   constructor(items: ItemChange[]) {
@@ -120,7 +120,7 @@ export async function compareScriptWithCloud(
     baseline[SCRIPT_KEY],
     committedLookup(request, git),
   );
-  const root = await mkdtemp(join(tmpdir(), "qlik-forge-cloud-"));
+  const root = await mkdtemp(join(tmpdir(), "hypersmith-cloud-"));
   const cloudScriptPath = join(root, "script.qvs");
   await writeFile(cloudScriptPath, result.stdout.replace(/\r\n/g, "\n"), "utf8");
   return {
@@ -156,7 +156,7 @@ async function readLocalScript(scriptPath: string): Promise<string> {
     throw error;
   });
   if (!text.trim()) {
-    throw new QlikForgeError("EMPTY_SCRIPT", `No load script to push: ${scriptPath} is missing or empty.`);
+    throw new HypersmithError("EMPTY_SCRIPT", `No load script to push: ${scriptPath} is missing or empty.`);
   }
   return text;
 }
@@ -302,7 +302,7 @@ async function downloadCloudCopy(
   scriptPath: string;
   dispose: () => Promise<void>;
 }> {
-  const root = await mkdtemp(join(tmpdir(), "qlik-forge-cloud-"));
+  const root = await mkdtemp(join(tmpdir(), "hypersmith-cloud-"));
   const dispose = (): Promise<void> => rm(root, { recursive: true, force: true });
   try {
     const srcDir = join(root, "app", "src");

@@ -31,18 +31,18 @@ afterEach(async () => {
 });
 
 async function createWorkspace(verifyConfig: Record<string, unknown>): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), "qlik-forge-verify-unit-"));
+  const root = await mkdtemp(join(tmpdir(), "hypersmith-verify-unit-"));
   temps.push(root);
   const src = join(root, "apps", "Sales", "src");
   await mkdir(src, { recursive: true });
   await mkdir(join(root, "qlik cloud"), { recursive: true });
-  await mkdir(join(root, ".qlik-forge"), { recursive: true });
+  await mkdir(join(root, ".hypersmith"), { recursive: true });
   await cp(fixtureDir, src, { recursive: true });
   await unlink(join(src, "script.qvs")).catch(() => undefined);
   await unlink(join(src, "variables.json")).catch(() => undefined);
   await writeFile(join(root, "qlik cloud", "Sales.app.qvs"), "Orders:\nLOAD 1 AS OrderID AUTOGENERATE 10;\n", "utf8");
   await writeFile(
-    join(root, ".qlik-forge", "manifest.json"),
+    join(root, ".hypersmith", "manifest.json"),
     `${JSON.stringify({
       version: 1,
       defaults: { autoPublish: false },
@@ -181,7 +181,7 @@ describe("verification config parsing", () => {
     );
     expect(() => parseVerifyConfig(JSON.stringify({ failOnNotChecked: "yes" }))).toThrow(VerifyConfigError);
 
-    const root = await mkdtemp(join(tmpdir(), "qlik-forge-missing-cfg-"));
+    const root = await mkdtemp(join(tmpdir(), "hypersmith-missing-cfg-"));
     temps.push(root);
     await expect(loadVerifyConfig(root)).rejects.toBeInstanceOf(VerifyConfigError);
   });
@@ -278,7 +278,7 @@ describe("data model metadata and eval parsers", () => {
       parseEvalOutput(
         JSON.stringify({
           qLayout: {
-            qInfo: { qId: guid, qType: "qlik-forge-kpi" },
+            qInfo: { qId: guid, qType: "hypersmith-kpi" },
             qHyperCube: { qDataPages: [{ qMatrix: [[{ qText: "1,234.50", qNum: 1234.5 }]] }] },
           },
         }),
@@ -288,7 +288,7 @@ describe("data model metadata and eval parsers", () => {
     const leaked = parseEvalOutput(
       JSON.stringify({
         qLayout: {
-          qInfo: { qId: guid, qType: "qlik-forge-kpi" },
+          qInfo: { qId: guid, qType: "hypersmith-kpi" },
           qHyperCube: { qSize: { qcx: 1, qcy: 0 }, qDataPages: [] },
         },
       }),
@@ -491,7 +491,7 @@ describe("Markdown summary formatting", () => {
         },
       ],
     });
-    expect(md).toContain("## Qlik Forge Data Verification: Sales — FAILED");
+    expect(md).toContain("## Hypersmith Data Verification: Sales — FAILED");
     expect(md).toContain("deleted after run");
     expect(md).toContain("<details>");
     expect(md).toContain("Line 2: Unexpected token");
@@ -921,7 +921,7 @@ describe("verify-data init measure scanning, sanitization, and merging", () => {
   });
 
   it("scans apps by --space and disambiguates duplicate app names using appId", async () => {
-    const root = await mkdtemp(join(tmpdir(), "qlik-forge-verify-space-"));
+    const root = await mkdtemp(join(tmpdir(), "hypersmith-verify-space-"));
     temps.push(root);
 
     const cli = new FakeCli((args) => {

@@ -3,6 +3,7 @@ import {
   defaultSleep,
   grantAccess,
   issueSecret,
+  isSharedClient,
   listClients,
   pinContext,
   removeSecret,
@@ -18,7 +19,7 @@ import {
 import { listApps, listContexts, listSpaces } from "../catalog";
 import { findTenantMismatch, tenantHost } from "../context/mismatch";
 import { normalizeTenantUrl } from "../context/tenant";
-import { errorMessage, QlikForgeError } from "../errors";
+import { errorMessage, HypersmithError } from "../errors";
 import { discoverDownloadedApps, readForgeManifest } from "../layout/manifest";
 import type { CliExecutor } from "../types";
 import { deployClientSignIn, type DeployClientSession, type SignInDeployClient } from "./deployClient";
@@ -69,7 +70,7 @@ export interface DeploySetupDeps {
 }
 
 /** The setup stopped after it had changed something. */
-class DeploySetupError extends QlikForgeError {
+class DeploySetupError extends HypersmithError {
   constructor(cause: string, plan: DeploySetupPlan, clientId: string, done: string[]) {
     super(
       "DEPLOY_SETUP_INCOMPLETE",
@@ -96,7 +97,7 @@ const NO_APPS_WARNING =
   "No apps are downloaded to this folder yet, so the client gets no access to any space. Run this again after you download apps.";
 
 /** The folder or its repository belongs to another tenant. Nothing was changed. */
-export class WrongFolderError extends QlikForgeError {
+export class WrongFolderError extends HypersmithError {
   constructor(
     reason: string,
     readonly help = "",
@@ -120,7 +121,7 @@ export async function planDeploySetup(
   const context = (await listContexts(cli)).find(({ name, current }) => (contextName ? name === contextName : current));
   const host = tenantHost(context);
   if (!context?.server || !host) {
-    throw new QlikForgeError("NO_TENANT", "Connect to a Qlik Cloud tenant first.");
+    throw new HypersmithError("NO_TENANT", "Connect to a Qlik Cloud tenant first.");
   }
   const recorded = await findTenantMismatch(root, host);
   if (recorded.length > 0) {
@@ -131,7 +132,7 @@ export async function planDeploySetup(
   const { isKnown, ...client } = await planClient(pinned, host, repository.name, gh);
   if (!isKnown && requiredGitHubSecrets("oauth").some((name) => repository.secretNames.includes(name))) {
     throw new WrongFolderError(
-      `${repository.name} already has Qlik secrets that Qlik Forge did not create for ${host}, so it probably deploys to another tenant.`,
+      `${repository.name} already has Qlik secrets that Hypersmith did not create for ${host}, so it probably deploys to another tenant.`,
       `To move this repository to ${host} anyway, first delete its secrets that start with QLIK_ on GitHub.`,
     );
   }
@@ -169,6 +170,11 @@ export async function withCurrentClient(
   return { ...plan, ...client };
 }
 
+/** The client that this repository or tenant already uses comes first, so nobody gets a second one. */
+function findSharedClient(clients: OauthClient[]): OauthClient | undefined {
+  return clients.find(({ name }) => name === SHARED_CLIENT_NAME) ?? clients.find(({ name }) => isSharedClient(name));
+}
+
 async function planClient(
   cli: CliExecutor,
   host: string,
@@ -182,7 +188,7 @@ async function planClient(
 > {
   const clients = await listClients(cli, host);
   const [savedClient, savedHint] = (await readGitHubVariable(gh, repository, SECRET_HINT_VARIABLE))?.split(" ") ?? [];
-  const shared = clients.find(({ name }) => name === SHARED_CLIENT_NAME);
+  const shared = findSharedClient(clients);
   const own = clients.find(({ name }) => name === repositoryClientName(repository));
   const existingClient = shared ?? own;
   return {

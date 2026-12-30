@@ -1,9 +1,10 @@
-import { QlikForgeError } from "../errors";
+import { HypersmithError } from "../errors";
 import { asArray, asRecord, extractJsonPayload, readString } from "../parsers/json";
 import { defaultGitHubCli, type GitHubCli, type GitHubRepository } from "./github";
 import { GITHUB_DEPLOY_WORKFLOW_PATH } from "./workflow";
 
-const BRANCH_PREFIX = "qlik-forge/deploy-workflow";
+const BRANCH_PREFIX = "hypersmith/deploy-workflow";
+const LEGACY_BRANCH_PREFIX = "qlik-forge/deploy-workflow";
 const TITLE = "Deploy Qlik apps from GitHub";
 
 export interface WorkflowPullRequest {
@@ -18,7 +19,7 @@ export interface WorkflowPullRequestFile {
 }
 
 export interface WorkflowPullRequestOptions {
-  /** Extra repository files (such as qlik-forge.verify.json) to include in the same setup PR. */
+  /** Extra repository files (such as hypersmith.verify.json) to include in the same setup PR. */
   extraFiles?: WorkflowPullRequestFile[];
 }
 
@@ -48,8 +49,9 @@ export async function openWorkflowPullRequest(
     .map(asRecord)
     .find((pull) => {
       const head = asRecord(pull?.head);
+      const ref = readString(head, ["ref"]) ?? "";
       return (
-        readString(head, ["ref"])?.startsWith(BRANCH_PREFIX) &&
+        (ref.startsWith(BRANCH_PREFIX) || ref.startsWith(LEGACY_BRANCH_PREFIX)) &&
         readString(asRecord(head?.repo), ["full_name"]) === repository.name
       );
     });
@@ -96,13 +98,13 @@ function pullRequestBody(extraFiles: WorkflowPullRequestFile[]): string {
 **Merging this deploys nothing by itself.** After it is merged:
 
 - Every pull request to \`main\` is checked for broken references and other problems in the apps.${verifyLine}- Every push to \`main\`, including a merge, sends the measures, dimensions, sheets, and other objects that changed under \`apps/\` to the app in Qlik Cloud.
-- Load scripts are sent only for apps with \`deployScript\` set to \`true\` in \`.qlik-forge/manifest.json\`.
+- Load scripts are sent only for apps with \`deployScript\` set to \`true\` in \`.hypersmith/manifest.json\`.
 - Apps are published only when \`autoPublish\` is \`true\` there.
 - Apps are not reloaded.
 
 The workflow signs in with the \`QLIK_\` secrets of this repository.
 
-Created by [Qlik Forge](https://github.com/KarlRikardLarsson/qlik-forge).
+Created by [Hypersmith](https://github.com/KarlRikardLarsson/qlik-forge).
 `;
 }
 
@@ -177,20 +179,20 @@ async function request(
   return extractJsonPayload(result.stdout);
 }
 
-function refused(stderr: string, write = false): QlikForgeError {
+function refused(stderr: string, write = false): HypersmithError {
   const detail = stderr.trim().split(/\r?\n/)[0] || "gh gave no reason";
   // GitHub answers 404 when the sign-in may not change workflow files.
   const help =
     write && /HTTP 40[34]/.test(stderr)
       ? " The GitHub CLI may lack permission to change workflows. Run gh auth refresh -h github.com -s workflow in a terminal, and try again."
       : "";
-  return new QlikForgeError("PULL_REQUEST_FAILED", `GitHub refused the pull request: ${detail}.${help}`);
+  return new HypersmithError("PULL_REQUEST_FAILED", `GitHub refused the pull request: ${detail}.${help}`);
 }
 
 function required(record: Record<string, unknown> | undefined, key: string): string {
   const value = readString(record, [key]);
   if (!value) {
-    throw new QlikForgeError("PULL_REQUEST_FAILED", `GitHub did not return ${key}.`);
+    throw new HypersmithError("PULL_REQUEST_FAILED", `GitHub did not return ${key}.`);
   }
   return value;
 }

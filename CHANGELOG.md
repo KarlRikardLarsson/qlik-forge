@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.23.0
+
+- Qlik Forge is now called **Hypersmith**, because Qlik's trademark policy does not allow "Qlik" in the name of someone else's product. The extension, the `hypersmith` command, the settings, and the download have the new name.
+- Hypersmith removes the old extension when it starts, and asks you to reload the window. When you update from 0.22.0 or earlier with the **Update** button, the old version may say that the update was not installed. You can ignore that.
+- What you have keeps working: settings under `qlikForge.`, the `.qlik-forge/` folder and `qlik-forge.verify.json` in repositories, deploy workflows on GitHub, the `Qlik Forge` OAuth client in a tenant, `// qlik-forge-ignore` comments, and the `qlik-forge` command on computers that have it. New repositories and tenants get the new names. **Set Up AI Agents** replaces the old block in `AGENTS.md`.
+
 ## 0.22.0
 
 - Make `qlik-forge verify-data` compare master measures under the same evaluation context in the baseline app and the sandbox: apply a default bookmark when one exists, otherwise configured or discovered `Select*` island selections, then let variables expand in the engine. `verify-data init` records those island defaults. Empty measures stay `NOT_CHECKED` only with a printed reason. Measures that are blank at grand total but defined per `Structure Line` are compared row by row. `qlik app eval --selections` is skipped when qlik-cli 4.1.0 does not support that flag. ([#65](https://github.com/KarlRikardLarsson/qlik-forge/pull/65))

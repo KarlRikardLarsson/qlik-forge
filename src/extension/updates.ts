@@ -52,7 +52,7 @@ export class Updates {
       if (isNewer(release.version, this.current)) {
         await this.offer(release);
       } else {
-        void vscode.window.showInformationMessage(`Qlik Forge ${this.current} is the latest version.`);
+        void vscode.window.showInformationMessage(`Hypersmith ${this.current} is the latest version.`);
       }
     } catch (error) {
       this.session.showError(error);
@@ -65,7 +65,7 @@ export class Updates {
       return;
     }
     const choice = await vscode.window.showInformationMessage(
-      `Qlik Forge ${release.version} is available. You have ${this.current}.`,
+      `Hypersmith ${release.version} is available. You have ${this.current}.`,
       "Update",
       "What's New",
     );
@@ -80,11 +80,11 @@ export class Updates {
   private async install(release: Release): Promise<void> {
     try {
       await vscode.window.withProgress(
-        { location: vscode.ProgressLocation.Notification, title: `Updating Qlik Forge to ${release.version}` },
+        { location: vscode.ProgressLocation.Notification, title: `Updating Hypersmith to ${release.version}` },
         async () => {
           // VS Code installs packages only from file: URIs, and the storage URI has its own scheme.
           const folder = vscode.Uri.file(this.context.globalStorageUri.fsPath);
-          const file = vscode.Uri.joinPath(folder, `qlik-forge-${release.version}.vsix`);
+          const file = vscode.Uri.joinPath(folder, `hypersmith-${release.version}.vsix`);
           await vscode.workspace.fs.createDirectory(folder);
           await vscode.workspace.fs.writeFile(file, await downloadRelease(release));
           try {
@@ -103,7 +103,7 @@ export class Updates {
       return;
     }
     const choice = await vscode.window.showErrorMessage(
-      `Qlik Forge ${release.version} was not installed. You still have ${this.current}.`,
+      `Hypersmith ${release.version} was not installed. You still have ${this.current}.`,
       "Open Download Page",
     );
     if (choice) {
@@ -113,7 +113,7 @@ export class Updates {
 
   private async offerReload(version: string): Promise<void> {
     const choice = await vscode.window.showInformationMessage(
-      `Qlik Forge ${version} is installed. Reload the window to use it.`,
+      `Hypersmith ${version} is installed. Reload the window to use it.`,
       "Reload Window",
     );
     if (choice) {

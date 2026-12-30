@@ -1,7 +1,7 @@
-import { errorMessage, QlikForgeError, ReloadFailedError } from "../core/errors";
+import { errorMessage, HypersmithError, ReloadFailedError } from "../core/errors";
 import { EXIT, type ExitCode } from "./exitCodes";
 
-export class UsageError extends QlikForgeError {
+export class UsageError extends HypersmithError {
   constructor(message: string) {
     super("USAGE", message);
     this.name = "UsageError";
@@ -30,7 +30,7 @@ const EXIT_CODES: Record<string, ExitCode> = {
 };
 
 export function mapCliError(error: unknown): MappedCliError {
-  if (!(error instanceof QlikForgeError)) {
+  if (!(error instanceof HypersmithError)) {
     return { code: "ERROR", message: errorMessage(error), exitCode: EXIT.ERROR };
   }
   return {

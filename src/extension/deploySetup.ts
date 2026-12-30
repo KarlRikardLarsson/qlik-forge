@@ -1,7 +1,7 @@
 import { access, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import * as vscode from "vscode";
-import { NotTenantAdminError, roleLabels, SHARED_CLIENT_NAME, type ClientSpace } from "../core/cloud/oauthClient";
+import { isSharedClient, NotTenantAdminError, roleLabels, type ClientSpace } from "../core/cloud/oauthClient";
 import { errorMessage } from "../core/errors";
 import {
   planDeploySetup,
@@ -26,7 +26,7 @@ import {
 import { WorkflowExistsError, writeGitHubDeployWorkflow } from "../core/gitops/write";
 import { discoverDownloadedApps } from "../core/layout/manifest";
 import { getGitStatusForPaths } from "../core/unbuild/gitCheck";
-import { VERIFY_CONFIG_FILE } from "../core/verify/config";
+import { verifyConfigFile } from "../core/verify/config";
 import { initVerifyConfig } from "../core/verify/init";
 import { askForRightFolder, WITHOUT_GITHUB, type AsAdmin } from "./adminContext";
 import { withGitHub } from "./gitHubAccess";
@@ -55,7 +55,7 @@ interface GeneratedVerifyConfig {
 
 /**
  * Connects the open repository to the active tenant. Nothing is created before the
- * person confirms it in a dialog, so the qlik-forge command line does not offer this.
+ * person confirms it in a dialog, so the hypersmith command line does not offer this.
  */
 export async function setUpGitHubDeploy(
   session: Session,
@@ -266,7 +266,7 @@ interface PublishedWorkflow {
 }
 
 /**
- * Opens a pull request with the workflow (and optional generated qlik-forge.verify.json),
+ * Opens a pull request with the workflow (and optional generated hypersmith.verify.json),
  * so nothing deploys before someone merges it. If GitHub refuses, the file(s) go to the open folder instead.
  */
 async function publishWorkflow(
@@ -307,7 +307,7 @@ async function publishWorkflow(
       return { text: "The workflow is not in the repository yet.", problems: [...problems, errorMessage(writeError)] };
     }
     const writtenFiles = verifyConfig
-      ? `${GITHUB_DEPLOY_WORKFLOW_PATH} and ${VERIFY_CONFIG_FILE}`
+      ? `${GITHUB_DEPLOY_WORKFLOW_PATH} and ${verifyConfig.file.path}`
       : GITHUB_DEPLOY_WORKFLOW_PATH;
     return {
       text: `Wrote ${writtenFiles} to this folder instead of opening a pull request. Commit and push it to turn deployment on.`,
@@ -326,12 +326,12 @@ async function describePullRequest(
   }
   const trackedPaths = [
     join(root, GITHUB_DEPLOY_WORKFLOW_PATH),
-    ...(verifyConfig ? [join(root, VERIFY_CONFIG_FILE)] : []),
+    ...(verifyConfig ? [join(root, verifyConfig.file.path)] : []),
   ];
   // git pull stops when it would replace a local copy that is not committed.
   const { entries } = await getGitStatusForPaths(trackedPaths);
   const prSummary = verifyConfig
-    ? `${status === "opened" ? "Opened a" : "Updated the open"} pull request with the deploy workflow and ${VERIFY_CONFIG_FILE} (${verifyConfig.measureCount} Master Measure eval(s) across ${verifyConfig.appCount} app(s)). Merge it to turn deployment on.`
+    ? `${status === "opened" ? "Opened a" : "Updated the open"} pull request with the deploy workflow and ${verifyConfig.file.path} (${verifyConfig.measureCount} Master Measure eval(s) across ${verifyConfig.appCount} app(s)). Merge it to turn deployment on.`
     : `${status === "opened" ? "Opened a" : "Updated the open"} pull request with the deploy workflow. Merge it to turn deployment on.`;
   return [
     prSummary,
@@ -342,7 +342,7 @@ async function describePullRequest(
 }
 
 /**
- * Non-blocking optional prompt to scan target/workspace apps and scaffold qlik-forge.verify.json.
+ * Non-blocking optional prompt to scan target/workspace apps and scaffold hypersmith.verify.json.
  * Returns undefined when skipped, when no targets/measures are found, or if scanning fails.
  */
 async function maybeGenerateVerifyConfig(
@@ -356,28 +356,29 @@ async function maybeGenerateVerifyConfig(
     return undefined;
   }
 
-  const hasExisting = await fileExists(join(root, VERIFY_CONFIG_FILE));
+  const configFile = verifyConfigFile(root);
+  const hasExisting = await fileExists(join(root, configFile));
   const choice = await vscode.window.showQuickPick(
     [
       {
         label: hasExisting
-          ? `Yes, update ${VERIFY_CONFIG_FILE}`
-          : `Yes, generate ${VERIFY_CONFIG_FILE}`,
+          ? `Yes, update ${configFile}`
+          : `Yes, generate ${configFile}`,
         description: "Recommended",
         detail: hasExisting
-          ? `Scan apps and merge new Master Measure evals into ${VERIFY_CONFIG_FILE} without wiping existing rules`
-          : `Scan apps for Master Measure evals and include ${VERIFY_CONFIG_FILE} with the deploy workflow`,
+          ? `Scan apps and merge new Master Measure evals into ${configFile} without wiping existing rules`
+          : `Scan apps for Master Measure evals and include ${configFile} with the deploy workflow`,
         generate: true,
       },
       {
         label: "Skip",
-        detail: "Only add the deploy workflow (you can run `qlik-forge verify-data init` later)",
+        detail: "Only add the deploy workflow (you can run `hypersmith verify-data init` later)",
         generate: false,
       },
     ],
     {
       title: "Sandbox Data Verification",
-      placeHolder: `Also scan apps and generate ${VERIFY_CONFIG_FILE} Master Measure evals?`,
+      placeHolder: `Also scan apps and generate ${configFile} Master Measure evals?`,
       ignoreFocusOut: true,
     },
   );
@@ -387,7 +388,7 @@ async function maybeGenerateVerifyConfig(
   }
 
   try {
-    const result = await withProgress(`Scanning apps for ${VERIFY_CONFIG_FILE}`, (report) =>
+    const result = await withProgress(`Scanning apps for ${configFile}`, (report) =>
       initVerifyConfig(session.cli(), root, {
         ...(localApps.length > 0
           ? { fromWorkspace: true }
@@ -402,15 +403,15 @@ async function maybeGenerateVerifyConfig(
     );
 
     if (result.totalMeasures === 0) {
-      session.log(`Verify init: no Master Measures found; skipping ${VERIFY_CONFIG_FILE}.`);
+      session.log(`Verify init: no Master Measures found; skipping ${configFile}.`);
       return undefined;
     }
 
     session.log(
-      `Verify init: generated ${VERIFY_CONFIG_FILE} with ${result.totalMeasures} measure(s) across ${result.apps.length} app(s).`,
+      `Verify init: generated ${configFile} with ${result.totalMeasures} measure(s) across ${result.apps.length} app(s).`,
     );
     return {
-      file: { path: VERIFY_CONFIG_FILE, content: result.serialized },
+      file: { path: configFile, content: result.serialized },
       measureCount: result.totalMeasures,
       appCount: result.apps.length,
     };
@@ -465,7 +466,7 @@ function gitHubSteps(plan: DeploySetupPlan): string[] {
   return [
     `Save ${requiredGitHubSecrets("oauth").join(", ")}.${replaced.length > 0 ? ` This replaces ${replaced.join(", ")}.` : ""}`,
     `Open a pull request that adds only ${GITHUB_DEPLOY_WORKFLOW_PATH}. Nothing deploys before you merge it.`,
-    `Everyone who can push to the repository can use this access${plan.clientName === SHARED_CLIENT_NAME ? ", which includes every space that the client is in" : ""}.`,
+    `Everyone who can push to the repository can use this access${isSharedClient(plan.clientName) ? ", which includes every space that the client is in" : ""}.`,
   ];
 }
 
@@ -483,7 +484,7 @@ function describeClient({ clientName, existingClient, replacedSecrets }: DeployS
     return `Create the trusted OAuth client "${clientName}" for GitHub. Its bot user takes one Professional license.`;
   }
   const secret = `Create a new secret for the OAuth client "${clientName}".`;
-  if (clientName === SHARED_CLIENT_NAME) {
+  if (isSharedClient(clientName)) {
     return `${secret} ${replacedSecrets.length > 0 ? "GitHub's old secret stops working. " : ""}Its other secrets keep working.`;
   }
   return `${secret} Its old secrets stop working.`;
@@ -515,7 +516,7 @@ async function offerManualSetup(
   reason: string,
 ): Promise<void> {
   const choice = await vscode.window.showWarningMessage(
-    "Qlik Forge cannot set this up automatically.",
+    "Hypersmith cannot set this up automatically.",
     {
       modal: true,
       detail: [
@@ -583,7 +584,7 @@ async function writeWorkflowByHand(
       await writeFile(join(root, verifyConfig.file.path), verifyConfig.file.content, "utf8");
     }
     const writtenFiles = verifyConfig
-      ? `${GITHUB_DEPLOY_WORKFLOW_PATH} and ${VERIFY_CONFIG_FILE}`
+      ? `${GITHUB_DEPLOY_WORKFLOW_PATH} and ${verifyConfig.file.path}`
       : GITHUB_DEPLOY_WORKFLOW_PATH;
     void vscode.window.showInformationMessage(
       `Wrote ${writtenFiles}. Configure GitHub secrets: ${requiredGitHubSecrets(auth.authMode).join(", ")}`,

@@ -18,7 +18,7 @@ afterEach(async () => {
 
 describe("safe build and reload", () => {
   it("builds with --no-reload and without forbidden flags after a successful preflight", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "qlik-forge-build-"));
+    const dir = await mkdtemp(join(tmpdir(), "hypersmith-build-"));
     temps.push(dir);
     await cp(fixtureDir, dir, { recursive: true });
     await unlink(join(dir, "script.qvs"));
@@ -51,7 +51,7 @@ describe("safe build and reload", () => {
   });
 
   it("fails when qlik-cli created a stray app named after the id", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "qlik-forge-build-"));
+    const dir = await mkdtemp(join(tmpdir(), "hypersmith-build-"));
     temps.push(dir);
     await cp(fixtureDir, dir, { recursive: true });
     await unlink(join(dir, "script.qvs"));
@@ -78,7 +78,7 @@ describe("safe build and reload", () => {
   });
 
   it("refuses Safe Build when apps/<App>/src still contains forbidden script or variable files", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "qlik-forge-build-"));
+    const dir = await mkdtemp(join(tmpdir(), "hypersmith-build-"));
     temps.push(dir);
     await cp(fixtureDir, dir, { recursive: true });
     await writeFile(join(dir, "objects", "script.qvs"), "LOAD *;\n", "utf8");
@@ -185,7 +185,7 @@ describe("safe build and reload", () => {
   });
 
   async function buildableFixture(): Promise<string> {
-    const dir = await mkdtemp(join(tmpdir(), "qlik-forge-build-"));
+    const dir = await mkdtemp(join(tmpdir(), "hypersmith-build-"));
     temps.push(dir);
     await cp(fixtureDir, dir, { recursive: true });
     await unlink(join(dir, "script.qvs"));

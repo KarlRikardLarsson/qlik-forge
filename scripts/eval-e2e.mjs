@@ -12,7 +12,7 @@ import { formatScorecard } from "./eval-e2e-summary.mjs";
 
 const scriptsDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(scriptsDir, "..");
-const verifyScript = join(repoRoot, ".claude", "skills", "verify-qlik-forge", "scripts", "verify.mjs");
+const verifyScript = join(repoRoot, ".claude", "skills", "verify-hypersmith", "scripts", "verify.mjs");
 
 function parseFlag(argv, flag) {
   for (let index = 0; index < argv.length; index += 1) {
@@ -36,8 +36,8 @@ function normalizeArgs(rawArgs) {
   const hasEvidence = Boolean(parseFlag(args, "--evidence"));
   const evidenceDir = resolve(
     parseFlag(args, "--evidence") ||
-      process.env.QLIK_FORGE_E2E_EVIDENCE ||
-      join(tmpdir(), "verify-qlik-forge-evidence"),
+      process.env.HYPERSMITH_E2E_EVIDENCE ||
+      join(tmpdir(), "verify-hypersmith-evidence"),
   );
   if (!hasEvidence && !isDoctor) {
     args.push("--evidence", evidenceDir);

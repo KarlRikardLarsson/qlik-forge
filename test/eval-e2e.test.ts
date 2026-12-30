@@ -25,7 +25,7 @@ describe("E2E eval scorecard", () => {
       { wallSeconds: 14.2, latencyMs: 150 },
     );
 
-    expect(markdown).toContain("## Qlik Forge E2E Eval Scorecard");
+    expect(markdown).toContain("## Hypersmith E2E Eval Scorecard");
     expect(markdown).toContain("**Result:** PASS (2/2 journeys passed)");
     expect(markdown).toContain("**Wall time:** 14.2s");
     expect(markdown).toContain("**Simulated latency:** 150ms");
@@ -50,7 +50,7 @@ describe("E2E eval scorecard", () => {
       {
         wallSeconds: 20.1,
         latencyMs: 150,
-        stepTails: { build: "1.0s  open the Qlik Forge view\n2.5s  Sales: button Safe Build" },
+        stepTails: { build: "1.0s  open the Hypersmith view\n2.5s  Sales: button Safe Build" },
       },
     );
 
@@ -73,7 +73,7 @@ describe("E2E eval scorecard", () => {
   it("stays aligned with the 9 journeys declared in verify.mjs", async () => {
     const { EXPECTED_JOURNEYS } = await loadSummary();
     const verifySource = await readFile(
-      join(process.cwd(), ".claude/skills/verify-qlik-forge/scripts/verify.mjs"),
+      join(process.cwd(), ".claude/skills/verify-hypersmith/scripts/verify.mjs"),
       "utf8",
     );
     const match = verifySource.match(/const journeys = \{([^}]+)\};/);

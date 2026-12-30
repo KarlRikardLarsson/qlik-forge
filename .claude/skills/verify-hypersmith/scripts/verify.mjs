@@ -19,7 +19,7 @@ const { values: options, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     vsix: { type: "string" },
-    evidence: { type: "string", default: join(tmpdir(), "verify-qlik-forge-evidence") },
+    evidence: { type: "string", default: join(tmpdir(), "verify-hypersmith-evidence") },
     latency: { type: "string", default: "150" },
     concurrency: { type: "string" },
     keep: { type: "boolean", default: false },
@@ -76,10 +76,10 @@ async function runAll(selected) {
   await mkdir(evidence, { recursive: true });
   let vsix = options.vsix && resolve(options.vsix);
   if (!vsix) {
-    vsix = join(evidence, "qlik-forge.vsix");
+    vsix = join(evidence, "hypersmith.vsix");
     execFileSync("npx", ["vsce", "package", "--no-dependencies", "-o", vsix], { cwd: repo, stdio: "inherit" });
   }
-  const rawLimit = options.concurrency ?? process.env.QLIK_FORGE_E2E_CONCURRENCY;
+  const rawLimit = options.concurrency ?? process.env.HYPERSMITH_E2E_CONCURRENCY;
   const parsedLimit = rawLimit ? Number.parseInt(rawLimit, 10) : selected.length;
   const limit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? Math.min(parsedLimit, selected.length) : selected.length;
   // Each journey has its own editor, folder, and tenant, so they run side by side up to the concurrency limit.
@@ -125,7 +125,7 @@ async function runJourney(name, vsix) {
 
 /** A temporary home, workspace, and tenant, with the package installed the way a user installs it. */
 async function open(name, vsix, steps, timings) {
-  const root = await mkdtemp(join(tmpdir(), `verify-qlik-forge-${name}-`));
+  const root = await mkdtemp(join(tmpdir(), `verify-hypersmith-${name}-`));
   const t = {
     root,
     sim: join(root, "tenant"),
@@ -196,14 +196,14 @@ async function open(name, vsix, steps, timings) {
   await writeFile(
     join(data, "User", "settings.json"),
     JSON.stringify({
-      "qlikForge.updates.enabled": false,
+      "hypersmith.updates.enabled": false,
       "workbench.startupEditor": "none",
       "window.confirmBeforeClose": "never",
       "telemetry.telemetryLevel": "off",
     }),
   );
   await run(codeServer, [...serverArgs, "--install-extension", vsix], env);
-  const installed = (await readdir(extensions)).find((entry) => entry.startsWith("qlik-forge."));
+  const installed = (await readdir(extensions)).find((entry) => entry.startsWith("hypersmith."));
   const cliScript = join(extensions, installed, "dist", "cli.js");
   t.cli = async (...args) => {
     const result = await new Promise((done) => {
@@ -211,7 +211,7 @@ async function open(name, vsix, steps, timings) {
         done({ code: error ? error.code : 0, stdout, stderr }),
       );
     });
-    t.step(`qlik-forge ${args.join(" ")} -> exit ${result.code}\n${result.stdout}${result.stderr}`);
+    t.step(`hypersmith ${args.join(" ")} -> exit ${result.code}\n${result.stdout}${result.stderr}`);
     return { ...result, json: args.includes("--json") ? JSON.parse(result.stdout) : undefined };
   };
   t.shot = async () => undefined;
@@ -232,7 +232,7 @@ async function open(name, vsix, steps, timings) {
     }
   };
 
-  /** Starts the editor on the workspace and opens the Qlik Forge view. */
+  /** Starts the editor on the workspace and opens the Hypersmith view. */
   t.launch = async () => {
     const port = await freePort();
     server = spawn(
@@ -249,8 +249,8 @@ async function open(name, vsix, steps, timings) {
     page.setDefaultTimeout(30_000);
     await page.goto(`http://127.0.0.1:${port}/?folder=${encodeURIComponent(t.workspace)}`, { timeout: 60_000 });
     drive(t, page);
-    await page.getByRole("tab", { name: "Qlik Forge" }).click({ timeout: 60_000 });
-    t.step("open the Qlik Forge view");
+    await page.getByRole("tab", { name: "Hypersmith" }).click({ timeout: 60_000 });
+    t.step("open the Hypersmith view");
   };
   return t;
 }
@@ -323,14 +323,14 @@ function drive(t, page) {
 /** Commands for agents and CI, with the exit codes and JSON that they rely on. */
 async function cli(t) {
   const help = await t.cli("--help");
-  assert.match(help.stdout, /^qlik-forge — /);
+  assert.match(help.stdout, /^hypersmith — /);
   assert.equal((await t.cli("nonsense")).code, 2);
   assert.deepEqual((await t.cli("contexts", "ls", "--json")).json.data.contexts.map((entry) => entry.name), ["demo", "other"]);
 
   const space = await t.time("cli downloads a space with 3 apps", () => t.cli("unbuild-space", "s-dev", "--json"));
   assert.equal(space.code, 0);
   assert.equal(space.json.data.succeeded.length, 3);
-  const manifest = JSON.parse(await t.read(".qlik-forge/manifest.json"));
+  const manifest = JSON.parse(await t.read(".hypersmith/manifest.json"));
   assert.deepEqual(manifest.apps.map((app) => app.srcPath).sort(), ["apps/Sales (app-sale)/src", "apps/Sales/src", "apps/Stock/src"]);
   assert.ok(manifest.apps.every((app) => app.tenant === DEMO));
   const first = manifest.apps.find((app) => app.srcPath === "apps/Sales/src");
@@ -377,13 +377,13 @@ async function cli(t) {
   assert.equal((await t.cli("data-products", "pull", "--json")).json.data.succeeded.length, 1);
   assert.match(await t.read("data-products/Sales Data/documentation.md"), /documentation/);
   assert.equal((await t.cli("agents", "init", "--json")).code, 0);
-  assert.match(await t.read("AGENTS.md"), /qlik-forge/);
+  assert.match(await t.read("AGENTS.md"), /hypersmith/);
 
   const verifyInit = await t.cli("verify-data", "init", "--json");
   assert.equal(verifyInit.code, 0);
   assert.equal(verifyInit.json.data.apps.length, 3);
   assert.equal(verifyInit.json.data.totalMeasures, 6);
-  assert.match(await t.read("qlik-forge.verify.json"), /Sum\(Amount\)/);
+  assert.match(await t.read("hypersmith.verify.json"), /Sum\(Amount\)/);
 
   assert.equal((await t.cli("contexts", "use", "other")).code, 0);
   assert.equal((await t.cli("build", "app-sales", ...files)).code, 13, "another tenant stops a build");
@@ -396,7 +396,7 @@ async function verifyData(t) {
   t.commit();
 
   await writeFile(
-    t.path("qlik-forge.verify.json"),
+    t.path("hypersmith.verify.json"),
     JSON.stringify(
       {
         app: "Sales",
@@ -498,7 +498,7 @@ async function verifyData(t) {
   assert.ok(!(await t.cloud("app-sales")).script.includes("DRIFT_KPI"), "verify-data must not change the live app script");
 
   await writeFile(
-    t.path("qlik-forge.verify.json"),
+    t.path("hypersmith.verify.json"),
     JSON.stringify(
       {
         app: "Sales",
@@ -536,13 +536,13 @@ async function browse(t) {
   await t.row("Nightly").waitFor();
   await t.shot("automations");
 
-  await t.command("Qlik Forge: Switch Tenant");
+  await t.command("Hypersmith: Switch Tenant");
   await t.pick("other");
   await t.page.getByText("Tenant: other").waitFor();
   assert.ok((await t.calls()).includes("context use other"));
   await t.shot("other-tenant");
 
-  await t.command("Qlik Forge: Switch Tenant");
+  await t.command("Hypersmith: Switch Tenant");
   await t.page.locator(".quick-input-list [role=option]").filter({ hasText: "demo" }).hover();
   await t.page.getByRole("button", { name: "Remove Tenant" }).first().click();
   await t.dialog("Remove demo?", "Remove");
@@ -646,7 +646,7 @@ async function setup(t) {
   // Without a GitHub sign-in, it goes on only when the person says so, and the end repeats it.
   await rm(join(t.sim, "github.json"));
   await writeFile(join(t.sim, "contexts.json"), "[]");
-  await t.command("Qlik Forge: Create Both");
+  await t.command("Hypersmith: Create Both");
   await dialog.waitFor();
   await t.shot("signed-out");
   await t.dialog(["GitHub is not ready yet", "The GitHub CLI is not signed in"], "Continue Without GitHub");
@@ -658,7 +658,7 @@ async function setup(t) {
 
   // Create Context only connects.
   await writeFile(join(t.sim, "contexts.json"), "[]");
-  await t.command("Qlik Forge: Create Context");
+  await t.command("Hypersmith: Create Context");
   await list.getByText("Personal API Key").waitFor();
   await t.shot("sign-in-choices");
   await t.pick("Personal API Key");
@@ -683,23 +683,23 @@ async function connected(t) {
   const changed = async () => (await t.calls()).filter((call) => / (create|rm) /.test(call));
   const github = async () => JSON.parse(await readFile(join(t.sim, "github.json"), "utf8"));
 
-  await t.command("Qlik Forge: Create Both");
+  await t.command("Hypersmith: Create Both");
   await list.getByText("Connect Another Tenant").waitFor();
   await t.shot("choose-tenant");
   await t.pick("Use the Connected Tenant (demo)");
   await list.getByText("Development").click();
   await t.page.keyboard.press("Enter");
   await t.dialog("Create the trusted OAuth client", "Set Up");
-  await t.pick("Yes, generate qlik-forge.verify.json");
-  await t.dialog(["with demo", "acme/reports is connected", "qlik-forge.verify.json"], "Cancel");
+  await t.pick("Yes, generate hypersmith.verify.json");
+  await t.dialog(["with demo", "acme/reports is connected", "hypersmith.verify.json"], "Cancel");
   await t.page.getByText("Tenant: demo").waitFor();
   assert.ok(!(await t.calls()).some((call) => call.startsWith("context create")), "no key was needed");
 
   // The login that earlier versions shared cannot create clients. The admin's own still can.
   await useTeamContext(t, tenant);
-  await t.command("Qlik Forge: Refresh");
+  await t.command("Hypersmith: Refresh");
   await t.page.getByText("Tenant: 127-team").waitFor();
-  await t.command("Qlik Forge: Create GitHub Integration");
+  await t.command("Hypersmith: Create GitHub Integration");
   await list.getByText("Use demo").waitFor();
   await t.shot("not-an-admin");
   await t.pick("Use demo");
@@ -707,13 +707,13 @@ async function connected(t) {
   await t.page.getByText("Tenant: 127-team").waitFor();
 
   // The latest workflow needs no admin.
-  await t.command("Qlik Forge: Create GitHub Integration");
+  await t.command("Hypersmith: Create GitHub Integration");
   await t.pick("Update Workflow Only");
   await waitFor("the second pull request", async () => (await github()).pulls.length === 2);
 
   // Without one, a key is used for the setup only.
   await writeFile(contexts, JSON.stringify(JSON.parse(await readFile(contexts, "utf8")).filter(({ name }) => name !== "demo")));
-  await t.command("Qlik Forge: Create GitHub Integration");
+  await t.command("Hypersmith: Create GitHub Integration");
   await t.pick("Use an API Key");
   await t.page.getByText("To create one, open the tenant").waitFor();
   await t.type("admin-key");
@@ -723,14 +723,14 @@ async function connected(t) {
   // The repository has the secrets of another tenant's client.
   await writeFile(join(t.sim, "github.json"), JSON.stringify({ ...(await github()), variables: { QLIK_OAUTH_SECRET_HINT: "elsewhere s1" } }));
   const before = [await changed(), await github()];
-  await t.command("Qlik Forge: Create GitHub Integration");
+  await t.command("Hypersmith: Create GitHub Integration");
   await t.pick("Use 127");
   await dialog.waitFor();
   await t.shot("wrong-repository");
   await t.dialog(["This folder belongs to another tenant", "acme/reports already has Qlik secrets", "delete its secrets"], "Cancel");
 
   // Create Both also moves the person from the shared login to their own.
-  await t.command("Qlik Forge: Create Both");
+  await t.command("Hypersmith: Create Both");
   await t.pick("Use the Connected Tenant (127-team)");
   await t.pick("Use 127");
   await t.dialog("acme/reports already has Qlik secrets", "Continue Without GitHub");
@@ -738,7 +738,7 @@ async function connected(t) {
 
   // The folder's apps come from this tenant, and the person connects a new one.
   assert.equal((await t.cli("unbuild", "app-stock", "--json")).code, 0);
-  await t.command("Qlik Forge: Create Both");
+  await t.command("Hypersmith: Create Both");
   await t.pick("Connect Another Tenant");
   await t.page.getByText("You need to be a tenant admin").waitFor();
   await t.type("https://new.eu.qlikcloud.com");
@@ -746,7 +746,7 @@ async function connected(t) {
   await t.shot("wrong-folder");
   await t.dialog(["This folder belongs to another tenant", new URL(tenant).host, "not from new.eu.qlikcloud.com"], "Cancel");
   await writeFile(contexts, JSON.stringify([{ name: "other", server: "https://other.eu.qlikcloud.com", current: true }]));
-  await t.command("Qlik Forge: Create GitHub Integration");
+  await t.command("Hypersmith: Create GitHub Integration");
   await t.dialog("This folder belongs to another tenant", "Cancel");
   assert.ok(!existsSync(join(other, "clients.json")), "nothing was created in the other tenant");
   assert.deepEqual([(await changed()).filter((call) => !call.startsWith("app ")), await github()], before);
@@ -762,7 +762,7 @@ async function yourself(t) {
   assert.equal((await t.cli("unbuild", "app-stock", "--json")).code, 0);
   // The sandbox of an earlier test belongs to the bot user.
   assert.equal((await t.cli("sandbox", "app-stock", "--no-reload", "--json")).code, 0);
-  const sandboxOf = async () => JSON.parse(await t.read(".qlik-forge/manifest.json")).apps[0].sandboxAppId;
+  const sandboxOf = async () => JSON.parse(await t.read(".hypersmith/manifest.json")).apps[0].sandboxAppId;
   const owner = async (id) => JSON.parse(await readFile(join(folder, "apps.json"), "utf8")).find((app) => app.id === id).ownerId;
   const botSandbox = await sandboxOf();
   assert.equal(await owner(botSandbox), "bot-1");
@@ -790,10 +790,10 @@ async function yourself(t) {
   assert.equal(await owner(await sandboxOf()), "user-1");
 
   // The list of tenants offers the switch too, now with the login that is on this computer.
-  await t.command("Qlik Forge: Switch Tenant");
+  await t.command("Hypersmith: Switch Tenant");
   await t.pick("127-team");
   await t.page.getByText("Tenant: 127-team").waitFor();
-  await t.command("Qlik Forge: Switch Tenant");
+  await t.command("Hypersmith: Switch Tenant");
   await t.page.locator(".quick-input-list").getByText("Connect as Yourself").waitFor();
   await t.shot("switch-tenant");
   await t.page.locator(".quick-input-list [role=option]").filter({ hasText: "Connect as Yourself" }).click();
@@ -803,7 +803,7 @@ async function yourself(t) {
   // A client that is in no space gets an explanation.
   await writeFile(contexts, "[]");
   await writeFile(join(folder, "spaces.json"), "[]");
-  await t.command("Qlik Forge: Create Context");
+  await t.command("Hypersmith: Create Context");
   await t.pick("Client ID and Secret");
   await t.type(tenant);
   await t.page.getByText("OAuth client ID").waitFor();
@@ -929,7 +929,7 @@ async function build(t) {
   await t.notice("Pushed the load script");
   assert.match((await t.cloud("app-sales")).script, /LOAD Amount/);
 
-  await t.command("Qlik Forge: Compare with Cloud");
+  await t.command("Hypersmith: Compare with Cloud");
   await t.pick("Sales");
   await t.page.getByText("local and cloud differences").waitFor();
   await t.shot("compare");
@@ -952,7 +952,7 @@ async function sandbox(t) {
   await t.menu("Stock", "Test in Personal Sandbox (Build & Reload)");
   await t.notice("Sandbox [Sandbox] Stock reloaded (SUCCEEDED)");
   await t.shot("sandbox");
-  const { sandboxAppId } = JSON.parse(await t.read(".qlik-forge/manifest.json")).apps[0];
+  const { sandboxAppId } = JSON.parse(await t.read(".hypersmith/manifest.json")).apps[0];
   assert.match((await t.cloud(sandboxAppId)).script, /^\/\/ Stock/);
   assert.equal(Object.keys((await t.cloud(sandboxAppId)).objects).length, 2);
 

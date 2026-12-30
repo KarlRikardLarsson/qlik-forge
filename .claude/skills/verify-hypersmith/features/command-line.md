@@ -1,6 +1,6 @@
 # Command line
 
-`qlik-forge` gives agents and CI the same actions as the extension, with JSON output and fixed exit codes.
+`hypersmith` gives agents and CI the same actions as the extension, with JSON output and fixed exit codes.
 
 ## Sub-features
 
@@ -11,14 +11,14 @@
 
 ## How to get to it (user POV)
 
-Run `qlik-forge --help` in a terminal. The extension installs the command.
+Run `hypersmith --help` in a terminal. The extension installs the command.
 
 ## Driving it with verify.mjs
 
 Preconditions: an empty git workspace. The journey runs `dist/cli.js` from the installed package.
 
 ```sh
-.claude/skills/verify-qlik-forge/scripts/verify.mjs run cli
+.claude/skills/verify-hypersmith/scripts/verify.mjs run cli
 ```
 
 - **`unbuild-space`, then `update-all`.** Two apps named Sales get separate folders, no secrets or timestamps are left, and the second download leaves git clean.
@@ -31,4 +31,4 @@ Preconditions: an empty git workspace. The journey runs `dist/cli.js` from the i
 ## Gotchas
 
 - The generated deploy workflow calls `extension/dist/cli.js` inside the package, so that path and these exit codes cannot change.
-- This journey does not check that the extension puts `qlik-forge` on `PATH`.
+- This journey does not check that the extension puts `hypersmith` on `PATH`.

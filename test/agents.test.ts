@@ -14,7 +14,7 @@ import { cleanupUnbuiltApp } from "../src/core/unbuild/cleanup";
 let root: string;
 
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), "qlik-forge-agents-"));
+  root = await mkdtemp(join(tmpdir(), "hypersmith-agents-"));
 });
 afterEach(() => rm(root, { recursive: true, force: true }));
 
@@ -30,7 +30,7 @@ describe("setUpAgents", () => {
   it("writes the files once, and changes nothing the second time", async () => {
     expect(await statuses()).toEqual({
       "AGENTS.md": "created",
-      ".qlik-forge/FORMAT.md": "created",
+      ".hypersmith/FORMAT.md": "created",
       ".claude/settings.json": "created",
     });
     const agents = await read("AGENTS.md");
@@ -59,11 +59,11 @@ describe("setUpAgents", () => {
   });
 
   it("replaces an older block in place", async () => {
-    await put("AGENTS.md", "Before\n<!-- qlik-forge:start -->\nold text\n<!-- qlik-forge:end -->\nAfter\n");
+    await put("AGENTS.md", "Before\n<!-- hypersmith:start -->\nold text\n<!-- hypersmith:end -->\nAfter\n");
     await setUpAgents(root);
     const agents = await read("AGENTS.md");
-    expect(agents).toMatch(/^Before\n<!-- qlik-forge:start -->/);
-    expect(agents).toMatch(/<!-- qlik-forge:end -->\nAfter\n$/);
+    expect(agents).toMatch(/^Before\n<!-- hypersmith:start -->/);
+    expect(agents).toMatch(/<!-- hypersmith:end -->\nAfter\n$/);
     expect(agents).not.toContain("old text");
   });
 
@@ -76,8 +76,8 @@ describe("setUpAgents", () => {
 
 describe("agent instructions", () => {
   it("names only commands that exist and explains every exit code", async () => {
-    const skill = await readFile(join(__dirname, "..", "skills", "qlik-forge", "SKILL.md"), "utf8");
-    const commands = [...skill.matchAll(/`qlik-forge ([a-z][a-z-]*)/g)].map((match) => match[1] ?? "");
+    const skill = await readFile(join(__dirname, "..", "skills", "hypersmith", "SKILL.md"), "utf8");
+    const commands = [...skill.matchAll(/`hypersmith ([a-z][a-z-]*)/g)].map((match) => match[1] ?? "");
     expect(commands.length).toBeGreaterThan(8);
     for (const command of commands) {
       expect(HELP_TEXT).toMatch(new RegExp(`^  ${command}\\b`, "m"));
@@ -88,7 +88,7 @@ describe("agent instructions", () => {
   });
 
   it("gives examples that have the download format and pass the checks", async () => {
-    const text = await readFile(join(__dirname, "..", "skills", "qlik-forge", "FORMAT.md"), "utf8");
+    const text = await readFile(join(__dirname, "..", "skills", "hypersmith", "FORMAT.md"), "utf8");
     const [measures, dimensions, sheet] = [...text.matchAll(/```json\n([\s\S]*?)```/g)].map((match) => match[1] ?? "");
     await put("apps/Sales/src/measures.json", measures ?? "");
     await put("apps/Sales/src/dimensions.json", dimensions ?? "");
@@ -98,7 +98,7 @@ describe("agent instructions", () => {
   });
 });
 
-describe("qlik-forge format", () => {
+describe("hypersmith format", () => {
   const format = (...args: string[]): ReturnType<typeof runCli> =>
     runCli(["format", ...args, "--cwd", root, "--json"]);
 
@@ -126,14 +126,14 @@ describe("launchers", () => {
     const cliScript = join(root, "it's å.js");
     await writeFile(
       cliScript,
-      "console.log(JSON.stringify([process.argv.slice(2), process.env.QLIK_FORGE_QLIK_PATH])); process.exitCode = 12;",
+      "console.log(JSON.stringify([process.argv.slice(2), process.env.HYPERSMITH_QLIK_PATH])); process.exitCode = 12;",
     );
     const options = { runtime: process.execPath, cliScript, qlikPath: "/opt/my qlik", home: root };
-    const directory = await writeLaunchers(options);
+    const [directory = ""] = await writeLaunchers(options);
     expect(directory).toBe(launcherDirectory(root));
     const run = (): { status: number; stdout: string; stderr: string } => {
       try {
-        execFileSync(join(directory, "qlik-forge"), ["build", "a b", "$x"], { encoding: "utf8", stdio: "pipe" });
+        execFileSync(join(directory, "hypersmith"), ["build", "a b", "$x"], { encoding: "utf8", stdio: "pipe" });
       } catch (error) {
         return error as { status: number; stdout: string; stderr: string };
       }
@@ -145,20 +145,20 @@ describe("launchers", () => {
 
     await rm(cliScript);
     expect(run()).toMatchObject({ status: 1, stderr: expect.stringContaining("Open VS Code") });
-    await chmod(join(directory, "qlik-forge"), 0o644);
+    await chmod(join(directory, "hypersmith"), 0o644);
     await writeLaunchers(options);
-    expect((await stat(join(directory, "qlik-forge"))).mode & 0o111).not.toBe(0);
+    expect((await stat(join(directory, "hypersmith"))).mode & 0o111).not.toBe(0);
   });
 
   it("keeps user folder names out of the Windows script", () => {
     const script = windowsLauncher({
       runtime: "C:\\Users\\Åsa\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe",
-      cliScript: "c:\\users\\åsa\\.vscode\\extensions\\qlik-forge\\dist\\cli.js",
+      cliScript: "c:\\users\\åsa\\.vscode\\extensions\\hypersmith\\dist\\cli.js",
       qlikPath: "qlik",
       home: "C:\\Users\\Åsa",
     });
     expect(script).toContain('set "RUNTIME=%USERPROFILE%\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe"');
-    expect(script).toContain('set "CLI=%USERPROFILE%\\.vscode\\extensions\\qlik-forge\\dist\\cli.js"');
+    expect(script).toContain('set "CLI=%USERPROFILE%\\.vscode\\extensions\\hypersmith\\dist\\cli.js"');
     expect(script).not.toMatch(/å/i);
     expect(script).not.toMatch(/[^\r]\n/);
   });

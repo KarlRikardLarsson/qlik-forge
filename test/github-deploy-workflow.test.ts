@@ -16,7 +16,7 @@ afterEach(async () => {
 });
 
 async function tempWorkspace(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), "qlik-forge-gitops-"));
+  const dir = await mkdtemp(join(tmpdir(), "hypersmith-gitops-"));
   temps.push(dir);
   return dir;
 }
@@ -76,7 +76,7 @@ describe("GitHub deploy workflow generator", () => {
 
 function assertSafeBuildWorkflow(yaml: string): void {
   expect(yaml).toContain("pull_request");
-  expect(yaml).toContain("releases/download/v1.2.3/qlik-forge.vsix");
+  expect(yaml).toContain("releases/download/v1.2.3/hypersmith.vsix");
   expect(yaml).toContain("cli.js check --since HEAD^1 --github");
   for (const forbidden of FORBIDDEN_SRC_FILES) {
     expect(yaml).toContain(forbidden);
@@ -106,11 +106,11 @@ function assertVerifyDataWorkflow(yaml: string): void {
   expect(yaml).toContain("      group: qlik-verify-data\n");
   expect(yaml).toContain("      cancel-in-progress: false\n");
   expect(yaml).toContain("github.event.pull_request.head.repo.full_name == github.repository");
-  expect(yaml).toContain("qlik-forge.verify.json");
+  expect(yaml).toContain("hypersmith.verify.json");
   expect(yaml).toContain("QLIK_SANDBOX_SPACE_ID");
   expect(yaml).toContain("QLIK_BASELINE_APP_ID");
   expect(yaml).toContain('cli.js verify-data --qlik "$PWD/qlik" --summary-file "$GITHUB_STEP_SUMMARY" </dev/null');
-  expect(yaml).toContain("./qlik context use qlik-forge-ci </dev/null");
+  expect(yaml).toContain("./qlik context use hypersmith-ci </dev/null");
   expect(yaml).toContain("if: always() && steps.verify_config.outputs.run == 'true'");
   expect(yaml).toContain("Delete leftover verify sandbox apps after verification");
 }

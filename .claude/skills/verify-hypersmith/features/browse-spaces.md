@@ -1,6 +1,6 @@
 # Browse spaces and switch tenant
 
-The Qlik Forge view lists the spaces and apps of the active tenant. Personal apps come first, then shared, data, and managed spaces, by name within each type.
+The Hypersmith view lists the spaces and apps of the active tenant. Personal apps come first, then shared, data, and managed spaces, by name within each type.
 
 ## Sub-features
 
@@ -10,14 +10,14 @@ The Qlik Forge view lists the spaces and apps of the active tenant. Personal app
 
 ## How to get to it (user POV)
 
-Click the Qlik Forge icon in the activity bar. Switch tenant with the arrows above the list, or with **Qlik Forge: Switch Tenant** in the command palette.
+Click the Hypersmith icon in the activity bar. Switch tenant with the arrows above the list, or with **Hypersmith: Switch Tenant** in the command palette.
 
 ## Driving it with verify.mjs
 
 Preconditions: two contexts, `demo` (active) and `other`, each with 15 spaces and one personal app.
 
 ```sh
-.claude/skills/verify-qlik-forge/scripts/verify.mjs run browse
+.claude/skills/verify-hypersmith/scripts/verify.mjs run browse
 ```
 
 - **Open the view.** Personal is first, Development comes before Raw Data, and Raw Data before Production. Team 2 comes before Team 10. See `spaces.png`.

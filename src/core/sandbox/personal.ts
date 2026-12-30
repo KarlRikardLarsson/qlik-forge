@@ -59,7 +59,7 @@ export async function resolveSandboxApp(
   const match = findSandboxMatch(workspaceRoot, apps, normalized);
   if (!match) {
     throw new Error(
-      "Could not resolve a downloaded app from .qlik-forge/manifest.json. Unbuild the app first, then retry Test in Personal Sandbox.",
+      "Could not resolve a downloaded app from manifest.json. Unbuild the app first, then retry Test in Personal Sandbox.",
     );
   }
   if (!match.appId) {

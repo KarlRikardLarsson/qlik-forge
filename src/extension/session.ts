@@ -2,7 +2,7 @@ import * as vscode from "vscode";
 import { listContexts } from "../core/catalog";
 import { findCli } from "../core/cli/detect";
 import { QlikCliRunner } from "../core/cli/runner";
-import { errorMessage, QlikForgeError, ReloadFailedError } from "../core/errors";
+import { errorMessage, HypersmithError, ReloadFailedError } from "../core/errors";
 import type { QlikContext } from "../core/types";
 import { readConfig } from "./config";
 
@@ -36,7 +36,7 @@ export class Session {
     this.knownContexts = this.cliAvailable ? await listContexts(this.cli()) : [];
     await vscode.commands.executeCommand(
       "setContext",
-      "qlikForge.noContexts",
+      "hypersmith.noContexts",
       this.cliAvailable && this.knownContexts.length === 0,
     );
   }
@@ -46,7 +46,7 @@ export class Session {
     this.runner = new QlikCliRunner(config.cliPath);
     const path = await findCli(config.cliPath);
     this.cliAvailable = path !== undefined;
-    await vscode.commands.executeCommand("setContext", "qlikForge.cliMissing", !path);
+    await vscode.commands.executeCommand("setContext", "hypersmith.cliMissing", !path);
     this.output.appendLine(path ? `qlik-cli found at ${path}` : `qlik-cli not found at "${config.cliPath}"`);
     if (path) {
       // Only for the log, so nothing waits for it.
@@ -77,10 +77,10 @@ export class Session {
     }
     const message = errorMessage(error);
     this.output.appendLine(message);
-    if (error instanceof QlikForgeError) {
+    if (error instanceof HypersmithError) {
       void vscode.window.showErrorMessage(message);
       return;
     }
-    void vscode.window.showErrorMessage(`Qlik Forge: ${message}`);
+    void vscode.window.showErrorMessage(`Hypersmith: ${message}`);
   }
 }

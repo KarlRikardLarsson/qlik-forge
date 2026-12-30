@@ -12,8 +12,8 @@ afterEach(async () => {
 
 describe("git test environment isolation", () => {
   it("ignores host global git config such as commit.gpgsign and core.fsmonitor", async () => {
-    const fakeHome = await mkdtemp(join(tmpdir(), "qlik-forge-fake-home-"));
-    const repo = await mkdtemp(join(tmpdir(), "qlik-forge-git-iso-"));
+    const fakeHome = await mkdtemp(join(tmpdir(), "hypersmith-fake-home-"));
+    const repo = await mkdtemp(join(tmpdir(), "hypersmith-git-iso-"));
     temps.push(fakeHome, repo);
 
     await writeFile(

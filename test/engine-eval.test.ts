@@ -18,7 +18,7 @@ afterEach(async () => {
 describe("Engine session hypercube KPI evaluation", () => {
   it("evaluates a measure through a no-dimension session object", async () => {
     const { port } = await startEngineMock();
-    const home = await mkdtemp(join(tmpdir(), "qlik-forge-engine-"));
+    const home = await mkdtemp(join(tmpdir(), "hypersmith-engine-"));
     temps.push(home);
     await mkdir(home, { recursive: true });
     await writeFile(
@@ -38,7 +38,7 @@ describe("Engine session hypercube KPI evaluation", () => {
 
   it("reads table row counts through GetTablesAndKeys", async () => {
     const { port } = await startEngineMock();
-    const home = await mkdtemp(join(tmpdir(), "qlik-forge-engine-"));
+    const home = await mkdtemp(join(tmpdir(), "hypersmith-engine-"));
     temps.push(home);
     await mkdir(home, { recursive: true });
     await writeFile(
@@ -60,7 +60,7 @@ describe("Engine session hypercube KPI evaluation", () => {
 
   it("keeps the engine session when GetTablesAndKeys is unavailable", async () => {
     const { port } = await startEngineMock({ tablesAndKeys: false });
-    const home = await mkdtemp(join(tmpdir(), "qlik-forge-engine-"));
+    const home = await mkdtemp(join(tmpdir(), "hypersmith-engine-"));
     temps.push(home);
     await mkdir(home, { recursive: true });
     await writeFile(
@@ -80,7 +80,7 @@ describe("Engine session hypercube KPI evaluation", () => {
 
   it("reads a GetTablesAndKeys reply that arrives in websocket fragments", async () => {
     const { port } = await startEngineMock({ fragmentTablesAndKeys: true });
-    const home = await mkdtemp(join(tmpdir(), "qlik-forge-engine-"));
+    const home = await mkdtemp(join(tmpdir(), "hypersmith-engine-"));
     temps.push(home);
     await mkdir(home, { recursive: true });
     await writeFile(
@@ -102,7 +102,7 @@ describe("Engine session hypercube KPI evaluation", () => {
 
   it("fails with a clear message when the Engine never answers a websocket call", async () => {
     const { port } = await startEngineMock({ hangAfterOpen: true });
-    const home = await mkdtemp(join(tmpdir(), "qlik-forge-engine-"));
+    const home = await mkdtemp(join(tmpdir(), "hypersmith-engine-"));
     temps.push(home);
     await mkdir(home, { recursive: true });
     await writeFile(
@@ -174,7 +174,7 @@ async function startEngineMock(
               : message.method === "GetLayout"
                 ? {
                     qLayout: {
-                      qInfo: { qId: "e6fa1028-dc8a-49af-8699-296ea4541b9f", qType: "qlik-forge-kpi" },
+                      qInfo: { qId: "e6fa1028-dc8a-49af-8699-296ea4541b9f", qType: "hypersmith-kpi" },
                       qHyperCube: {
                         qSize: { qcx: 1, qcy: 0 },
                         qDataPages: [],

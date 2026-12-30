@@ -107,7 +107,7 @@ function required(parsed: ParsedCliArgs, usage: string): string {
 }
 
 export function createCliExecutor(qlikPath?: string): CliExecutor {
-  return new QlikCliRunner(qlikPath ?? process.env.QLIK_FORGE_QLIK_PATH ?? "qlik");
+  return new QlikCliRunner(qlikPath ?? process.env.HYPERSMITH_QLIK_PATH ?? process.env.QLIK_FORGE_QLIK_PATH ?? "qlik");
 }
 
 async function runContexts({ parsed, cli }: Context): Promise<Outcome> {

@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 export const APPS_DIR = "apps";
@@ -7,7 +8,12 @@ const AUTOMATIONS_DIR = "automations";
 const DATA_PRODUCTS_DIR = "data-products";
 export const OTHER_PRIVATE_DIR = "other-private";
 export const CLI_PRIVATE_DIR = "cli-private";
-export const MANIFEST_RELATIVE_PATH = ".qlik-forge/manifest.json";
+const DATA_DIR = ".hypersmith";
+/** The name before 0.23.0, when Hypersmith was called Qlik Forge. */
+const LEGACY_DATA_DIR = ".qlik-forge";
+const MANIFEST_FILE = "manifest.json";
+/** For file watchers, which must see the file before anyone knows which folder a repository has. */
+export const MANIFEST_GLOBS = [DATA_DIR, LEGACY_DATA_DIR].map((directory) => `${directory}/${MANIFEST_FILE}`);
 export const RESOURCE_MAP_FILE = "resource-map.json";
 
 export const FORBIDDEN_SRC_FILES = [
@@ -31,6 +37,19 @@ export function sanitizeAppFolderName(name: string): string {
 
 export function sanitizeFileName(name: string): string {
   return sanitizeAppFolderName(name);
+}
+
+/**
+ * The folder for the manifest and baselines. A repository from before the rename keeps its folder,
+ * because the deploy workflow that is already committed there reads the manifest from it.
+ */
+export function dataDir(workspaceRoot: string): string {
+  const has = (directory: string): boolean => existsSync(join(workspaceRoot, directory, MANIFEST_FILE));
+  return !has(DATA_DIR) && has(LEGACY_DATA_DIR) ? LEGACY_DATA_DIR : DATA_DIR;
+}
+
+export function manifestPath(workspaceRoot: string): string {
+  return join(workspaceRoot, dataDir(workspaceRoot), MANIFEST_FILE);
 }
 
 export function toPosixPath(value: string): string {

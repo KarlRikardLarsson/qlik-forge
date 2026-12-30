@@ -126,7 +126,7 @@ export async function confirmAndPushScript(session: Session, target: PushTarget)
     "Reload App",
   );
   if (next === "Reload App") {
-    await vscode.commands.executeCommand("qlikForge.reloadApp", { app });
+    await vscode.commands.executeCommand("hypersmith.reloadApp", { app });
   }
 }
 

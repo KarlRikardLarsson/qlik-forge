@@ -11,14 +11,14 @@ The setup commands use a login that is already on this computer, and never conne
 
 ## How to get to it (user POV)
 
-Run **Qlik Forge: Create Both** or **Create GitHub Integration** with a tenant connected.
+Run **Hypersmith: Create Both** or **Create GitHub Integration** with a tenant connected.
 
 ## Driving it with verify.mjs
 
 Preconditions: one admin context, `demo`, and a folder whose `origin` is the simulated repository `acme/reports`.
 
 ```sh
-.claude/skills/verify-qlik-forge/scripts/verify.mjs run connected
+.claude/skills/verify-hypersmith/scripts/verify.mjs run connected
 ```
 
 - **Use the Connected Tenant.** GitHub is connected without a key, and `demo` stays active. See `choose-tenant.png`.

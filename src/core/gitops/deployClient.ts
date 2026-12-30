@@ -1,5 +1,5 @@
 import { redactSecretsInText } from "../cli/redact";
-import { errorMessage, QlikForgeError } from "../errors";
+import { errorMessage, HypersmithError } from "../errors";
 import { asArray, asRecord, extractJsonPayload, readString } from "../parsers/json";
 
 /** What the deploy client sees when it signs in the way GitHub Actions will. */
@@ -67,8 +67,8 @@ export function deployClientSignIn(fetcher: typeof fetch = fetch): SignInDeployC
   };
 }
 
-function signInError(detail: string): QlikForgeError {
-  return new QlikForgeError(
+function signInError(detail: string): HypersmithError {
+  return new HypersmithError(
     "DEPLOY_SIGN_IN_FAILED",
     `The OAuth client could not sign in to Qlik Cloud: ${detail}`,
   );

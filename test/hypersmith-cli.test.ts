@@ -16,12 +16,12 @@ afterEach(async () => {
 });
 
 async function tempRoot(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), "qlik-forge-cli-"));
+  const dir = await mkdtemp(join(tmpdir(), "hypersmith-cli-"));
   temps.push(dir);
   return dir;
 }
 
-describe("qlik-forge CLI argument parsing", () => {
+describe("hypersmith CLI argument parsing", () => {
   it("parses commands, --json, --files, and --wait", () => {
     expect(parseCliArgs(["contexts", "ls", "--json"])).toMatchObject({
       command: "contexts",
@@ -119,11 +119,11 @@ describe("qlik-forge CLI argument parsing", () => {
   });
 });
 
-describe("qlik-forge CLI output and guardrails", () => {
+describe("hypersmith CLI output and guardrails", () => {
   it("prints help and version", async () => {
     const help = await runCli(["--help"]);
     expect(help.exitCode).toBe(EXIT.OK);
-    expect(help.stdout).toContain("qlik-forge");
+    expect(help.stdout).toContain("hypersmith");
     expect(help.stdout).toContain("unbuild <appId>");
 
     const version = await runCli(["--version", "--json"]);
@@ -194,10 +194,10 @@ describe("qlik-forge CLI output and guardrails", () => {
     const root = await tempRoot();
     const src = join(root, "apps", "Sales", "src");
     await mkdir(src, { recursive: true });
-    await mkdir(join(root, ".qlik-forge"), { recursive: true });
+    await mkdir(join(root, ".hypersmith"), { recursive: true });
     await cp(fixtureDir, src, { recursive: true });
     await writeFile(
-      join(root, ".qlik-forge", "manifest.json"),
+      join(root, ".hypersmith", "manifest.json"),
       `${JSON.stringify({
         version: 1,
         apps: [

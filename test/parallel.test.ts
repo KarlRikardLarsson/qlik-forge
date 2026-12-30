@@ -11,7 +11,7 @@ import type { CliExecutor } from "../src/core/types";
 
 let root: string;
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), "qlik-forge-parallel-"));
+  root = await mkdtemp(join(tmpdir(), "hypersmith-parallel-"));
 });
 afterEach(() => rm(root, { recursive: true, force: true }));
 
@@ -45,9 +45,9 @@ describe("work at the same time", () => {
   it("does not reorder apps with the same name when they are downloaded again", async () => {
     await upsertDownloadedApp(root, app("a", "Sales"));
     await upsertDownloadedApp(root, app("b", "Sales"));
-    const before = await readFile(join(root, ".qlik-forge/manifest.json"), "utf8");
+    const before = await readFile(join(root, ".hypersmith/manifest.json"), "utf8");
     await upsertDownloadedApp(root, app("a", "Sales"));
-    expect(await readFile(join(root, ".qlik-forge/manifest.json"), "utf8")).toBe(before);
+    expect(await readFile(join(root, ".hypersmith/manifest.json"), "utf8")).toBe(before);
   });
 
   it("gives apps with the same name their own folders", async () => {

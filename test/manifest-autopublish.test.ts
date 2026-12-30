@@ -14,7 +14,7 @@ afterEach(async () => {
 });
 
 async function tempWorkspace(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), "qlik-forge-manifest-"));
+  const dir = await mkdtemp(join(tmpdir(), "hypersmith-manifest-"));
   temps.push(dir);
   return dir;
 }
@@ -30,16 +30,16 @@ describe("manifest autoPublish", () => {
     });
 
     const manifest = JSON.parse(
-      await readFile(join(root, ".qlik-forge", "manifest.json"), "utf8"),
+      await readFile(join(root, ".hypersmith", "manifest.json"), "utf8"),
     ) as { defaults: { autoPublish: boolean } };
     expect(manifest.defaults).toEqual({ autoPublish: false });
   });
 
   it("preserves autoPublish, publishedAppId, targetSpaceId, and defaults across updates", async () => {
     const root = await tempWorkspace();
-    await mkdir(join(root, ".qlik-forge"), { recursive: true });
+    await mkdir(join(root, ".hypersmith"), { recursive: true });
     await writeFile(
-      join(root, ".qlik-forge", "manifest.json"),
+      join(root, ".hypersmith", "manifest.json"),
       `${JSON.stringify({
         version: 1,
         defaults: { autoPublish: true },

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { activeTenantHost, findTenantMismatch } from "../src/core/context/mismatch";
-import { MANIFEST_RELATIVE_PATH } from "../src/core/layout/paths";
+import { manifestPath } from "../src/core/layout/paths";
 import { upsertDownloadedApp } from "../src/core/layout/manifest";
 import { runCli } from "../src/cli/run";
 import type { QlikContext } from "../src/core/types";
@@ -16,7 +16,7 @@ const { item, workspace } = vi.hoisted(() => ({
   item: { text: "", command: "", backgroundColor: undefined, show: vi.fn(), hide: vi.fn() },
   workspace: {
     workspaceFolders: [] as Array<{ name: string; uri: { fsPath: string } }>,
-    getConfiguration: () => ({ get: () => undefined }),
+    getConfiguration: () => ({ get: () => undefined, inspect: () => undefined }),
   },
 }));
 
@@ -36,7 +36,7 @@ let root: string;
 
 beforeEach(async () => {
   vi.clearAllMocks();
-  root = await mkdtemp(join(tmpdir(), "qlik-forge-tenant-"));
+  root = await mkdtemp(join(tmpdir(), "hypersmith-tenant-"));
   workspace.workspaceFolders = [{ name: "sales-repo", uri: { fsPath: root } }];
 });
 
@@ -73,7 +73,7 @@ describe("active tenant and folder", () => {
     expect(view.message).toBe("Tenant: prod  ·  Folder: sales-repo");
     expect(item).toMatchObject({
       text: "$(cloud) prod  $(folder) sales-repo",
-      command: "qlikForge.switchTenant",
+      command: "hypersmith.switchTenant",
       backgroundColor: undefined,
     });
   });
@@ -87,7 +87,7 @@ describe("active tenant and folder", () => {
 
   it("offers to connect or choose a tenant", async () => {
     expect((await statusFor([])).message).toBeUndefined();
-    expect(item).toMatchObject({ command: "qlikForge.connectTenant" });
+    expect(item).toMatchObject({ command: "hypersmith.connectTenant" });
     await statusFor([{ ...prod, current: false }]);
     expect(item.text).toContain("Choose Qlik Tenant");
   });
@@ -119,7 +119,7 @@ describe("folder and tenant mismatch", () => {
   it("keeps the recorded tenant when a later download cannot tell", async () => {
     await addApp("a", "one.example");
     await addApp("a");
-    expect(await readFile(join(root, MANIFEST_RELATIVE_PATH), "utf8")).toContain('"tenant": "one.example"');
+    expect(await readFile(manifestPath(root), "utf8")).toContain('"tenant": "one.example"');
   });
 
   it.each([
@@ -127,7 +127,7 @@ describe("folder and tenant mismatch", () => {
     ["push-script", "a"],
     ["reload", "a"],
     ["sandbox", "a"],
-  ])("stops qlik-forge %s before it reaches the cloud", async (...args) => {
+  ])("stops hypersmith %s before it reaches the cloud", async (...args) => {
     await addApp("a", "acme.eu.qlikcloud.com");
     const cli = new FakeCli(() => ({ stdout: contextTable([other]) }));
     const result = await runCli([...args, "--cwd", root, "--json"], { cli });

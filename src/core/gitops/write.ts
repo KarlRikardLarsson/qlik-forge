@@ -1,13 +1,13 @@
 import { access, mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { QlikForgeError } from "../errors";
+import { HypersmithError } from "../errors";
 import {
   GITHUB_DEPLOY_WORKFLOW_PATH,
   generateGitHubDeployWorkflow,
   type GitHubDeployAuthMode,
 } from "./workflow";
 
-export class WorkflowExistsError extends QlikForgeError {
+export class WorkflowExistsError extends HypersmithError {
   readonly workflowPath: string;
 
   constructor(workflowPath: string) {

@@ -1,7 +1,7 @@
-export const HELP_TEXT = `qlik-forge — git-safe Qlik Cloud operations for agents and CI
+export const HELP_TEXT = `hypersmith — git-safe Qlik Cloud operations for agents and CI
 
 Usage:
-  qlik-forge [--json] [--cwd <dir>] [--qlik <path>] <command> [args]
+  hypersmith [--json] [--cwd <dir>] [--qlik <path>] <command> [args]
 
 Commands:
   contexts ls                         List qlik-cli contexts
@@ -20,7 +20,7 @@ Commands:
   data-products pull [productId]      Download one data product or every data product
   sandbox <appIdOrName> [--no-reload] Build and reload a personal sandbox copy of the full app
   verify-data [appIdOrName]           Reload a temporary sandbox app, check model health, anchors, and diff KPIs
-  verify-data init [flags]            Scan apps for Master Measures and anchors; scaffold qlik-forge.verify.json
+  verify-data init [flags]            Scan apps for Master Measures and anchors; scaffold hypersmith.verify.json
   agents init                         Add instructions for AI agents to this repository
 
 Global flags:
@@ -34,7 +34,7 @@ Global flags:
   --approved             push-script: a person has seen the change and approved it
   --since <commit>       check: report only what the commit does not already have
   --github               check: write GitHub Actions annotations
-  --config <path>        verify-data: verification config JSON (default: qlik-forge.verify.json)
+  --config <path>        verify-data: verification config JSON (default: hypersmith.verify.json)
   --sandbox-space <id>   verify-data: space ID for temporary sandbox app (or QLIK_SANDBOX_SPACE_ID)
   --baseline-app <id>    verify-data: baseline app ID for KPI diff (or QLIK_BASELINE_APP_ID)
   --summary-file <path>  verify-data: write Markdown summary to file (also appends to GITHUB_STEP_SUMMARY)
@@ -46,10 +46,10 @@ Global flags:
   --app <id>             verify-data init: scan a specific app ID or local app name (repeatable)
   --from-workspace       verify-data init: scan workspace apps (default when no --space/--app is passed)
   --tolerance-pct <n>    verify-data init: default % tolerance for generated measures (default: 0)
-  --output <path>        verify-data init: output config file path (default: qlik-forge.verify.json)
+  --output <path>        verify-data init: output config file path (default: hypersmith.verify.json)
   --merge                verify-data init: merge new measures into an existing config without wiping rules
   --help, -h             Show this help
-  --version, -v          Show the qlik-forge version
+  --version, -v          Show the hypersmith version
 
 Exit codes:
   0  success

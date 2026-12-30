@@ -172,7 +172,7 @@ export async function copyVariablesToSandbox(
   if (variables.length === 0) {
     return [];
   }
-  const directory = await mkdtemp(join(tmpdir(), "qlik-forge-variables-"));
+  const directory = await mkdtemp(join(tmpdir(), "hypersmith-variables-"));
   const filePath = join(directory, "variables.json");
   try {
     const payload = variables.map((variable) => ({

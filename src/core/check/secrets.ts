@@ -6,7 +6,8 @@ export interface ScriptSecret {
 }
 
 /** Put this in a comment on the line to accept it. */
-export const IGNORE_MARKER = "qlik-forge-ignore";
+export const IGNORE_MARKER = "hypersmith-ignore";
+const LEGACY_IGNORE_MARKER = "qlik-forge-ignore";
 
 const NAMED_VALUE =
   /([\w.-]*(?:password|passwd|pwd|secret|api[_-]?key|token)\d*)(["']?)(\s*=\s*|\s*:\s*|\s+is\s+)(?:"([^"\n]+)"|'([^'\n]+)'|([^\s;,'"()&]+))/gi;
@@ -19,7 +20,8 @@ const NOT_A_SECRET = /\$\(|["']\s*&|&\s*["']|^lib:|^(?:true|false|null|\d)$|^[*x
 /** Lines that seem to hold a password or key. Comments count too, because git keeps them. */
 export function findScriptSecrets(script: string): ScriptSecret[] {
   return script.split(/\r?\n/).flatMap((text, index) => {
-    const name = text.includes(IGNORE_MARKER) ? undefined : secretIn(text);
+    const ignored = text.includes(IGNORE_MARKER) || text.includes(LEGACY_IGNORE_MARKER);
+    const name = ignored ? undefined : secretIn(text);
     return name ? [{ line: index + 1, name }] : [];
   });
 }

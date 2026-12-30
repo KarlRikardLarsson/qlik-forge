@@ -1,6 +1,6 @@
 import { listContexts } from "../catalog";
 import { readForgeManifest } from "../layout/manifest";
-import { QlikForgeError } from "../errors";
+import { HypersmithError } from "../errors";
 import type { CliExecutor, QlikContext } from "../types";
 
 /** The host identifies a tenant. Context names are local, so two computers can use different ones. */
@@ -39,7 +39,7 @@ export async function findTenantMismatch(
   return recorded.includes(activeHost) ? [] : [...new Set(recorded)];
 }
 
-export class TenantMismatchError extends QlikForgeError {
+export class TenantMismatchError extends HypersmithError {
   constructor(recorded: string[], activeHost: string) {
     super(
       "TENANT_MISMATCH",

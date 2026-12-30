@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping improve Qlik Forge.
+Thanks for helping improve Hypersmith.
 
 ## Setup
 
@@ -15,8 +15,8 @@ Use Node.js 20 or newer.
 ## Guidelines
 
 - Keep `src/core` and `src/cli` free of VS Code imports.
-- Keep the `qlik-forge` CLI `--json` contract and guardrail exit codes stable for agents.
-- `skills/qlik-forge/SKILL.md` and `FORMAT.md` are what Set Up AI Agents writes to app repositories. Update them when a command, exit code, or file format changes.
+- Keep the `hypersmith` CLI `--json` contract and guardrail exit codes stable for agents.
+- `skills/hypersmith/SKILL.md` and `FORMAT.md` are what Set Up AI Agents writes to app repositories. Update them when a command, exit code, or file format changes.
 - Do not put tenant URLs, API keys, customer names, or other secrets in code, tests, or fixtures.
 - `--no-data` is allowed for Clean Unbuild and for read-only `qlik app object ls` when listing objects without engine data.
 - Never pass `--no-data` to `qlik app build`, pre-flight `qlik app object properties`, `qlik app script set`, publish, reload, or other write/verify commands.
@@ -26,13 +26,13 @@ Use Node.js 20 or newer.
 - Reloads go through `qlik reload create` and `qlik reload get`.
 - Keep download output in `apps/<App name>/src/` and `qlik cloud/<App name>.app.qvs`. Never leave `script.qvs`, `script.txt`, `variables.json`, or `variable.json` in `src/`.
 - Read `resource-map.json` when present. Do not rewrite Qlik Code fields.
-- Preserve `.qlik-forge/manifest.json` `defaults` and per-app `autoPublish`, `deployScript`, `publishedAppId`, `targetSpaceId`, `sandboxAppId`, and `sandboxAppName` when refreshing downloaded apps.
+- Preserve `.hypersmith/manifest.json` `defaults` and per-app `autoPublish`, `deployScript`, `publishedAppId`, `targetSpaceId`, `sandboxAppId`, and `sandboxAppName` when refreshing downloaded apps.
 - Personal sandbox builds may run `qlik app script set` only against `sandboxAppId`. Safe Build never touches the load script. Only Push Load Script, after a comparison and confirmation (or `--force`), and a deploy workflow with `deployScript` set to `true` may write it to a development app.
 - Abort if `sandboxAppId` is not verified as a personal-space app from `qlik app get` attributes, `resourceAttributes`, and space metadata. GitHub Actions must keep using `appId`, never `sandboxAppId`.
 - Never log API keys, OAuth client secrets, or unredacted `qlik context create` arguments.
-- The GitHub deploy setup, also in Create Both, creates access to a tenant, so it needs a person's confirmation in the extension. Do not add it to the `qlik-forge` CLI. Pass the client secret to `gh` through stdin only, and never include qlik-cli stdout in an error from a command that returns a secret.
+- The GitHub deploy setup, also in Create Both, creates access to a tenant, so it needs a person's confirmation in the extension. Do not add it to the `hypersmith` CLI. Pass the client secret to `gh` through stdin only, and never include qlik-cli stdout in an error from a command that returns a secret.
 - Add or update unit tests for parser, cleanup, layout, pre-flight, batch, automation, data product, CLI, tenant connection, GitHub deploy workflow, and inspector changes.
-- Keep the Data Products view hidden unless `qlikForge.hasDataProducts` is true. Do not show a license error popup when the tenant lacks Data Products.
+- Keep the Data Products view hidden unless `hypersmith.hasDataProducts` is true. Do not show a license error popup when the tenant lacks Data Products.
 - Run `npm run typecheck`, `npm run lint`, and `npm test` before opening a pull request. To run them all at once, as CI does, use `scripts/parallel.sh "npm run typecheck" "npm run lint" "npm test"`.
 
 ## Simulated E2E eval suite
@@ -40,13 +40,13 @@ Use Node.js 20 or newer.
 CI runs all 9 simulated E2E journeys (`cli`, `browse`, `setup`, `connected`, `yourself`, `download`, `build`, `sandbox`, `verify-data`) against a packaged `.vsix` in `code-server` + Playwright. To run them locally:
 
 ```bash
-npm run eval:e2e:setup    # installs pinned code-server + Playwright Chromium into ~/.cache/qlik-forge-e2e
+npm run eval:e2e:setup    # installs pinned code-server + Playwright Chromium into ~/.cache/hypersmith-e2e
 npm run eval:e2e:doctor   # verifies node, code-server, and Playwright Chromium
 npm run eval:e2e          # packages the extension and runs all 9 journeys
 npm run eval:e2e -- cli browse --concurrency 2  # run a subset
 ```
 
-Each run writes `results.json`, `summary.md`, logs, and screenshots to the evidence folder (override with `--evidence <dir>`). See `.claude/skills/verify-qlik-forge/SKILL.md` for journey details.
+Each run writes `results.json`, `summary.md`, logs, and screenshots to the evidence folder (override with `--evidence <dir>`). See `.claude/skills/verify-hypersmith/SKILL.md` for journey details.
 
 ## Pull requests
 
@@ -65,7 +65,7 @@ Merging a new version to `main` publishes it:
 
 1. Run `npm version <version> --no-git-tag-version` and move the **Unreleased** entries in `CHANGELOG.md` under that version.
 2. Open a pull request and merge it.
-3. The **Release** workflow typechecks, lints, tests, packages the `.vsix`, and creates the GitHub Release `v<version>`. The file is attached twice: as `qlik-forge-<version>.vsix`, and as `qlik-forge.vsix` for the install command.
+3. The **Release** workflow typechecks, lints, tests, packages the `.vsix`, and creates the GitHub Release `v<version>`. The file is attached as `hypersmith-<version>.vsix`, and as `hypersmith.vsix` for the install command. Two copies have the old name, `qlik-forge-<version>.vsix` and `qlik-forge.vsix`, so that installed versions from before 0.23.0 can still update.
 
 Building the release takes about a minute after the merge. Until it is on the releases page, the install command still gives the previous version.
 

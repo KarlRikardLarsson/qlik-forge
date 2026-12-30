@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { QlikForgeError } from "../errors";
+import { HypersmithError } from "../errors";
 import { asRecord, extractJsonPayload, readString } from "../parsers/json";
 import { defaultGitRunner, type GitRunner } from "../unbuild/gitCheck";
 import { ghOutput, slowGitHubCli, type GitHubCli } from "./github";
@@ -38,7 +38,7 @@ export async function planPublish(
 
 /** What git would add, without making the folder a repository before the person agrees. */
 async function listFiles(root: string, git: GitRunner): Promise<string[]> {
-  const scratch = await mkdtemp(join(tmpdir(), "qlik-forge-publish-"));
+  const scratch = await mkdtemp(join(tmpdir(), "hypersmith-publish-"));
   try {
     const at = [`--git-dir=${scratch}`, `--work-tree=${root}`];
     const steps = [["init", "--quiet", "--bare", scratch], [...at, "ls-files", "--others", "--exclude-standard", "-z"]];
@@ -46,7 +46,7 @@ async function listFiles(root: string, git: GitRunner): Promise<string[]> {
     for (const args of steps) {
       const { exitCode, stdout, stderr } = await git(args, root);
       if (exitCode !== 0) {
-        throw new QlikForgeError("PUBLISH_FAILED", `git could not list the folder's files: ${stderr.trim()}`);
+        throw new HypersmithError("PUBLISH_FAILED", `git could not list the folder's files: ${stderr.trim()}`);
       }
       output = stdout;
     }
@@ -72,7 +72,7 @@ export async function publishFolder(
   const run = async (args: string[]): Promise<void> => {
     const { exitCode, stderr, stdout } = await git(args, root);
     if (exitCode !== 0) {
-      throw new QlikForgeError("PUBLISH_FAILED", `git could not prepare the folder: ${(stderr || stdout).trim()}`);
+      throw new HypersmithError("PUBLISH_FAILED", `git could not prepare the folder: ${(stderr || stdout).trim()}`);
     }
   };
   if (!plan.isRepository) {
@@ -91,7 +91,7 @@ export async function publishFolder(
   }
   const result = await gh(["repo", "create", name, "--private", "--source", root, "--remote", "origin", "--push"]);
   if (result.exitCode !== 0) {
-    throw new QlikForgeError(
+    throw new HypersmithError(
       "PUBLISH_FAILED",
       `GitHub did not publish the folder: ${result.stderr.trim() || `gh exited with ${result.exitCode}`}`,
     );

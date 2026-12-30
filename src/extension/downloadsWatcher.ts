@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { MANIFEST_GLOBS } from "../core/layout/paths";
 import { localRoot } from "./paths";
 
 /** Calls back when downloaded apps appear in or disappear from the open folder. */
@@ -22,7 +23,7 @@ export class DownloadsWatcher implements vscode.Disposable {
       return;
     }
     this.watcher = vscode.workspace.createFileSystemWatcher(
-      new vscode.RelativePattern(vscode.Uri.file(root), "{apps/*/src/config.yml,.qlik-forge/manifest.json}"),
+      new vscode.RelativePattern(vscode.Uri.file(root), `{apps/*/src/config.yml,${MANIFEST_GLOBS.join(",")}}`),
     );
     const changeSoon = (): void => {
       clearTimeout(this.pending);

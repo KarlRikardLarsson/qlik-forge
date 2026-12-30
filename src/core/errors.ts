@@ -4,27 +4,27 @@ export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export class QlikForgeError extends Error {
+export class HypersmithError extends Error {
   readonly code: string;
 
   constructor(code: string, message: string) {
     super(message);
-    this.name = "QlikForgeError";
+    this.name = "HypersmithError";
     this.code = code;
   }
 }
 
-export class CliNotFoundError extends QlikForgeError {
+export class CliNotFoundError extends HypersmithError {
   constructor(cliPath: string) {
     super(
       "CLI_NOT_FOUND",
-      `qlik-cli was not found at "${cliPath}". Install qlik-cli or set qlikForge.cliPath.`,
+      `qlik-cli was not found at "${cliPath}". Install qlik-cli or set hypersmith.cliPath.`,
     );
     this.name = "CliNotFoundError";
   }
 }
 
-export class AccessDeniedError extends QlikForgeError {
+export class AccessDeniedError extends HypersmithError {
   readonly appId: string;
 
   constructor(appId: string, detail?: string) {
@@ -39,30 +39,30 @@ export class AccessDeniedError extends QlikForgeError {
   }
 }
 
-export class DirtyGitError extends QlikForgeError {
+export class DirtyGitError extends HypersmithError {
   readonly entries: string[];
 
   constructor(targetPath: string, entries: string[]) {
     super(
       "DIRTY_GIT",
-      `Uncommitted git changes in ${targetPath}. Commit or stash them, or set qlikForge.unbuild.requireCleanGit to false.`,
+      `Uncommitted git changes in ${targetPath}. Commit or stash them, or set hypersmith.unbuild.requireCleanGit to false.`,
     );
     this.name = "DirtyGitError";
     this.entries = entries;
   }
 }
 
-export class GitCheckError extends QlikForgeError {
+export class GitCheckError extends HypersmithError {
   constructor(targetPath: string, detail: string) {
     super(
       "GIT_CHECK_FAILED",
-      `Could not check ${targetPath} for uncommitted git changes: ${detail}. Fix git, or set qlikForge.unbuild.requireCleanGit to false.`,
+      `Could not check ${targetPath} for uncommitted git changes: ${detail}. Fix git, or set hypersmith.unbuild.requireCleanGit to false.`,
     );
     this.name = "GitCheckError";
   }
 }
 
-export class InvalidJsonError extends QlikForgeError {
+export class InvalidJsonError extends HypersmithError {
   readonly files: string[];
 
   constructor(files: string[]) {
@@ -72,7 +72,7 @@ export class InvalidJsonError extends QlikForgeError {
   }
 }
 
-export class CliCommandError extends QlikForgeError {
+export class CliCommandError extends HypersmithError {
   readonly resultMessage: string;
 
   constructor(command: string, detail: string) {
@@ -82,7 +82,7 @@ export class CliCommandError extends QlikForgeError {
   }
 }
 
-export class ForbiddenFileError extends QlikForgeError {
+export class ForbiddenFileError extends HypersmithError {
   readonly files: string[];
 
   constructor(files: string[]) {
@@ -95,7 +95,7 @@ export class ForbiddenFileError extends QlikForgeError {
   }
 }
 
-export class DataProductsUnlicensedError extends QlikForgeError {
+export class DataProductsUnlicensedError extends HypersmithError {
   constructor() {
     super(
       "DATA_PRODUCTS_UNLICENSED",
@@ -105,7 +105,7 @@ export class DataProductsUnlicensedError extends QlikForgeError {
   }
 }
 
-export class SandboxSpaceError extends QlikForgeError {
+export class SandboxSpaceError extends HypersmithError {
   readonly sandboxAppId: string;
   readonly spaceId: string;
 
@@ -113,8 +113,8 @@ export class SandboxSpaceError extends QlikForgeError {
     super(
       "SANDBOX_NOT_PERSONAL",
       spaceId === "unverified"
-        ? `sandboxAppId ${sandboxAppId} was not found in your personal space. If the sandbox was just created, wait a minute and try again. Otherwise, remove sandboxAppId from .qlik-forge/manifest.json so Qlik Forge can create [Sandbox] in your personal space.`
-        : `sandboxAppId ${sandboxAppId} is in space ${spaceId}, not the personal space. Point sandboxAppId at a personal-space app or clear it so Qlik Forge can create [Sandbox] in your personal space.`,
+        ? `sandboxAppId ${sandboxAppId} was not found in your personal space. If the sandbox was just created, wait a minute and try again. Otherwise, remove sandboxAppId from manifest.json so Hypersmith can create [Sandbox] in your personal space.`
+        : `sandboxAppId ${sandboxAppId} is in space ${spaceId}, not the personal space. Point sandboxAppId at a personal-space app or clear it so Hypersmith can create [Sandbox] in your personal space.`,
     );
     this.name = "SandboxSpaceError";
     this.sandboxAppId = sandboxAppId;
@@ -124,7 +124,7 @@ export class SandboxSpaceError extends QlikForgeError {
 
 const LOG_TAIL_LINES = 20;
 
-export class ReloadFailedError extends QlikForgeError {
+export class ReloadFailedError extends HypersmithError {
   readonly appId: string;
   readonly record: ReloadRecord;
   readonly logLines: string[];
@@ -152,7 +152,7 @@ export class SandboxReloadError extends ReloadFailedError {
   }
 }
 
-export class VerifyConfigError extends QlikForgeError {
+export class VerifyConfigError extends HypersmithError {
   readonly configPath: string;
 
   constructor(configPath: string, detail: string) {

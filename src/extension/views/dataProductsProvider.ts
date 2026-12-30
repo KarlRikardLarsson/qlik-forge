@@ -31,7 +31,7 @@ export class DataProductsProvider implements vscode.TreeDataProvider<DataProduct
 
   async getChildren(): Promise<DataProductItem[]> {
     if (!(await this.session.isCliAvailable())) {
-      await vscode.commands.executeCommand("setContext", "qlikForge.noDataProducts", false);
+      await vscode.commands.executeCommand("setContext", "hypersmith.noDataProducts", false);
       return [];
     }
 
@@ -39,7 +39,7 @@ export class DataProductsProvider implements vscode.TreeDataProvider<DataProduct
       const listed = await listDataProducts(this.session.cli());
       await vscode.commands.executeCommand(
         "setContext",
-        "qlikForge.noDataProducts",
+        "hypersmith.noDataProducts",
         listed.available && listed.products.length === 0,
       );
       if (!listed.available) {
@@ -47,7 +47,7 @@ export class DataProductsProvider implements vscode.TreeDataProvider<DataProduct
       }
       return sortByName(listed.products).map((product) => new DataProductItem(product));
     } catch {
-      await vscode.commands.executeCommand("setContext", "qlikForge.noDataProducts", false);
+      await vscode.commands.executeCommand("setContext", "hypersmith.noDataProducts", false);
       return [];
     }
   }

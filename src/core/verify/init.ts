@@ -13,7 +13,7 @@ import {
   AccessDeniedError,
   CliNotFoundError,
   errorMessage,
-  QlikForgeError,
+  HypersmithError,
 } from "../errors";
 import { discoverDownloadedApps } from "../layout/manifest";
 import { relativeWorkspacePath, toPosixPath } from "../layout/paths";
@@ -26,7 +26,7 @@ import {
   DEFAULT_MODEL_HEALTH,
   DEFAULT_RELOAD_TIMEOUT_SEC,
   parseVerifyConfig,
-  VERIFY_CONFIG_FILE,
+  verifyConfigFile,
   type AnchorAssertionConfig,
   type AppVerifyConfig,
   type LoadedVerifyConfig,
@@ -42,7 +42,7 @@ import { islandSelectionFields, parseFieldValues, pickDefaultFieldValue } from "
  */
 export const DEFAULT_TOLERANCE_PCT = 0;
 
-export class VerifyConfigExistsError extends QlikForgeError {
+export class VerifyConfigExistsError extends HypersmithError {
   readonly outputPath: string;
 
   constructor(outputPath: string) {
@@ -60,11 +60,11 @@ export interface InitVerifyOptions {
   spaceIds?: string[];
   /** Qlik app ID(s) or local app name(s) to scan. */
   appIds?: string[];
-  /** Scan workspace apps from .qlik-forge/manifest.json, resource-map.json, and apps/*\/src. Defaults to true when neither spaceIds nor appIds is provided. */
+  /** Scan workspace apps from .hypersmith/manifest.json, resource-map.json, and apps/*\/src. Defaults to true when neither spaceIds nor appIds is provided. */
   fromWorkspace?: boolean;
   /** Default tolerancePct assigned to generated Master Measure assertions (default: 0). */
   tolerancePct?: number;
-  /** Output path relative to workspaceRoot or absolute (default: qlik-forge.verify.json). */
+  /** Output path relative to workspaceRoot or absolute (default: hypersmith.verify.json). */
   outputPath?: string;
   /** Replace an existing config file from scratch. */
   force?: boolean;
@@ -171,13 +171,13 @@ export async function initVerifyConfig(
 ): Promise<InitVerifyResult> {
   const tolerancePct = options.tolerancePct ?? DEFAULT_TOLERANCE_PCT;
   if (!Number.isFinite(tolerancePct) || tolerancePct < 0) {
-    throw new QlikForgeError("INVALID_TOLERANCE", "tolerancePct must be a finite number >= 0.");
+    throw new HypersmithError("INVALID_TOLERANCE", "tolerancePct must be a finite number >= 0.");
   }
   if (options.force && options.merge) {
-    throw new QlikForgeError("CONFLICTING_OPTIONS", "Cannot combine --force and --merge.");
+    throw new HypersmithError("CONFLICTING_OPTIONS", "Cannot combine --force and --merge.");
   }
 
-  const outputPath = options.outputPath?.trim() || VERIFY_CONFIG_FILE;
+  const outputPath = options.outputPath?.trim() || verifyConfigFile(workspaceRoot);
   const absolutePath = isAbsolute(outputPath) ? outputPath : join(workspaceRoot, outputPath);
   const shouldWrite = options.write !== false;
 
@@ -205,7 +205,7 @@ export async function initVerifyConfig(
   });
 
   if (targets.length === 0) {
-    throw new QlikForgeError(
+    throw new HypersmithError(
       "NO_APPS_FOUND",
       "No Qlik apps found to scan. Download an app into the workspace, or pass --space <spaceId> or --app <appId>.",
     );
@@ -488,7 +488,7 @@ export function formatInitSummary(result: InitVerifyResult): string {
   }
 
   if (result.written) {
-    lines.push(`Next: run \`qlik-forge verify-data\` to verify against a temporary sandbox app.`);
+    lines.push(`Next: run \`hypersmith verify-data\` to verify against a temporary sandbox app.`);
   }
 
   return `${lines.join("\n")}\n`;

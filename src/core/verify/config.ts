@@ -1,9 +1,17 @@
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { VerifyConfigError } from "../errors";
 import { asRecord } from "../parsers/json";
 
-export const VERIFY_CONFIG_FILE = "qlik-forge.verify.json";
+export const VERIFY_CONFIG_FILE = "hypersmith.verify.json";
+export const LEGACY_VERIFY_CONFIG_FILE = "qlik-forge.verify.json";
+
+/** A repository from before the rename keeps the file name it has. */
+export function verifyConfigFile(workspaceRoot: string): string {
+  const has = (file: string): boolean => existsSync(join(workspaceRoot, file));
+  return !has(VERIFY_CONFIG_FILE) && has(LEGACY_VERIFY_CONFIG_FILE) ? LEGACY_VERIFY_CONFIG_FILE : VERIFY_CONFIG_FILE;
+}
 export const DEFAULT_RELOAD_TIMEOUT_SEC = 300;
 export const DEFAULT_DIMENSION_CAP = 50;
 /** Fail the command before the 45-minute GitHub job timeout. */
@@ -76,7 +84,7 @@ export async function loadVerifyConfig(
   workspaceRoot: string,
   configPath?: string,
 ): Promise<LoadedVerifyConfig> {
-  const target = configPath ?? VERIFY_CONFIG_FILE;
+  const target = configPath ?? verifyConfigFile(workspaceRoot);
   const absolutePath = isAbsolute(target) ? target : join(workspaceRoot, target);
   let raw: string;
   try {
