@@ -1,9 +1,9 @@
 {
-  "name": "qlik-forge",
-  "displayName": "Qlik Forge",
+  "name": "hypersmith",
+  "displayName": "Hypersmith",
   "description": "A modern, git- and AI-agent-friendly VS Code / Cursor extension that wraps qlik-cli for unbuild, safe build, reload, automations, data products, and app inspection.",
-  "version": "0.22.0",
-  "publisher": "qlik-forge",
+  "version": "0.23.0",
+  "publisher": "hypersmith",
   "icon": "media/icon.png",
   "license": "MIT",
   "repository": {
@@ -19,7 +19,7 @@
     "node": ">=20"
   },
   "bin": {
-    "qlik-forge": "./dist/cli.js"
+    "hypersmith": "./dist/cli.js"
   },
   "categories": [
     "Other"
@@ -33,17 +33,18 @@
     "git"
   ],
   "activationEvents": [
-    "onView:qlikForge.spacesApps",
-    "onView:qlikForge.automationList",
-    "onView:qlikForge.dataProductList",
-    "onCommand:qlikForge.refresh",
-    "onCommand:qlikForge.connectTenant",
-    "onCommand:qlikForge.createContextAndGitHub",
-    "onCommand:qlikForge.generateGitHubDeployWorkflow",
-    "onCommand:qlikForge.openInspector",
-    "onCommand:qlikForge.testPersonalSandbox",
-    "onCommand:qlikForge.setUpAgents",
+    "onView:hypersmith.spacesApps",
+    "onView:hypersmith.automationList",
+    "onView:hypersmith.dataProductList",
+    "onCommand:hypersmith.refresh",
+    "onCommand:hypersmith.connectTenant",
+    "onCommand:hypersmith.createContextAndGitHub",
+    "onCommand:hypersmith.generateGitHubDeployWorkflow",
+    "onCommand:hypersmith.openInspector",
+    "onCommand:hypersmith.testPersonalSandbox",
+    "onCommand:hypersmith.setUpAgents",
     "workspaceContains:**/config.yml",
+    "workspaceContains:.hypersmith/manifest.json",
     "workspaceContains:.qlik-forge/manifest.json"
   ],
   "main": "./dist/extension.js",
@@ -51,29 +52,29 @@
     "viewsContainers": {
       "activitybar": [
         {
-          "id": "qlikForge",
-          "title": "Qlik Forge",
-          "icon": "media/qlik-forge.svg"
+          "id": "hypersmith",
+          "title": "Hypersmith",
+          "icon": "media/hypersmith.svg"
         }
       ]
     },
     "views": {
-      "qlikForge": [
+      "hypersmith": [
         {
-          "id": "qlikForge.spacesApps",
+          "id": "hypersmith.spacesApps",
           "name": "Spaces & Apps",
           "size": 5
         },
         {
-          "id": "qlikForge.automationList",
+          "id": "hypersmith.automationList",
           "name": "Automations",
           "visibility": "collapsed",
           "size": 2
         },
         {
-          "id": "qlikForge.dataProductList",
+          "id": "hypersmith.dataProductList",
           "name": "Data Products",
-          "when": "qlikForge.hasDataProducts",
+          "when": "hypersmith.hasDataProducts",
           "visibility": "collapsed",
           "size": 2
         }
@@ -81,438 +82,438 @@
     },
     "viewsWelcome": [
       {
-        "view": "qlikForge.spacesApps",
-        "contents": "Create a context to connect a Qlik Cloud tenant and see its spaces and apps.\n[Create Context](command:qlikForge.connectTenant)\nLet a GitHub repository deploy its apps when you merge to main.\n[Create GitHub Integration](command:qlikForge.generateGitHubDeployWorkflow)\nNew tenant? A tenant admin can do both in one go, with one API key.\n[Create Both](command:qlikForge.createContextAndGitHub)",
-        "when": "!qlikForge.cliMissing && qlikForge.noContexts"
+        "view": "hypersmith.spacesApps",
+        "contents": "Create a context to connect a Qlik Cloud tenant and see its spaces and apps.\n[Create Context](command:hypersmith.connectTenant)\nLet a GitHub repository deploy its apps when you merge to main.\n[Create GitHub Integration](command:hypersmith.generateGitHubDeployWorkflow)\nNew tenant? A tenant admin can do both in one go, with one API key.\n[Create Both](command:hypersmith.createContextAndGitHub)",
+        "when": "!hypersmith.cliMissing && hypersmith.noContexts"
       },
       {
-        "view": "qlikForge.spacesApps",
-        "contents": "qlik-cli was not found on PATH.\nInstall [qlik-cli](https://qlik.dev/toolkits/qlik-cli/) and reload this view, or set a custom path.\n[Set CLI Path](command:qlikForge.setCliPath)",
-        "when": "qlikForge.cliMissing"
+        "view": "hypersmith.spacesApps",
+        "contents": "qlik-cli was not found on PATH.\nInstall [qlik-cli](https://qlik.dev/toolkits/qlik-cli/) and reload this view, or set a custom path.\n[Set CLI Path](command:hypersmith.setCliPath)",
+        "when": "hypersmith.cliMissing"
       },
       {
-        "view": "qlikForge.spacesApps",
-        "contents": "No spaces or apps to show in this tenant.\nIf you connected with a client ID and secret, add the client's user to the spaces in Qlik Cloud. It may also need a Professional license.\n[Switch Tenant](command:qlikForge.switchTenant)\n[Refresh](command:qlikForge.refresh)",
-        "when": "!qlikForge.cliMissing && !qlikForge.noContexts && qlikForge.noSpaces"
+        "view": "hypersmith.spacesApps",
+        "contents": "No spaces or apps to show in this tenant.\nIf you connected with a client ID and secret, add the client's user to the spaces in Qlik Cloud. It may also need a Professional license.\n[Switch Tenant](command:hypersmith.switchTenant)\n[Refresh](command:hypersmith.refresh)",
+        "when": "!hypersmith.cliMissing && !hypersmith.noContexts && hypersmith.noSpaces"
       },
       {
-        "view": "qlikForge.automationList",
-        "contents": "qlik-cli was not found on PATH.\nInstall [qlik-cli](https://qlik.dev/toolkits/qlik-cli/) and reload this view, or set a custom path.\n[Set CLI Path](command:qlikForge.setCliPath)",
-        "when": "qlikForge.cliMissing"
+        "view": "hypersmith.automationList",
+        "contents": "qlik-cli was not found on PATH.\nInstall [qlik-cli](https://qlik.dev/toolkits/qlik-cli/) and reload this view, or set a custom path.\n[Set CLI Path](command:hypersmith.setCliPath)",
+        "when": "hypersmith.cliMissing"
       },
       {
-        "view": "qlikForge.automationList",
-        "contents": "No automations to show.\nSwitch to a working context, then refresh.\n[Refresh](command:qlikForge.refresh)",
-        "when": "!qlikForge.cliMissing && !qlikForge.noContexts && qlikForge.noAutomations"
+        "view": "hypersmith.automationList",
+        "contents": "No automations to show.\nSwitch to a working context, then refresh.\n[Refresh](command:hypersmith.refresh)",
+        "when": "!hypersmith.cliMissing && !hypersmith.noContexts && hypersmith.noAutomations"
       },
       {
-        "view": "qlikForge.dataProductList",
-        "contents": "No data products to show.\nSwitch to a working context, then refresh.\n[Refresh](command:qlikForge.refresh)",
-        "when": "qlikForge.hasDataProducts && !qlikForge.cliMissing && qlikForge.noDataProducts"
+        "view": "hypersmith.dataProductList",
+        "contents": "No data products to show.\nSwitch to a working context, then refresh.\n[Refresh](command:hypersmith.refresh)",
+        "when": "hypersmith.hasDataProducts && !hypersmith.cliMissing && hypersmith.noDataProducts"
       }
     ],
     "commands": [
       {
-        "command": "qlikForge.checkForUpdates",
+        "command": "hypersmith.checkForUpdates",
         "title": "Check for Updates",
-        "category": "Qlik Forge"
+        "category": "Hypersmith"
       },
       {
-        "command": "qlikForge.refresh",
+        "command": "hypersmith.refresh",
         "title": "Refresh",
-        "category": "Qlik Forge",
+        "category": "Hypersmith",
         "icon": "$(refresh)"
       },
       {
-        "command": "qlikForge.switchTenant",
+        "command": "hypersmith.switchTenant",
         "title": "Switch Tenant",
-        "category": "Qlik Forge",
+        "category": "Hypersmith",
         "icon": "$(arrow-swap)"
       },
       {
-        "command": "qlikForge.connectTenant",
+        "command": "hypersmith.connectTenant",
         "title": "Create Context",
-        "category": "Qlik Forge",
+        "category": "Hypersmith",
         "icon": "$(add)"
       },
       {
-        "command": "qlikForge.cleanUnbuild",
+        "command": "hypersmith.cleanUnbuild",
         "title": "Download App",
-        "category": "Qlik Forge",
+        "category": "Hypersmith",
         "icon": "$(cloud-download)"
       },
       {
-        "command": "qlikForge.downloadPublishedApp",
+        "command": "hypersmith.downloadPublishedApp",
         "title": "Download Published Copy",
-        "category": "Qlik Forge"
+        "category": "Hypersmith"
       },
       {
-        "command": "qlikForge.downloadSpace",
+        "command": "hypersmith.downloadSpace",
         "title": "Download All Apps in Space",
-        "category": "Qlik Forge",
+        "category": "Hypersmith",
         "icon": "$(cloud-download)"
       },
       {
-        "command": "qlikForge.updateAllApps",
+        "command": "hypersmith.updateAllApps",
         "title": "Update All Downloaded Apps",
-        "category": "Qlik Forge",
+        "category": "Hypersmith",
         "icon": "$(cloud-download)"
       },
       {
-        "command": "qlikForge.generateGitHubDeployWorkflow",
+        "command": "hypersmith.generateGitHubDeployWorkflow",
         "title": "Create GitHub Integration",
-        "category": "Qlik Forge",
+        "category": "Hypersmith",
         "icon": "$(github)"
       },
       {
-        "command": "qlikForge.createContextAndGitHub",
+        "command": "hypersmith.createContextAndGitHub",
         "title": "Create Both",
-        "category": "Qlik Forge",
+        "category": "Hypersmith",
         "icon": "$(rocket)"
       },
       {
-        "command": "qlikForge.setUpAgents",
+        "command": "hypersmith.setUpAgents",
         "title": "Set Up AI Agents",
-        "category": "Qlik Forge",
+        "category": "Hypersmith",
         "icon": "$(sparkle)"
       },
       {
-        "command": "qlikForge.downloadAutomation",
+        "command": "hypersmith.downloadAutomation",
         "title": "Download Automation",
-        "category": "Qlik Forge",
+        "category": "Hypersmith",
         "icon": "$(cloud-download)"
       },
       {
-        "command": "qlikForge.downloadAllAutomations",
+        "command": "hypersmith.downloadAllAutomations",
         "title": "Download All Automations",
-        "category": "Qlik Forge",
+        "category": "Hypersmith",
         "icon": "$(cloud-download)"
       },
       {
-        "command": "qlikForge.downloadDataProduct",
+        "command": "hypersmith.downloadDataProduct",
         "title": "Download Data Product",
-        "category": "Qlik Forge",
+        "category": "Hypersmith",
         "icon": "$(cloud-download)"
       },
       {
-        "command": "qlikForge.downloadAllDataProducts",
+        "command": "hypersmith.downloadAllDataProducts",
         "title": "Download All Data Products",
-        "category": "Qlik Forge",
+        "category": "Hypersmith",
         "icon": "$(cloud-download)"
       },
       {
-        "command": "qlikForge.compareWithCloud",
+        "command": "hypersmith.compareWithCloud",
         "title": "Compare with Cloud",
-        "category": "Qlik Forge",
+        "category": "Hypersmith",
         "icon": "$(diff)"
       },
       {
-        "command": "qlikForge.safeBuild",
+        "command": "hypersmith.safeBuild",
         "title": "Safe Build",
-        "category": "Qlik Forge",
+        "category": "Hypersmith",
         "icon": "$(cloud-upload)"
       },
       {
-        "command": "qlikForge.testPersonalSandbox",
+        "command": "hypersmith.testPersonalSandbox",
         "title": "Test in Personal Sandbox (Build & Reload)",
-        "category": "Qlik Forge",
+        "category": "Hypersmith",
         "icon": "$(beaker)"
       },
       {
-        "command": "qlikForge.pushScript",
+        "command": "hypersmith.pushScript",
         "title": "Push Load Script",
-        "category": "Qlik Forge",
+        "category": "Hypersmith",
         "icon": "$(cloud-upload)"
       },
       {
-        "command": "qlikForge.reloadApp",
+        "command": "hypersmith.reloadApp",
         "title": "Reload App",
-        "category": "Qlik Forge",
+        "category": "Hypersmith",
         "icon": "$(play)"
       },
       {
-        "command": "qlikForge.reloadPublishedApp",
+        "command": "hypersmith.reloadPublishedApp",
         "title": "Reload Published App...",
-        "category": "Qlik Forge"
+        "category": "Hypersmith"
       },
       {
-        "command": "qlikForge.showInExplorer",
+        "command": "hypersmith.showInExplorer",
         "title": "Show Files in Explorer",
-        "category": "Qlik Forge",
+        "category": "Hypersmith",
         "icon": "$(folder-opened)"
       },
       {
-        "command": "qlikForge.openInspector",
+        "command": "hypersmith.openInspector",
         "title": "Open Inspector",
-        "category": "Qlik Forge",
+        "category": "Hypersmith",
         "icon": "$(inspect)"
       },
       {
-        "command": "qlikForge.showProblems",
+        "command": "hypersmith.showProblems",
         "title": "Show Problems",
-        "category": "Qlik Forge",
+        "category": "Hypersmith",
         "icon": "$(warning)"
       },
       {
-        "command": "qlikForge.publishSheet",
+        "command": "hypersmith.publishSheet",
         "title": "Publish Sheet",
-        "category": "Qlik Forge"
+        "category": "Hypersmith"
       },
       {
-        "command": "qlikForge.setCliPath",
+        "command": "hypersmith.setCliPath",
         "title": "Set CLI Path",
-        "category": "Qlik Forge"
+        "category": "Hypersmith"
       }
     ],
     "menus": {
       "view/title": [
         {
-          "command": "qlikForge.refresh",
-          "when": "view == qlikForge.spacesApps || view == qlikForge.automationList || view == qlikForge.dataProductList",
+          "command": "hypersmith.refresh",
+          "when": "view == hypersmith.spacesApps || view == hypersmith.automationList || view == hypersmith.dataProductList",
           "group": "navigation@9"
         },
         {
-          "command": "qlikForge.switchTenant",
-          "when": "view == qlikForge.spacesApps",
+          "command": "hypersmith.switchTenant",
+          "when": "view == hypersmith.spacesApps",
           "group": "navigation@1"
         },
         {
-          "command": "qlikForge.updateAllApps",
-          "when": "view == qlikForge.spacesApps",
+          "command": "hypersmith.updateAllApps",
+          "when": "view == hypersmith.spacesApps",
           "group": "navigation@2"
         },
         {
-          "command": "qlikForge.connectTenant",
-          "when": "view == qlikForge.spacesApps",
+          "command": "hypersmith.connectTenant",
+          "when": "view == hypersmith.spacesApps",
           "group": "1_create@1"
         },
         {
-          "command": "qlikForge.generateGitHubDeployWorkflow",
-          "when": "view == qlikForge.spacesApps",
+          "command": "hypersmith.generateGitHubDeployWorkflow",
+          "when": "view == hypersmith.spacesApps",
           "group": "1_create@2"
         },
         {
-          "command": "qlikForge.createContextAndGitHub",
-          "when": "view == qlikForge.spacesApps",
+          "command": "hypersmith.createContextAndGitHub",
+          "when": "view == hypersmith.spacesApps",
           "group": "1_create@3"
         },
         {
-          "command": "qlikForge.setUpAgents",
-          "when": "view == qlikForge.spacesApps",
+          "command": "hypersmith.setUpAgents",
+          "when": "view == hypersmith.spacesApps",
           "group": "2_agents"
         },
         {
-          "command": "qlikForge.downloadAllAutomations",
-          "when": "view == qlikForge.automationList",
+          "command": "hypersmith.downloadAllAutomations",
+          "when": "view == hypersmith.automationList",
           "group": "navigation@1"
         },
         {
-          "command": "qlikForge.downloadAllDataProducts",
-          "when": "view == qlikForge.dataProductList && qlikForge.hasDataProducts",
+          "command": "hypersmith.downloadAllDataProducts",
+          "when": "view == hypersmith.dataProductList && hypersmith.hasDataProducts",
           "group": "navigation@1"
         }
       ],
       "view/item/context": [
         {
-          "command": "qlikForge.downloadAutomation",
-          "when": "view == qlikForge.automationList && viewItem == automation",
+          "command": "hypersmith.downloadAutomation",
+          "when": "view == hypersmith.automationList && viewItem == automation",
           "group": "inline"
         },
         {
-          "command": "qlikForge.downloadAutomation",
-          "when": "view == qlikForge.automationList && viewItem == automation",
+          "command": "hypersmith.downloadAutomation",
+          "when": "view == hypersmith.automationList && viewItem == automation",
           "group": "1_modify"
         },
         {
-          "command": "qlikForge.downloadDataProduct",
-          "when": "view == qlikForge.dataProductList && viewItem == dataProduct && qlikForge.hasDataProducts",
+          "command": "hypersmith.downloadDataProduct",
+          "when": "view == hypersmith.dataProductList && viewItem == dataProduct && hypersmith.hasDataProducts",
           "group": "inline"
         },
         {
-          "command": "qlikForge.downloadDataProduct",
-          "when": "view == qlikForge.dataProductList && viewItem == dataProduct && qlikForge.hasDataProducts",
+          "command": "hypersmith.downloadDataProduct",
+          "when": "view == hypersmith.dataProductList && viewItem == dataProduct && hypersmith.hasDataProducts",
           "group": "1_modify"
         },
         {
-          "command": "qlikForge.downloadSpace",
-          "when": "view == qlikForge.spacesApps && viewItem == space",
+          "command": "hypersmith.downloadSpace",
+          "when": "view == hypersmith.spacesApps && viewItem == space",
           "group": "inline"
         },
         {
-          "command": "qlikForge.downloadSpace",
-          "when": "view == qlikForge.spacesApps && viewItem =~ /^(space|managedSpace)$/",
+          "command": "hypersmith.downloadSpace",
+          "when": "view == hypersmith.spacesApps && viewItem =~ /^(space|managedSpace)$/",
           "group": "1_modify"
         },
         {
-          "command": "qlikForge.showProblems",
-          "when": "view == qlikForge.spacesApps && viewItem =~ /WithProblems$/",
+          "command": "hypersmith.showProblems",
+          "when": "view == hypersmith.spacesApps && viewItem =~ /WithProblems$/",
           "group": "inline@1"
         },
         {
-          "command": "qlikForge.cleanUnbuild",
-          "when": "view == qlikForge.spacesApps && viewItem == app",
+          "command": "hypersmith.cleanUnbuild",
+          "when": "view == hypersmith.spacesApps && viewItem == app",
           "group": "inline@2"
         },
         {
-          "command": "qlikForge.showInExplorer",
-          "when": "view == qlikForge.spacesApps && viewItem =~ /^downloadedApp/",
+          "command": "hypersmith.showInExplorer",
+          "when": "view == hypersmith.spacesApps && viewItem =~ /^downloadedApp/",
           "group": "inline@2"
         },
         {
-          "command": "qlikForge.safeBuild",
-          "when": "view == qlikForge.spacesApps && viewItem =~ /^downloadedApp/",
+          "command": "hypersmith.safeBuild",
+          "when": "view == hypersmith.spacesApps && viewItem =~ /^downloadedApp/",
           "group": "inline@3"
         },
         {
-          "command": "qlikForge.showInExplorer",
-          "when": "view == qlikForge.spacesApps && viewItem =~ /^downloaded/",
+          "command": "hypersmith.showInExplorer",
+          "when": "view == hypersmith.spacesApps && viewItem =~ /^downloaded/",
           "group": "1_local@1"
         },
         {
-          "command": "qlikForge.openInspector",
-          "when": "view == qlikForge.spacesApps && viewItem =~ /^downloaded/",
+          "command": "hypersmith.openInspector",
+          "when": "view == hypersmith.spacesApps && viewItem =~ /^downloaded/",
           "group": "1_local@2"
         },
         {
-          "command": "qlikForge.showProblems",
-          "when": "view == qlikForge.spacesApps && viewItem =~ /WithProblems$/",
+          "command": "hypersmith.showProblems",
+          "when": "view == hypersmith.spacesApps && viewItem =~ /WithProblems$/",
           "group": "1_local@3"
         },
         {
-          "command": "qlikForge.cleanUnbuild",
-          "when": "view == qlikForge.spacesApps && viewItem =~ /^(app$|downloadedApp)/",
+          "command": "hypersmith.cleanUnbuild",
+          "when": "view == hypersmith.spacesApps && viewItem =~ /^(app$|downloadedApp)/",
           "group": "1_local@4"
         },
         {
-          "command": "qlikForge.downloadPublishedApp",
-          "when": "view == qlikForge.spacesApps && viewItem =~ /^(managedApp|downloadedManagedApp)/",
+          "command": "hypersmith.downloadPublishedApp",
+          "when": "view == hypersmith.spacesApps && viewItem =~ /^(managedApp|downloadedManagedApp)/",
           "group": "1_local@4"
         },
         {
-          "command": "qlikForge.compareWithCloud",
-          "when": "view == qlikForge.spacesApps && viewItem =~ /^downloaded/",
+          "command": "hypersmith.compareWithCloud",
+          "when": "view == hypersmith.spacesApps && viewItem =~ /^downloaded/",
           "group": "2_push@1"
         },
         {
-          "command": "qlikForge.safeBuild",
-          "when": "view == qlikForge.spacesApps && viewItem =~ /^downloadedApp/",
+          "command": "hypersmith.safeBuild",
+          "when": "view == hypersmith.spacesApps && viewItem =~ /^downloadedApp/",
           "group": "2_push@2"
         },
         {
-          "command": "qlikForge.pushScript",
-          "when": "view == qlikForge.spacesApps && viewItem =~ /^downloadedApp/",
+          "command": "hypersmith.pushScript",
+          "when": "view == hypersmith.spacesApps && viewItem =~ /^downloadedApp/",
           "group": "2_push@3"
         },
         {
-          "command": "qlikForge.testPersonalSandbox",
-          "when": "view == qlikForge.spacesApps && viewItem =~ /^downloadedApp/",
+          "command": "hypersmith.testPersonalSandbox",
+          "when": "view == hypersmith.spacesApps && viewItem =~ /^downloadedApp/",
           "group": "3_run@1"
         },
         {
-          "command": "qlikForge.reloadApp",
-          "when": "view == qlikForge.spacesApps && viewItem =~ /^(app$|downloadedApp)/",
+          "command": "hypersmith.reloadApp",
+          "when": "view == hypersmith.spacesApps && viewItem =~ /^(app$|downloadedApp)/",
           "group": "3_run@2"
         },
         {
-          "command": "qlikForge.reloadPublishedApp",
-          "when": "view == qlikForge.spacesApps && viewItem =~ /^(managedApp|downloadedManagedApp)/",
+          "command": "hypersmith.reloadPublishedApp",
+          "when": "view == hypersmith.spacesApps && viewItem =~ /^(managedApp|downloadedManagedApp)/",
           "group": "3_run@2"
         },
         {
-          "command": "qlikForge.publishSheet",
-          "when": "view == qlikForge.spacesApps && viewItem =~ /^(app$|managedApp$|downloaded)/",
+          "command": "hypersmith.publishSheet",
+          "when": "view == hypersmith.spacesApps && viewItem =~ /^(app$|managedApp$|downloaded)/",
           "group": "4_publish"
         }
       ],
       "explorer/context": [
         {
-          "command": "qlikForge.openInspector",
-          "when": "qlikForge.hasDownloads && explorerResourceIsFolder && resourcePath =~ /apps[\\\\/][^\\\\/]+([\\\\/]src)?$/",
-          "group": "qlikForge@1"
+          "command": "hypersmith.openInspector",
+          "when": "hypersmith.hasDownloads && explorerResourceIsFolder && resourcePath =~ /apps[\\\\/][^\\\\/]+([\\\\/]src)?$/",
+          "group": "hypersmith@1"
         },
         {
-          "command": "qlikForge.compareWithCloud",
-          "when": "qlikForge.hasDownloads && explorerResourceIsFolder && resourcePath =~ /apps[\\\\/][^\\\\/]+([\\\\/]src)?$/",
-          "group": "qlikForge@2"
+          "command": "hypersmith.compareWithCloud",
+          "when": "hypersmith.hasDownloads && explorerResourceIsFolder && resourcePath =~ /apps[\\\\/][^\\\\/]+([\\\\/]src)?$/",
+          "group": "hypersmith@2"
         },
         {
-          "command": "qlikForge.safeBuild",
-          "when": "qlikForge.hasDownloads && explorerResourceIsFolder && resourcePath =~ /apps[\\\\/][^\\\\/]+([\\\\/]src)?$/",
-          "group": "qlikForge@3"
+          "command": "hypersmith.safeBuild",
+          "when": "hypersmith.hasDownloads && explorerResourceIsFolder && resourcePath =~ /apps[\\\\/][^\\\\/]+([\\\\/]src)?$/",
+          "group": "hypersmith@3"
         },
         {
-          "command": "qlikForge.pushScript",
+          "command": "hypersmith.pushScript",
           "when": "resourceFilename =~ /\\.app\\.qvs$/ && resourcePath =~ /qlik cloud[\\\\/]/",
-          "group": "qlikForge@4"
+          "group": "hypersmith@4"
         },
         {
-          "command": "qlikForge.testPersonalSandbox",
-          "when": "qlikForge.hasDownloads && explorerResourceIsFolder && resourcePath =~ /apps[\\\\/][^\\\\/]+([\\\\/]src)?$/",
-          "group": "qlikForge@5"
+          "command": "hypersmith.testPersonalSandbox",
+          "when": "hypersmith.hasDownloads && explorerResourceIsFolder && resourcePath =~ /apps[\\\\/][^\\\\/]+([\\\\/]src)?$/",
+          "group": "hypersmith@5"
         },
         {
-          "command": "qlikForge.testPersonalSandbox",
+          "command": "hypersmith.testPersonalSandbox",
           "when": "resourceFilename =~ /\\.app\\.qvs$/ && resourcePath =~ /qlik cloud[\\\\/]/",
-          "group": "qlikForge@5"
+          "group": "hypersmith@5"
         }
       ],
       "commandPalette": [
         {
-          "command": "qlikForge.downloadDataProduct",
-          "when": "qlikForge.hasDataProducts"
+          "command": "hypersmith.downloadDataProduct",
+          "when": "hypersmith.hasDataProducts"
         },
         {
-          "command": "qlikForge.downloadAllDataProducts",
-          "when": "qlikForge.hasDataProducts"
+          "command": "hypersmith.downloadAllDataProducts",
+          "when": "hypersmith.hasDataProducts"
         },
         {
-          "command": "qlikForge.showInExplorer",
+          "command": "hypersmith.showInExplorer",
           "when": "false"
         },
         {
-          "command": "qlikForge.showProblems",
+          "command": "hypersmith.showProblems",
           "when": "false"
         },
         {
-          "command": "qlikForge.downloadPublishedApp",
+          "command": "hypersmith.downloadPublishedApp",
           "when": "false"
         },
         {
-          "command": "qlikForge.reloadPublishedApp",
+          "command": "hypersmith.reloadPublishedApp",
           "when": "false"
         }
       ]
     },
     "configuration": {
-      "title": "Qlik Forge",
+      "title": "Hypersmith",
       "properties": {
-        "qlikForge.cliPath": {
+        "hypersmith.cliPath": {
           "type": "string",
           "default": "qlik",
           "description": "Path to the qlik-cli executable. Use an absolute path if `qlik` is not on PATH."
         },
-        "qlikForge.unbuild.directory": {
+        "hypersmith.unbuild.directory": {
           "type": "string",
           "default": "",
           "description": "Layout root for downloads. Empty uses the workspace root, writing apps/<App name>/src and qlik cloud/<App name>.app.qvs. Relative paths resolve from the workspace root."
         },
-        "qlikForge.unbuild.requireCleanGit": {
+        "hypersmith.unbuild.requireCleanGit": {
           "type": "boolean",
           "default": true,
           "description": "Abort a single-app unbuild, or skip that app in Download All / Update All, when the app source or load script has uncommitted git changes."
         },
-        "qlikForge.checks.enabled": {
+        "hypersmith.checks.enabled": {
           "type": "boolean",
           "default": true,
           "description": "Check downloaded apps for broken references, duplicates, missing descriptions, and passwords in load scripts, and list the results in the Problems panel."
         },
-        "qlikForge.updates.enabled": {
+        "hypersmith.updates.enabled": {
           "type": "boolean",
           "default": true,
           "scope": "application",
-          "description": "Check GitHub for a new version of Qlik Forge once a day, and offer to install it."
+          "description": "Check GitHub for a new version of Hypersmith once a day, and offer to install it."
         },
-        "qlikForge.build.publishSheets": {
+        "hypersmith.build.publishSheets": {
           "type": "boolean",
           "default": false,
           "description": "After a successful Safe Build, make the sheets in it public, so that everyone in the space sees them. Your other private sheets stay private."

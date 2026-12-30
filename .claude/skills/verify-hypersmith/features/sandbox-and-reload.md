@@ -17,7 +17,7 @@ Right-click a downloaded app and choose **Test in Personal Sandbox (Build & Relo
 Preconditions: Stock is downloaded and committed.
 
 ```sh
-.claude/skills/verify-qlik-forge/scripts/verify.mjs run sandbox
+.claude/skills/verify-hypersmith/scripts/verify.mjs run sandbox
 ```
 
 - **Test Stock in the sandbox.** A notification says that `[Sandbox] Stock` reloaded. The copy has the script and both sheets. See `sandbox.png`.

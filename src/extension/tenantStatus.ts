@@ -6,7 +6,7 @@ import type { Session } from "./session";
 /** Shows the active tenant and the open folder, in the status bar and above the list of spaces. */
 export class TenantStatus implements vscode.Disposable {
   private readonly item = vscode.window.createStatusBarItem(
-    "qlikForge.tenant",
+    "hypersmith.tenant",
     vscode.StatusBarAlignment.Left,
     50,
   );
@@ -15,14 +15,14 @@ export class TenantStatus implements vscode.Disposable {
     private readonly session: Session,
     private readonly view: Pick<vscode.TreeView<unknown>, "message">,
   ) {
-    this.item.name = "Qlik Forge Tenant";
+    this.item.name = "Hypersmith Tenant";
   }
 
   async update(): Promise<void> {
     const root = localRoot();
     await vscode.commands.executeCommand(
       "setContext",
-      "qlikForge.hasDownloads",
+      "hypersmith.hasDownloads",
       (await downloadedApps()).size > 0,
     );
     if (!(await this.session.isCliAvailable())) {
@@ -52,7 +52,7 @@ export class TenantStatus implements vscode.Disposable {
       .filter(Boolean)
       .join("  ");
     this.item.tooltip = [
-      "Qlik Forge",
+      "Hypersmith",
       tenant ? `Active tenant: ${tenant.name}${tenant.server ? ` (${tenant.server})` : ""}` : "",
       folder ? `Open folder: ${root}` : "",
       warning ?? "",
@@ -63,7 +63,7 @@ export class TenantStatus implements vscode.Disposable {
     this.item.backgroundColor = mismatch.length
       ? new vscode.ThemeColor("statusBarItem.warningBackground")
       : undefined;
-    this.item.command = connected ? "qlikForge.switchTenant" : "qlikForge.connectTenant";
+    this.item.command = connected ? "hypersmith.switchTenant" : "hypersmith.connectTenant";
     this.item.show();
   }
 

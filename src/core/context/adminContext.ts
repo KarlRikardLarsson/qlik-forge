@@ -1,7 +1,7 @@
 import { listContexts } from "../catalog";
 import { userMeArgs } from "../cli/commands";
 import { listClients, NotTenantAdminError, pinContext } from "../cloud/oauthClient";
-import { QlikForgeError } from "../errors";
+import { HypersmithError } from "../errors";
 import { isOauthBotSubject, parseUserMe } from "../parsers/user";
 import type { CliExecutor, QlikContext, QlikUser } from "../types";
 import { tenantHost } from "./mismatch";
@@ -22,7 +22,7 @@ export async function findAdminContexts(cli: CliExecutor): Promise<AdminContexts
   const active = contexts.find((entry) => entry.current);
   const host = tenantHost(active);
   if (!active || !host) {
-    throw new QlikForgeError("NO_TENANT", "Connect to a Qlik Cloud tenant first.");
+    throw new HypersmithError("NO_TENANT", "Connect to a Qlik Cloud tenant first.");
   }
   if (await isAdmin(cli, active, host)) {
     return { active: active.name, host, admins: [active.name], isClient: false };
@@ -56,7 +56,7 @@ export async function findPersonalContexts(cli: CliExecutor): Promise<ActiveLogi
   const active = contexts.find((entry) => entry.current);
   const host = tenantHost(active);
   if (!active?.server || !host) {
-    throw new QlikForgeError("NO_TENANT", "Connect to a Qlik Cloud tenant first.");
+    throw new HypersmithError("NO_TENANT", "Connect to a Qlik Cloud tenant first.");
   }
   const login = { name: active.name, server: active.server };
   if (!isOauthBotSubject((await readUser(cli, active.name))?.subject)) {

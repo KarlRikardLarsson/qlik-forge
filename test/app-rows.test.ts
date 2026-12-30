@@ -24,14 +24,14 @@ function row(type: string, downloaded: boolean, errors = 0, warnings = 0): AppIt
 function commands(item: AppItem, inline: boolean): string[] {
   return contributes.menus["view/item/context"]
     .filter(({ when, group }) => {
-      const [, operator, value] = /^view == qlikForge\.spacesApps && viewItem (==|=~) (.+)$/.exec(when) ?? [];
+      const [, operator, value] = /^view == hypersmith\.spacesApps && viewItem (==|=~) (.+)$/.exec(when) ?? [];
       const matches =
         operator === "=="
           ? item.contextValue === value
           : operator === "=~" && new RegExp(value!.slice(1, -1)).test(item.contextValue!);
       return matches && group.startsWith("inline") === inline;
     })
-    .map(({ command }) => command.replace("qlikForge.", ""));
+    .map(({ command }) => command.replace("hypersmith.", ""));
 }
 
 it("shows only the daily actions on an app row", () => {
@@ -62,7 +62,7 @@ it("shows the number of problems on the row", () => {
 });
 
 it("does not download a published copy into a folder recorded only in resource-map.json", async () => {
-  const root = await mkdtemp(join(tmpdir(), "qlik-forge-rows-"));
+  const root = await mkdtemp(join(tmpdir(), "hypersmith-rows-"));
   try {
     const binding = { localPath: "qlik cloud/Sales.app.qvs", resourceType: "app", appId: "dev-app-id", appName: "Sales" };
     await writeFile(join(root, "resource-map.json"), JSON.stringify({ version: 1, bindings: [binding] }));

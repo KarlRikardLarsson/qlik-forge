@@ -17,7 +17,7 @@ afterEach(async () => {
 });
 
 async function tempRoot(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), "qlik-forge-ws-"));
+  const dir = await mkdtemp(join(tmpdir(), "hypersmith-ws-"));
   temps.push(dir);
   return dir;
 }

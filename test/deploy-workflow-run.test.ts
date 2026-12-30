@@ -37,7 +37,7 @@ echo '{"data":[]}'
 // Each test runs git and bash many times, which is slow on a busy computer.
 describe.skipIf(process.platform === "win32")("generated deploy workflow, executed", { timeout: 30_000 }, () => {
   it("deploys non-ASCII and same-named apps, only changed objects, and publishes to targetSpaceId", async () => {
-    const root = await mkdtemp(join(tmpdir(), "qlik-forge-deploy-"));
+    const root = await mkdtemp(join(tmpdir(), "hypersmith-deploy-"));
     temps.push(root);
     const tmp = join(root, "tmp");
     const repo = join(root, "repo");
@@ -56,7 +56,7 @@ describe.skipIf(process.platform === "win32")("generated deploy workflow, execut
     await write("apps/Försäljning/src/objects/b.json", '{"o":"b1"}\n');
     await write("apps/Sales (prod)/src/measures.json", "[1]\n");
     await write(
-      ".qlik-forge/manifest.json",
+      ".hypersmith/manifest.json",
       JSON.stringify({
         apps: [
           {
@@ -116,7 +116,7 @@ describe.skipIf(process.platform === "win32")("generated deploy workflow, execut
   });
 
   async function runStep(name: string, files: Record<string, string>): Promise<string> {
-    const root = await mkdtemp(join(tmpdir(), "qlik-forge-check-"));
+    const root = await mkdtemp(join(tmpdir(), "hypersmith-check-"));
     temps.push(root);
     for (const [path, text] of Object.entries(files)) {
       await mkdir(join(root, path, ".."), { recursive: true });
@@ -179,7 +179,7 @@ describe.skipIf(process.platform === "win32")("generated deploy workflow, execut
     commits: Array<Record<string, string>>,
     run: { last?: number; from?: number; at?: number; apps?: string },
   ): Promise<string> {
-    const root = await mkdtemp(join(tmpdir(), "qlik-forge-detect-"));
+    const root = await mkdtemp(join(tmpdir(), "hypersmith-detect-"));
     temps.push(root);
     const repo = join(root, "repo");
     await mkdir(repo);
@@ -239,7 +239,7 @@ describe.skipIf(process.platform === "win32")("generated deploy workflow, execut
 
   it("sends the chosen apps in full in a manual run", async () => {
     const manifest = JSON.stringify({ apps: [{ appId: "a", appName: "A", srcPath: "apps/A/src", scriptPath: "qlik cloud/A.app.qvs" }] });
-    const all = [...history, { ".qlik-forge/manifest.json": manifest, "qlik cloud/A.app.qvs": "x", "qlik cloud/B.app.qvs": "x" }];
+    const all = [...history, { ".hypersmith/manifest.json": manifest, "qlik cloud/A.app.qvs": "x", "qlik cloud/B.app.qvs": "x" }];
     expect(await detect(all, { last: 4 })).toBe("");
     expect(await detect(all, { last: 4, apps: "A" })).toBe("A measures o.json; qlik cloud/A.app.qvs");
     expect(await detect(all, { last: 4, apps: " B , A" })).toContain("B measures");
@@ -262,9 +262,9 @@ describe.skipIf(process.platform === "win32")("generated deploy workflow, execut
     expect(closed).not.toContain("built");
   });
 
-  it("skips opt-in verify-data when qlik-forge.verify.json or secrets are missing, and enables when both exist", async () => {
+  it("skips opt-in verify-data when hypersmith.verify.json or secrets are missing, and enables when both exist", async () => {
     const runVerifyCheck = async (files: Record<string, string>, extraEnv: Record<string, string>) => {
-      const root = await mkdtemp(join(tmpdir(), "qlik-forge-vcheck-"));
+      const root = await mkdtemp(join(tmpdir(), "hypersmith-vcheck-"));
       temps.push(root);
       for (const [path, text] of Object.entries(files)) {
         await mkdir(join(root, path, ".."), { recursive: true });
@@ -292,14 +292,14 @@ describe.skipIf(process.platform === "win32")("generated deploy workflow, execut
       QLIK_OAUTH_CLIENT_SECRET: "sec",
     });
     expect(noConfig.output.trim()).toBe("run=false");
-    expect(noConfig.stdout).toContain("qlik-forge.verify.json not found");
+    expect(noConfig.stdout).toContain("hypersmith.verify.json not found");
 
-    const noSecrets = await runVerifyCheck({ "qlik-forge.verify.json": "{}" }, {});
+    const noSecrets = await runVerifyCheck({ "hypersmith.verify.json": "{}" }, {});
     expect(noSecrets.output.trim()).toBe("run=false");
     expect(noSecrets.stdout).toContain("required Qlik secrets are not configured");
 
     const ready = await runVerifyCheck(
-      { "qlik-forge.verify.json": "{}" },
+      { "hypersmith.verify.json": "{}" },
       {
         QLIK_TENANT_URL: "https://t.example",
         QLIK_OAUTH_CLIENT_ID: "id",

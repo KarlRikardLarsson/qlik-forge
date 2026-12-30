@@ -225,7 +225,7 @@ async function setupE2E(scriptContent: string): Promise<{
   stateDir: string;
   readState: () => Promise<{ apps: Record<string, unknown>; deleted: string[] }>;
 }> {
-  const root = await mkdtemp(join(tmpdir(), "qlik-forge-verify-e2e-"));
+  const root = await mkdtemp(join(tmpdir(), "hypersmith-verify-e2e-"));
   temps.push(root);
   const stateDir = join(root, ".sim");
   await mkdir(stateDir, { recursive: true });
@@ -272,13 +272,13 @@ async function setupE2E(scriptContent: string): Promise<{
   const src = join(repo, "apps", "Sales", "src");
   await mkdir(src, { recursive: true });
   await mkdir(join(repo, "qlik cloud"), { recursive: true });
-  await mkdir(join(repo, ".qlik-forge"), { recursive: true });
+  await mkdir(join(repo, ".hypersmith"), { recursive: true });
   await cp(fixtureDir, src, { recursive: true });
   await unlink(join(src, "script.qvs")).catch(() => undefined);
   await unlink(join(src, "variables.json")).catch(() => undefined);
   await writeFile(join(repo, "qlik cloud", "Sales.app.qvs"), scriptContent, "utf8");
   await writeFile(
-    join(repo, ".qlik-forge", "manifest.json"),
+    join(repo, ".hypersmith", "manifest.json"),
     JSON.stringify({
       version: 1,
       defaults: { autoPublish: false },
@@ -294,7 +294,7 @@ async function setupE2E(scriptContent: string): Promise<{
     "utf8",
   );
   await writeFile(
-    join(repo, "qlik-forge.verify.json"),
+    join(repo, "hypersmith.verify.json"),
     JSON.stringify(
       {
         app: "Sales",
@@ -343,11 +343,11 @@ describe.skipIf(process.platform === "win32")(
       const result = await runCli(["verify-data", "--cwd", envSetup.root, "--qlik", envSetup.qlikBin]);
 
       expect(result.exitCode).toBe(EXIT.OK);
-      expect(result.stdout).toContain("## Qlik Forge Data Verification: Sales — PASSED");
+      expect(result.stdout).toContain("## Hypersmith Data Verification: Sales — PASSED");
       expect(result.stdout).toContain("| Total Revenue | `Sum(Revenue)` | 100,000 | 100,400 | +400 | +0.40% |");
 
       const summary = await readFile(summaryPath, "utf8");
-      expect(summary).toContain("## Qlik Forge Data Verification: Sales — PASSED");
+      expect(summary).toContain("## Hypersmith Data Verification: Sales — PASSED");
       expect(summary).toContain("deleted after run");
 
       const state = await envSetup.readState();
@@ -415,7 +415,7 @@ describe.skipIf(process.platform === "win32")(
       const result = await runCli(["verify-data", "--cwd", envSetup.root, "--qlik", envSetup.qlikBin]);
 
       expect(result.exitCode).toBe(EXIT.VERIFY_FAILED);
-      expect(result.stdout).toContain("## Qlik Forge Data Verification: Sales — FAILED");
+      expect(result.stdout).toContain("## Hypersmith Data Verification: Sales — FAILED");
       expect(result.stdout).toContain("Synthetic keys (`$Syn`) | FAIL | Found: $Syn 1, $Syn 1 Table");
 
       const state = await envSetup.readState();
@@ -437,10 +437,10 @@ describe.skipIf(process.platform === "win32")(
       expect(state.deleted).toEqual(["sandbox-tmp-1"]);
     });
 
-    it("scaffolds qlik-forge.verify.json via verify-data init and executes verify-data immediately with it", async () => {
+    it("scaffolds hypersmith.verify.json via verify-data init and executes verify-data immediately with it", async () => {
       const envSetup = await setupE2E("// EXACT_KPI\nOrders:\nLOAD 1 AS OrderID AUTOGENERATE 1200;\n");
       // Remove the pre-written verify config so verify-data init builds it from scratch.
-      await unlink(join(envSetup.root, "qlik-forge.verify.json"));
+      await unlink(join(envSetup.root, "hypersmith.verify.json"));
       vi.stubEnv("MOCK_QLIK_STATE", envSetup.stateDir);
       vi.stubEnv("QLIK_SANDBOX_SPACE_ID", "space-sandbox");
       vi.stubEnv("QLIK_BASELINE_APP_ID", "baseline-prod-1");
@@ -479,7 +479,7 @@ describe.skipIf(process.platform === "win32")(
         expectedTables: ["Customers", "Orders"],
       });
 
-      // Immediately run `qlik-forge verify-data` against the generated qlik-forge.verify.json.
+      // Immediately run `hypersmith verify-data` against the generated hypersmith.verify.json.
       const verifyResult = await runCli([
         "verify-data",
         "--cwd",
@@ -488,17 +488,17 @@ describe.skipIf(process.platform === "win32")(
         envSetup.qlikBin,
       ]);
       expect(verifyResult.exitCode).toBe(EXIT.OK);
-      expect(verifyResult.stdout).toContain("## Qlik Forge Data Verification: Sales — PASSED");
+      expect(verifyResult.stdout).toContain("## Hypersmith Data Verification: Sales — PASSED");
       expect(verifyResult.stdout).toContain("| Total Revenue | `Sum(Revenue)` | 100,000 | 100,000 |");
       expect(verifyResult.stdout).toContain("| Order Count | `Count(DISTINCT OrderID)` | 1,200 | 1,200 |");
 
       // Customize tolerance on Total Revenue, add a new cloud Master Measure, and re-run with --merge.
       const generated = JSON.parse(
-        await readFile(join(envSetup.root, "qlik-forge.verify.json"), "utf8"),
+        await readFile(join(envSetup.root, "hypersmith.verify.json"), "utf8"),
       ) as { measures: Array<{ name: string; expression: string; tolerancePct?: number }> };
       generated.measures[0]!.tolerancePct = 2.5;
       await writeFile(
-        join(envSetup.root, "qlik-forge.verify.json"),
+        join(envSetup.root, "hypersmith.verify.json"),
         `${JSON.stringify(generated, null, 2)}\n`,
         "utf8",
       );
@@ -526,10 +526,10 @@ describe.skipIf(process.platform === "win32")(
         envSetup.qlikBin,
       ]);
       expect(mergeResult.exitCode).toBe(EXIT.OK);
-      expect(mergeResult.stdout).toContain("Merged qlik-forge.verify.json");
+      expect(mergeResult.stdout).toContain("Merged hypersmith.verify.json");
 
       const mergedFile = JSON.parse(
-        await readFile(join(envSetup.root, "qlik-forge.verify.json"), "utf8"),
+        await readFile(join(envSetup.root, "hypersmith.verify.json"), "utf8"),
       ) as { measures: Array<{ name: string; expression: string; tolerancePct?: number }> };
       expect(mergedFile.measures).toEqual([
         { name: "Total Revenue", expression: "Sum(Revenue)", tolerancePct: 2.5 },

@@ -30,7 +30,7 @@ export class AutomationsProvider implements vscode.TreeDataProvider<AutomationIt
 
   async getChildren(): Promise<AutomationItem[]> {
     if (!(await this.session.isCliAvailable()) || this.session.contexts().length === 0) {
-      await vscode.commands.executeCommand("setContext", "qlikForge.noAutomations", false);
+      await vscode.commands.executeCommand("setContext", "hypersmith.noAutomations", false);
       return [];
     }
 
@@ -38,13 +38,13 @@ export class AutomationsProvider implements vscode.TreeDataProvider<AutomationIt
       const automations = await listAutomations(this.session.cli());
       await vscode.commands.executeCommand(
         "setContext",
-        "qlikForge.noAutomations",
+        "hypersmith.noAutomations",
         automations.length === 0,
       );
       return sortByName(automations).map((automation) => new AutomationItem(automation));
     } catch (error) {
       this.session.showError(error);
-      await vscode.commands.executeCommand("setContext", "qlikForge.noAutomations", true);
+      await vscode.commands.executeCommand("setContext", "hypersmith.noAutomations", true);
       return [];
     }
   }

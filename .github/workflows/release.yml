@@ -104,8 +104,8 @@ jobs:
       - name: Upload VSIX artifact
         uses: actions/upload-artifact@v4
         with:
-          name: qlik-forge-vsix
-          path: qlik-forge-*.vsix
+          name: hypersmith-vsix
+          path: hypersmith-*.vsix
           if-no-files-found: error
 
       - name: Publish GitHub Release
@@ -114,15 +114,21 @@ jobs:
           TAG: ${{ steps.meta.outputs.tag }}
         run: |
           shopt -s nullglob
-          files=(qlik-forge-*.vsix)
+          files=(hypersmith-*.vsix)
           if [ ${#files[@]} -eq 0 ]; then
-            echo "No qlik-forge-*.vsix file was produced"
+            echo "No hypersmith-*.vsix file was produced"
             exit 1
           fi
 
           # The install command in the README downloads this fixed name from the latest release.
+          cp "${files[0]}" hypersmith.vsix
+          files+=(hypersmith.vsix)
+
+          # Copies with the old name. Installed versions before 0.23.0 update themselves from
+          # qlik-forge-<version>.vsix, and older install instructions download qlik-forge.vsix.
+          cp "${files[0]}" "qlik-forge-${TAG#v}.vsix"
           cp "${files[0]}" qlik-forge.vsix
-          files+=(qlik-forge.vsix)
+          files+=("qlik-forge-${TAG#v}.vsix" qlik-forge.vsix)
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${files[@]}" --clobber
@@ -135,8 +141,8 @@ jobs:
 
       - name: Publish to Open VSX
         if: ${{ env.OVSX_PAT != '' }}
-        run: npx ovsx publish qlik-forge-*.vsix -p "$OVSX_PAT"
+        run: npx ovsx publish hypersmith-*.vsix -p "$OVSX_PAT"
 
       - name: Publish to VS Code Marketplace
         if: ${{ env.VSCE_PAT != '' }}
-        run: npx @vscode/vsce publish --packagePath qlik-forge-*.vsix -p "$VSCE_PAT"
+        run: npx @vscode/vsce publish --packagePath hypersmith-*.vsix -p "$VSCE_PAT"

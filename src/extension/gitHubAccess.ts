@@ -92,12 +92,12 @@ function remedy(problem: unknown): { help?: string; actions: string[] } {
       return { help: "Open the folder for this tenant's apps, and run the command again.", actions: [OPEN_FOLDER] };
     case "no-cli":
       return {
-        help: "Qlik Forge uses it to save the secrets. Install it, and choose Check Again. If it is still not found, restart VS Code.",
+        help: "Hypersmith uses it to save the secrets. Install it, and choose Check Again. If it is still not found, restart VS Code.",
         actions: [GET_GITHUB_CLI, CHECK_AGAIN],
       };
     case "signed-out":
       return {
-        help: "Qlik Forge opens a terminal. Press Enter there, sign in in the browser, and Qlik Forge continues by itself.",
+        help: "Hypersmith opens a terminal. Press Enter there, sign in in the browser, and Hypersmith continues by itself.",
         actions: [SIGN_IN],
       };
     case "no-access":
@@ -106,7 +106,7 @@ function remedy(problem: unknown): { help?: string; actions: string[] } {
         actions: [OTHER_ACCOUNT, CHECK_AGAIN],
       };
     case "not-published":
-      return { help: "Qlik Forge can publish it to a new private repository.", actions: [PUBLISH] };
+      return { help: "Hypersmith can publish it to a new private repository.", actions: [PUBLISH] };
     case "no-repository":
       return { actions: [OPEN_FOLDER] };
     default:
@@ -114,7 +114,7 @@ function remedy(problem: unknown): { help?: string; actions: string[] } {
   }
 }
 
-/** The GitHub CLI signs in itself, so Qlik Forge never sees the token. It needs workflow for the pull request. */
+/** The GitHub CLI signs in itself, so Hypersmith never sees the token. It needs workflow for the pull request. */
 async function signIn(): Promise<void> {
   const terminal = vscode.window.createTerminal({
     name: "Sign in to GitHub",

@@ -256,7 +256,7 @@ function run() {
     if (expression.includes("GUID_KPI")) {
       return print({
         qLayout: {
-          qInfo: { qId: "e6fa1028-dc8a-49af-8699-296ea4541b9f", qType: "qlik-forge-kpi" },
+          qInfo: { qId: "e6fa1028-dc8a-49af-8699-296ea4541b9f", qType: "hypersmith-kpi" },
           qHyperCube: { qSize: { qcx: 1, qcy: 0 }, qDataPages: [] },
         },
       });

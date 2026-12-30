@@ -1,12 +1,14 @@
-# Qlik Forge
+# Hypersmith
 
 Work with Qlik Cloud apps as files in git, from VS Code or Cursor. Download an app, edit its measures, dimensions, sheets, and load script, see what changed, and build it back safely.
 
-- **People** use the Qlik Forge view in the editor.
-- **AI agents** use the `qlik-forge` command. See [AI agents](#ai-agents).
+- **People** use the Hypersmith view in the editor.
+- **AI agents** use the `hypersmith` command. See [AI agents](#ai-agents).
 - **Teams** check pull requests and deploy merges with GitHub Actions. See [Deploy with GitHub Actions](docs/deploy.md).
 
-Qlik Forge runs [`qlik-cli`](https://qlik.dev/toolkits/qlik-cli/) for you. If you mainly edit load scripts, [Qlik for VS Code](https://marketplace.visualstudio.com/items?itemName=QlikTechInc.qlik-code) may be enough. The two work side by side.
+Hypersmith runs [`qlik-cli`](https://qlik.dev/toolkits/qlik-cli/) for you. If you mainly edit load scripts, [Qlik for VS Code](https://marketplace.visualstudio.com/items?itemName=QlikTechInc.qlik-code) may be enough. The two work side by side.
+
+Hypersmith was called Qlik Forge before 0.23.0. See [Coming from Qlik Forge](#coming-from-qlik-forge).
 
 How this repository measures success: [docs/project-goals.md](docs/project-goals.md).
 
@@ -17,30 +19,41 @@ Run one command. It downloads the latest [release](https://github.com/KarlRikard
 Windows (PowerShell):
 
 ```powershell
-iwr -UseBasicParsing https://github.com/KarlRikardLarsson/qlik-forge/releases/latest/download/qlik-forge.vsix -OutFile "$env:TEMP\qlik-forge.vsix"; if ($?) { code --install-extension "$env:TEMP\qlik-forge.vsix" --force; code --list-extensions --show-versions | where { $_ -match "qlik-forge" } }
+iwr -UseBasicParsing https://github.com/KarlRikardLarsson/qlik-forge/releases/latest/download/hypersmith.vsix -OutFile "$env:TEMP\hypersmith.vsix"; if ($?) { code --install-extension "$env:TEMP\hypersmith.vsix" --force; code --list-extensions --show-versions | where { $_ -match "hypersmith" } }
 ```
 
 macOS or Linux:
 
 ```bash
-curl -fsSL -o /tmp/qlik-forge.vsix https://github.com/KarlRikardLarsson/qlik-forge/releases/latest/download/qlik-forge.vsix && code --install-extension /tmp/qlik-forge.vsix --force && code --list-extensions --show-versions | grep qlik-forge
+curl -fsSL -o /tmp/hypersmith.vsix https://github.com/KarlRikardLarsson/qlik-forge/releases/latest/download/hypersmith.vsix && code --install-extension /tmp/hypersmith.vsix --force && code --list-extensions --show-versions | grep hypersmith
 ```
 
-The last line shows the installed version, for example `qlik-forge.qlik-forge@0.14.0`. It should match the newest version on the [releases page](https://github.com/KarlRikardLarsson/qlik-forge/releases). VS Code also reports success when it installs the version you already had, so check that line and not the success message.
+The last line shows the installed version, for example `hypersmith.hypersmith@0.23.0`. It should match the newest version on the [releases page](https://github.com/KarlRikardLarsson/qlik-forge/releases). VS Code also reports success when it installs the version you already had, so check that line and not the success message.
 
-From 0.13.0, Qlik Forge checks for a new release once a day and shows an **Update** button. Run **Qlik Forge: Check for Updates** to check now, or run the install command again. To turn the daily check off, set `qlikForge.updates.enabled` to `false`.
+Hypersmith checks for a new release once a day and shows an **Update** button. Run **Hypersmith: Check for Updates** to check now, or run the install command again. To turn the daily check off, set `hypersmith.updates.enabled` to `false`.
 
 For Cursor, replace `code` with `cursor`.
 
-If `code` is not found on macOS, run **Shell Command: Install 'code' command in PATH** from the VS Code Command Palette first. To install without a terminal, download [qlik-forge.vsix](https://github.com/KarlRikardLarsson/qlik-forge/releases/latest/download/qlik-forge.vsix), open Extensions, click `...`, then **Install from VSIX...**.
+If `code` is not found on macOS, run **Shell Command: Install 'code' command in PATH** from the VS Code Command Palette first. To install without a terminal, download [hypersmith.vsix](https://github.com/KarlRikardLarsson/qlik-forge/releases/latest/download/hypersmith.vsix), open Extensions, click `...`, then **Install from VSIX...**.
 
-Reload the window if the **Qlik Forge** view does not appear.
+Reload the window if the **Hypersmith** view does not appear.
+
+### Coming from Qlik Forge
+
+Update as usual, or run the install command above. Hypersmith removes the old extension and asks you to reload the window. The old version may first say that the update was not installed. You can ignore that.
+
+Everything you have keeps working:
+
+- Settings that start with `qlikForge.` count until you set the same one under `hypersmith.`.
+- Repositories keep `.qlik-forge/` and `qlik-forge.verify.json`. New ones get `.hypersmith/` and `hypersmith.verify.json`.
+- Deploy workflows on GitHub keep running, and a tenant keeps its `Qlik Forge` OAuth client.
+- The `qlik-forge` command stays on computers that have it.
 
 ## Get started
 
 You need [qlik-cli](https://qlik.dev/toolkits/qlik-cli/) and an API key of your own for your Qlik Cloud tenant.
 
-1. Open a folder, preferably a git repository, and click the **Qlik Forge** icon in the activity bar.
+1. Open a folder, preferably a git repository, and click the **Hypersmith** icon in the activity bar.
 2. Click **Create Context**. Enter the tenant's URL and paste your API key. See [Create a context](#create-a-context).
 3. Expand a space and click **Download App** on an app.
 4. Edit the files, then click **Safe Build** on the app. You see your changes and confirm them before anything is sent.
@@ -48,7 +61,7 @@ You need [qlik-cli](https://qlik.dev/toolkits/qlik-cli/) and an API key of your 
 
 ### Create a context
 
-A context is a connected Qlik Cloud tenant. qlik-cli stores it on your computer. Until you have one, the Qlik Forge view shows these three buttons. They are also in its `...` menu and in the Command Palette:
+A context is a connected Qlik Cloud tenant. qlik-cli stores it on your computer. Until you have one, the Hypersmith view shows these three buttons. They are also in its `...` menu and in the Command Palette:
 
 | Command | What it does |
 | --- | --- |
@@ -58,9 +71,9 @@ A context is a connected Qlik Cloud tenant. qlik-cli stores it on your computer.
 
 You work as **yourself**, so your sandboxes land in your own personal space, and Qlik Cloud shows your changes as yours. Everyone on the team connects with a key of their own.
 
-Paste the key when Qlik Forge asks for it. The button above the box opens the tenant, where you [create the key](https://help.qlik.com/en-US/cloud-services/Subsystems/Hub/Content/Sense_Hub/Admin/mc-generate-api-keys.htm). If your profile has no API keys, ask a tenant admin to let you create them.
+Paste the key when Hypersmith asks for it. The button above the box opens the tenant, where you [create the key](https://help.qlik.com/en-US/cloud-services/Subsystems/Hub/Content/Sense_Hub/Admin/mc-generate-api-keys.htm). If your profile has no API keys, ask a tenant admin to let you create them.
 
-**GitHub** uses an OAuth client of its own, named `Qlik Forge`, that only lives in GitHub Secrets. A tenant admin sets it up once for each repository:
+**GitHub** uses an OAuth client of its own, named `Hypersmith`, that only lives in GitHub Secrets. A tenant admin sets it up once for each repository:
 
 1. Open the folder for this tenant's apps.
 2. Run **Create Both**, or **Create GitHub Integration** if you are connected already. It needs the [GitHub CLI](https://cli.github.com). It helps you sign in, and publishes the folder to a private repository if it is not on GitHub yet.
@@ -96,8 +109,8 @@ Apps marked **local** are downloaded to the open folder. Apps in managed spaces 
 
 ### Safety
 
-- Each download records its tenant. If another tenant is active, Qlik Forge asks before it changes anything.
-- Before it builds, Qlik Forge checks that you can open the app, because qlik-cli otherwise creates an empty app.
+- Each download records its tenant. If another tenant is active, Hypersmith asks before it changes anything.
+- Before it builds, Hypersmith checks that you can open the app, because qlik-cli otherwise creates an empty app.
 - Safe Build never sends the load script, variables, or connections, and never reloads the app.
 - Your private sheets stay out of the files. See [Private sheets](#private-sheets).
 - Passwords and tokens in downloaded JSON and YAML are blanked. Variables are not downloaded.
@@ -110,8 +123,8 @@ apps/<App name>/src/                 unbuild output (no script, no variables)
 qlik cloud/<App name>.app.qvs        load script
 automations/<Automation name>.json   downloaded automations
 data-products/<Data Product Name>/   product.json, optional README.md and documentation.md
-.qlik-forge/manifest.json            downloaded app ids, paths, and optional autoPublish settings
-.qlik-forge/baseline/                content hashes from your last download or build; ignored by git
+.hypersmith/manifest.json            downloaded app ids, paths, and optional autoPublish settings
+.hypersmith/baseline/                content hashes from your last download or build; ignored by git
 resource-map.json                    read if present; never rewritten
 ```
 
@@ -139,20 +152,20 @@ Fields that change on every download, such as `modifiedDate`, are removed so tha
 | Two measures, or two dimensions, share a name or a definition | warning |
 | A measure or dimension has no description | info |
 
-The checks read local files only, and need no Git repository or connection to Qlik Cloud. Only errors fail a pull request. The editor updates them when you save or download. Turn them off with `qlikForge.checks.enabled`.
+The checks read local files only, and need no Git repository or connection to Qlik Cloud. Only errors fail a pull request. The editor updates them when you save or download. Turn them off with `hypersmith.checks.enabled`.
 
-`qlik-forge check [app-id-or-name]` runs the same checks. Add `--since <commit>` to report only what that commit does not already have. It exits with `11` when it finds errors.
+`hypersmith check [app-id-or-name]` runs the same checks. Add `--since <commit>` to report only what that commit does not already have. It exits with `11` when it finds errors.
 
-To accept a load script line that is not a secret, add `// qlik-forge-ignore` to it. The secret check looks for common patterns and cannot find every password. It never prints the value.
+To accept a load script line that is not a secret, add `// hypersmith-ignore` to it. The secret check looks for common patterns and cannot find every password. It never prints the value.
 
 ## AI agents
 
-Run **Qlik Forge: Set Up AI Agents** from the Command Palette or the Spaces & Apps menu, or `qlik-forge agents init` in a terminal. Commit the files it writes, so that colleagues get them too:
+Run **Hypersmith: Set Up AI Agents** from the Command Palette or the Spaces & Apps menu, or `hypersmith agents init` in a terminal. Commit the files it writes, so that colleagues get them too:
 
 | File | Purpose |
 | --- | --- |
-| `AGENTS.md` | How to use `qlik-forge`, and when to ask a person. Claude Code, Cursor, Copilot, and Codex read it. |
-| `.qlik-forge/FORMAT.md` | How measures, dimensions, sheets, and load scripts are written |
+| `AGENTS.md` | How to use `hypersmith`, and when to ask a person. Claude Code, Cursor, Copilot, and Codex read it. |
+| `.hypersmith/FORMAT.md` | How measures, dimensions, sheets, and load scripts are written |
 | `.claude/settings.json` | Makes Claude Code ask you before the commands below |
 | `CLAUDE.md` | Changed only if you already have one: imports `AGENTS.md`, which Claude Code otherwise ignores |
 
@@ -162,26 +175,26 @@ Agents are told to ask you before they replace a load script (`--approved`), ove
 
 ## Command line
 
-The extension installs `qlik-forge` in new terminals in the editor. Elsewhere, run `~/.qlik-forge/bin/qlik-forge` (`qlik-forge.cmd` on Windows). Without the extension, for example in CI, unzip [qlik-forge.vsix](https://github.com/KarlRikardLarsson/qlik-forge/releases/latest/download/qlik-forge.vsix) and run `node extension/dist/cli.js` with Node.js 20 or newer.
+The extension installs `hypersmith` in new terminals in the editor. Elsewhere, run `~/.hypersmith/bin/hypersmith` (`hypersmith.cmd` on Windows). Without the extension, for example in CI, unzip [hypersmith.vsix](https://github.com/KarlRikardLarsson/qlik-forge/releases/latest/download/hypersmith.vsix) and run `node extension/dist/cli.js` with Node.js 20 or newer.
 
 ```bash
-qlik-forge --help
-qlik-forge unbuild <app-id> --json
-qlik-forge inspect "apps/<App name>/src" --json
-qlik-forge build <app-id> --files "apps/<App name>/src/measures.json" --json
-qlik-forge push-script <app-id> --json              # shows the change
-qlik-forge push-script <app-id> --approved --json   # replaces the script
-qlik-forge format --json
-qlik-forge check --json
-qlik-forge reload <app-id> --wait --json
-qlik-forge sandbox <app-id-or-name> --json
-qlik-forge verify-data init [--space <id>] [--app <id>] [--merge] --json
-qlik-forge verify-data [app-id-or-name] --json
+hypersmith --help
+hypersmith unbuild <app-id> --json
+hypersmith inspect "apps/<App name>/src" --json
+hypersmith build <app-id> --files "apps/<App name>/src/measures.json" --json
+hypersmith push-script <app-id> --json              # shows the change
+hypersmith push-script <app-id> --approved --json   # replaces the script
+hypersmith format --json
+hypersmith check --json
+hypersmith reload <app-id> --wait --json
+hypersmith sandbox <app-id-or-name> --json
+hypersmith verify-data init [--space <id>] [--app <id>] [--merge] --json
+hypersmith verify-data [app-id-or-name] --json
 ```
 
 `verify-data` copies app variables into the temporary sandbox, checks anchor row counts and numeric field sums, and diffs configured KPIs under the same bookmark or island-selection context in both apps. Empty-in-both measures are `NOT_CHECKED` with a reason unless `failOnNotChecked` is true. See [Opt-in PR sandbox data verification](docs/deploy.md#opt-in-pr-sandbox-data-verification).
 
-`build` and `push-script` compare with the cloud app first and exit with `10` if they would overwrite changes you have not downloaded. Run `qlik-forge compare <app-id> --json` to see them, and pass `--force` to push anyway. `push-script` also exits with `12` and shows the change until you pass `--approved`.
+`build` and `push-script` compare with the cloud app first and exit with `10` if they would overwrite changes you have not downloaded. Run `hypersmith compare <app-id> --json` to see them, and pass `--force` to push anyway. `push-script` also exits with `12` and shows the change until you pass `--approved`.
 
 If a reload fails, `reload --wait` and `sandbox` print the last 20 lines of the script log. With `--json`, `error.log` holds the full log.
 
@@ -191,12 +204,12 @@ Exit codes: `3` dirty git, `4` Access Denied, `5` stray app, `6` forbidden file,
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
-| `qlikForge.cliPath` | `qlik` | Path to qlik-cli, if it is not on `PATH` |
-| `qlikForge.unbuild.directory` | empty | Folder for downloads. Empty uses the open folder. |
-| `qlikForge.unbuild.requireCleanGit` | `true` | Stop a download that would replace changes that are not in git |
-| `qlikForge.build.publishSheets` | `false` | Make the sheets in a Safe Build public. Your other private sheets stay private. |
-| `qlikForge.checks.enabled` | `true` | Show [app checks](#app-checks) in the Problems panel |
-| `qlikForge.updates.enabled` | `true` | Check for a new version once a day |
+| `hypersmith.cliPath` | `qlik` | Path to qlik-cli, if it is not on `PATH` |
+| `hypersmith.unbuild.directory` | empty | Folder for downloads. Empty uses the open folder. |
+| `hypersmith.unbuild.requireCleanGit` | `true` | Stop a download that would replace changes that are not in git |
+| `hypersmith.build.publishSheets` | `false` | Make the sheets in a Safe Build public. Your other private sheets stay private. |
+| `hypersmith.checks.enabled` | `true` | Show [app checks](#app-checks) in the Problems panel |
+| `hypersmith.updates.enabled` | `true` | Check for a new version once a day |
 
 ## Contribute
 
@@ -211,3 +224,5 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Design principles: [docs/design-principl
 ## License
 
 MIT
+
+Hypersmith is an independent project. It is not affiliated with or endorsed by Qlik. Qlik, Qlik Sense, and Qlik Cloud are trademarks of QlikTech International AB.

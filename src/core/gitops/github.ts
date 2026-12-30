@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { QlikForgeError } from "../errors";
+import { HypersmithError } from "../errors";
 import { asArray, asRecord, extractJsonPayload, readString } from "../parsers/json";
 import { defaultGitRunner, type GitRunner } from "../unbuild/gitCheck";
 
@@ -24,7 +24,7 @@ export type GitHubAccessProblem =
   | "not-published";
 
 /** GitHub cannot be set up from here. The person can still add the secrets by hand. */
-export class GitHubAccessError extends QlikForgeError {
+export class GitHubAccessError extends HypersmithError {
   readonly problem: GitHubAccessProblem;
 
   constructor(problem: GitHubAccessProblem, message: string) {
@@ -132,7 +132,7 @@ export async function setGitHubSecret(
 ): Promise<void> {
   const result = await gh(["secret", "set", name, "--repo", repository], value);
   if (result.exitCode !== 0) {
-    throw new QlikForgeError(
+    throw new HypersmithError(
       "GITHUB_SECRET_FAILED",
       `GitHub did not save ${name}: ${firstLine(result.stderr) || `gh exited with ${result.exitCode}`}`,
     );
@@ -177,7 +177,7 @@ export async function ghOutput(gh: GitHubCli, args: string[], repository: string
       `The account that is signed in to the GitHub CLI cannot manage secrets in ${repository}.`,
     );
   }
-  throw new QlikForgeError(
+  throw new HypersmithError(
     "GITHUB_FAILED",
     `Could not read ${repository} from GitHub: ${firstLine(result.stderr) || `gh exited with ${result.exitCode}`}`,
   );

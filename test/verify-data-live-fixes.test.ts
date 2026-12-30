@@ -28,7 +28,7 @@ afterEach(async () => {
 
 describe("qlik-cli stdin in CI", () => {
   it("closes stdin so empty Actions stdin is not treated as a JSON body", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "qlik-forge-stdin-"));
+    const dir = await mkdtemp(join(tmpdir(), "hypersmith-stdin-"));
     temps.push(dir);
     const bin = join(dir, "qlik");
     await writeFile(
@@ -40,20 +40,20 @@ if (stdin.isFIFO() || stdin.isFile()) {
   process.stderr.write("Error: unexpected end of JSON input\\n");
   process.exit(1);
 }
-process.stdout.write(JSON.stringify({ id: "space-1", name: "qlik-forge-sandbox" }));
+process.stdout.write(JSON.stringify({ id: "space-1", name: "hypersmith-sandbox" }));
 `,
       "utf8",
     );
     await chmod(bin, 0o755);
 
-    const result = await new QlikCliRunner(bin).run(["space", "create", "--name", "qlik-forge-sandbox"]);
+    const result = await new QlikCliRunner(bin).run(["space", "create", "--name", "hypersmith-sandbox"]);
     expect(result.exitCode).toBe(0);
     expect(result.stderr).not.toContain("unexpected end of JSON input");
     expect(result.stdout).toContain("space-1");
   });
 
   it("surfaces the real qlik-cli error text instead of a permission guess", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "qlik-forge-stdin-err-"));
+    const dir = await mkdtemp(join(tmpdir(), "hypersmith-stdin-err-"));
     temps.push(dir);
     const bin = join(dir, "qlik");
     await writeFile(
@@ -238,18 +238,18 @@ describe("KPI n/a matches and evaluation errors", () => {
 
 describe("verify-data live tenant paths", () => {
   async function createWorkspace(script: string, measures: unknown[]): Promise<string> {
-    const root = await mkdtemp(join(tmpdir(), "qlik-forge-verify-live-"));
+    const root = await mkdtemp(join(tmpdir(), "hypersmith-verify-live-"));
     temps.push(root);
     const src = join(root, "apps", "Sales", "src");
     await mkdir(src, { recursive: true });
     await mkdir(join(root, "qlik cloud"), { recursive: true });
-    await mkdir(join(root, ".qlik-forge"), { recursive: true });
+    await mkdir(join(root, ".hypersmith"), { recursive: true });
     await cp(fixtureDir, src, { recursive: true });
     await unlink(join(src, "script.qvs")).catch(() => undefined);
     await unlink(join(src, "variables.json")).catch(() => undefined);
     await writeFile(join(root, "qlik cloud", "Sales.app.qvs"), script, "utf8");
     await writeFile(
-      join(root, ".qlik-forge", "manifest.json"),
+      join(root, ".hypersmith", "manifest.json"),
       `${JSON.stringify({
         version: 1,
         defaults: { autoPublish: false },
@@ -773,18 +773,18 @@ function mockLifecycleCli(options: {
 
 describe("verify-data metadata 404 fallbacks", () => {
   it("does not abort when baseline qlik app data metadata returns 404", async () => {
-    const root = await mkdtemp(join(tmpdir(), "qlik-forge-verify-meta-404-"));
+    const root = await mkdtemp(join(tmpdir(), "hypersmith-verify-meta-404-"));
     temps.push(root);
     const src = join(root, "apps", "Sales", "src");
     await mkdir(src, { recursive: true });
     await mkdir(join(root, "qlik cloud"), { recursive: true });
-    await mkdir(join(root, ".qlik-forge"), { recursive: true });
+    await mkdir(join(root, ".hypersmith"), { recursive: true });
     await cp(fixtureDir, src, { recursive: true });
     await unlink(join(src, "script.qvs")).catch(() => undefined);
     await unlink(join(src, "variables.json")).catch(() => undefined);
     await writeFile(join(root, "qlik cloud", "Sales.app.qvs"), "Orders:\nLOAD 1 AS OrderID AUTOGENERATE 10;\n", "utf8");
     await writeFile(
-      join(root, ".qlik-forge", "manifest.json"),
+      join(root, ".hypersmith", "manifest.json"),
       `${JSON.stringify({
         version: 1,
         defaults: { autoPublish: false },
@@ -896,18 +896,18 @@ describe("verify-data metadata 404 fallbacks", () => {
   });
 
   it("reads baseline row-count anchors with NoOfRows when metadata commands 404", async () => {
-    const root = await mkdtemp(join(tmpdir(), "qlik-forge-verify-norows-"));
+    const root = await mkdtemp(join(tmpdir(), "hypersmith-verify-norows-"));
     temps.push(root);
     const src = join(root, "apps", "Sales", "src");
     await mkdir(src, { recursive: true });
     await mkdir(join(root, "qlik cloud"), { recursive: true });
-    await mkdir(join(root, ".qlik-forge"), { recursive: true });
+    await mkdir(join(root, ".hypersmith"), { recursive: true });
     await cp(fixtureDir, src, { recursive: true });
     await unlink(join(src, "script.qvs")).catch(() => undefined);
     await unlink(join(src, "variables.json")).catch(() => undefined);
     await writeFile(join(root, "qlik cloud", "Sales.app.qvs"), "Orders:\nLOAD 1 AS OrderID AUTOGENERATE 10;\n", "utf8");
     await writeFile(
-      join(root, ".qlik-forge", "manifest.json"),
+      join(root, ".hypersmith", "manifest.json"),
       `${JSON.stringify({
         version: 1,
         defaults: { autoPublish: false },
@@ -1020,18 +1020,18 @@ describe("verify-data metadata 404 fallbacks", () => {
   });
 
   it("marks an Engine hypercube with no cell value as EVAL_ERROR instead of calling qlik app eval", async () => {
-    const root = await mkdtemp(join(tmpdir(), "qlik-forge-verify-engine-fallback-"));
+    const root = await mkdtemp(join(tmpdir(), "hypersmith-verify-engine-fallback-"));
     temps.push(root);
     const src = join(root, "apps", "Sales", "src");
     await mkdir(src, { recursive: true });
     await mkdir(join(root, "qlik cloud"), { recursive: true });
-    await mkdir(join(root, ".qlik-forge"), { recursive: true });
+    await mkdir(join(root, ".hypersmith"), { recursive: true });
     await cp(fixtureDir, src, { recursive: true });
     await unlink(join(src, "script.qvs")).catch(() => undefined);
     await unlink(join(src, "variables.json")).catch(() => undefined);
     await writeFile(join(root, "qlik cloud", "Sales.app.qvs"), "LOAD 1 AS n AUTOGENERATE 1;\n", "utf8");
     await writeFile(
-      join(root, ".qlik-forge", "manifest.json"),
+      join(root, ".hypersmith", "manifest.json"),
       `${JSON.stringify({
         version: 1,
         defaults: { autoPublish: false },
@@ -1060,7 +1060,7 @@ describe("verify-data metadata 404 fallbacks", () => {
       "utf8",
     );
     const engine = await startEmptyHypercubeEngine();
-    const home = await mkdtemp(join(tmpdir(), "qlik-forge-engine-home-"));
+    const home = await mkdtemp(join(tmpdir(), "hypersmith-engine-home-"));
     temps.push(home);
     await writeFile(
       join(home, "contexts.yml"),
@@ -1083,18 +1083,18 @@ describe("verify-data metadata 404 fallbacks", () => {
   });
 
   it("keeps a completed empty Engine cell instead of expanding variables through qlik app eval", async () => {
-    const root = await mkdtemp(join(tmpdir(), "qlik-forge-verify-engine-empty-"));
+    const root = await mkdtemp(join(tmpdir(), "hypersmith-verify-engine-empty-"));
     temps.push(root);
     const src = join(root, "apps", "Sales", "src");
     await mkdir(src, { recursive: true });
     await mkdir(join(root, "qlik cloud"), { recursive: true });
-    await mkdir(join(root, ".qlik-forge"), { recursive: true });
+    await mkdir(join(root, ".hypersmith"), { recursive: true });
     await cp(fixtureDir, src, { recursive: true });
     await unlink(join(src, "script.qvs")).catch(() => undefined);
     await unlink(join(src, "variables.json")).catch(() => undefined);
     await writeFile(join(root, "qlik cloud", "Sales.app.qvs"), "LOAD 1 AS n AUTOGENERATE 1;\n", "utf8");
     await writeFile(
-      join(root, ".qlik-forge", "manifest.json"),
+      join(root, ".hypersmith", "manifest.json"),
       `${JSON.stringify({
         version: 1,
         defaults: { autoPublish: false },
@@ -1129,7 +1129,7 @@ describe("verify-data metadata 404 fallbacks", () => {
       "utf8",
     );
     const engine = await startEmptyHypercubeEngine({ emptyCell: true });
-    const home = await mkdtemp(join(tmpdir(), "qlik-forge-engine-empty-home-"));
+    const home = await mkdtemp(join(tmpdir(), "hypersmith-engine-empty-home-"));
     temps.push(home);
     await writeFile(
       join(home, "contexts.yml"),
@@ -1151,18 +1151,18 @@ describe("verify-data metadata 404 fallbacks", () => {
   });
 
   it("treats a null Engine hypercube cell as empty instead of an evaluation error", async () => {
-    const root = await mkdtemp(join(tmpdir(), "qlik-forge-verify-engine-null-"));
+    const root = await mkdtemp(join(tmpdir(), "hypersmith-verify-engine-null-"));
     temps.push(root);
     const src = join(root, "apps", "Sales", "src");
     await mkdir(src, { recursive: true });
     await mkdir(join(root, "qlik cloud"), { recursive: true });
-    await mkdir(join(root, ".qlik-forge"), { recursive: true });
+    await mkdir(join(root, ".hypersmith"), { recursive: true });
     await cp(fixtureDir, src, { recursive: true });
     await unlink(join(src, "script.qvs")).catch(() => undefined);
     await unlink(join(src, "variables.json")).catch(() => undefined);
     await writeFile(join(root, "qlik cloud", "Sales.app.qvs"), "LOAD 1 AS n AUTOGENERATE 1;\n", "utf8");
     await writeFile(
-      join(root, ".qlik-forge", "manifest.json"),
+      join(root, ".hypersmith", "manifest.json"),
       `${JSON.stringify({
         version: 1,
         defaults: { autoPublish: false },
@@ -1197,7 +1197,7 @@ describe("verify-data metadata 404 fallbacks", () => {
       "utf8",
     );
     const engine = await startEmptyHypercubeEngine({ nullCell: true });
-    const home = await mkdtemp(join(tmpdir(), "qlik-forge-engine-null-home-"));
+    const home = await mkdtemp(join(tmpdir(), "hypersmith-engine-null-home-"));
     temps.push(home);
     await writeFile(
       join(home, "contexts.yml"),
@@ -1219,18 +1219,18 @@ describe("verify-data metadata 404 fallbacks", () => {
   });
 
   it("treats an Engine cell with null qNum and qText as empty instead of EVAL_ERROR", async () => {
-    const root = await mkdtemp(join(tmpdir(), "qlik-forge-verify-engine-null-keys-"));
+    const root = await mkdtemp(join(tmpdir(), "hypersmith-verify-engine-null-keys-"));
     temps.push(root);
     const src = join(root, "apps", "Sales", "src");
     await mkdir(src, { recursive: true });
     await mkdir(join(root, "qlik cloud"), { recursive: true });
-    await mkdir(join(root, ".qlik-forge"), { recursive: true });
+    await mkdir(join(root, ".hypersmith"), { recursive: true });
     await cp(fixtureDir, src, { recursive: true });
     await unlink(join(src, "script.qvs")).catch(() => undefined);
     await unlink(join(src, "variables.json")).catch(() => undefined);
     await writeFile(join(root, "qlik cloud", "Sales.app.qvs"), "LOAD 1 AS n AUTOGENERATE 1;\n", "utf8");
     await writeFile(
-      join(root, ".qlik-forge", "manifest.json"),
+      join(root, ".hypersmith", "manifest.json"),
       `${JSON.stringify({
         version: 1,
         defaults: { autoPublish: false },
@@ -1265,7 +1265,7 @@ describe("verify-data metadata 404 fallbacks", () => {
       "utf8",
     );
     const engine = await startEmptyHypercubeEngine({ nullKeysCell: true });
-    const home = await mkdtemp(join(tmpdir(), "qlik-forge-engine-null-keys-home-"));
+    const home = await mkdtemp(join(tmpdir(), "hypersmith-engine-null-keys-home-"));
     temps.push(home);
     await writeFile(
       join(home, "contexts.yml"),
@@ -1287,18 +1287,18 @@ describe("verify-data metadata 404 fallbacks", () => {
   });
 
   it("does not call qlik app eval after a selection context is applied", async () => {
-    const root = await mkdtemp(join(tmpdir(), "qlik-forge-verify-engine-context-"));
+    const root = await mkdtemp(join(tmpdir(), "hypersmith-verify-engine-context-"));
     temps.push(root);
     const src = join(root, "apps", "Sales", "src");
     await mkdir(src, { recursive: true });
     await mkdir(join(root, "qlik cloud"), { recursive: true });
-    await mkdir(join(root, ".qlik-forge"), { recursive: true });
+    await mkdir(join(root, ".hypersmith"), { recursive: true });
     await cp(fixtureDir, src, { recursive: true });
     await unlink(join(src, "script.qvs")).catch(() => undefined);
     await unlink(join(src, "variables.json")).catch(() => undefined);
     await writeFile(join(root, "qlik cloud", "Sales.app.qvs"), "LOAD 1 AS n AUTOGENERATE 1;\n", "utf8");
     await writeFile(
-      join(root, ".qlik-forge", "manifest.json"),
+      join(root, ".hypersmith", "manifest.json"),
       `${JSON.stringify({
         version: 1,
         defaults: { autoPublish: false },
@@ -1337,7 +1337,7 @@ describe("verify-data metadata 404 fallbacks", () => {
       measureValue: 42,
       requireSelection: { field: "Select Range", value: "CM" },
     });
-    const home = await mkdtemp(join(tmpdir(), "qlik-forge-engine-context-home-"));
+    const home = await mkdtemp(join(tmpdir(), "hypersmith-engine-context-home-"));
     temps.push(home);
     await writeFile(
       join(home, "contexts.yml"),
@@ -1366,18 +1366,18 @@ describe("verify-data metadata 404 fallbacks", () => {
   });
 
   it("keeps an Engine error after selection context instead of passing a qlik app eval fallback", async () => {
-    const root = await mkdtemp(join(tmpdir(), "qlik-forge-verify-engine-context-error-"));
+    const root = await mkdtemp(join(tmpdir(), "hypersmith-verify-engine-context-error-"));
     temps.push(root);
     const src = join(root, "apps", "Sales", "src");
     await mkdir(src, { recursive: true });
     await mkdir(join(root, "qlik cloud"), { recursive: true });
-    await mkdir(join(root, ".qlik-forge"), { recursive: true });
+    await mkdir(join(root, ".hypersmith"), { recursive: true });
     await cp(fixtureDir, src, { recursive: true });
     await unlink(join(src, "script.qvs")).catch(() => undefined);
     await unlink(join(src, "variables.json")).catch(() => undefined);
     await writeFile(join(root, "qlik cloud", "Sales.app.qvs"), "LOAD 1 AS n AUTOGENERATE 1;\n", "utf8");
     await writeFile(
-      join(root, ".qlik-forge", "manifest.json"),
+      join(root, ".hypersmith", "manifest.json"),
       `${JSON.stringify({
         version: 1,
         defaults: { autoPublish: false },
@@ -1415,7 +1415,7 @@ describe("verify-data metadata 404 fallbacks", () => {
     const engine = await startEmptyHypercubeEngine({
       requireSelection: { field: "Select Range", value: "CM" },
     });
-    const home = await mkdtemp(join(tmpdir(), "qlik-forge-engine-context-error-home-"));
+    const home = await mkdtemp(join(tmpdir(), "hypersmith-engine-context-error-home-"));
     temps.push(home);
     await writeFile(
       join(home, "contexts.yml"),
@@ -1438,18 +1438,18 @@ describe("verify-data metadata 404 fallbacks", () => {
   });
 
   it("fills baseline island tables from qlik app tables when GetTablesAndKeys omits them", async () => {
-    const root = await mkdtemp(join(tmpdir(), "qlik-forge-verify-island-tables-"));
+    const root = await mkdtemp(join(tmpdir(), "hypersmith-verify-island-tables-"));
     temps.push(root);
     const src = join(root, "apps", "Sales", "src");
     await mkdir(src, { recursive: true });
     await mkdir(join(root, "qlik cloud"), { recursive: true });
-    await mkdir(join(root, ".qlik-forge"), { recursive: true });
+    await mkdir(join(root, ".hypersmith"), { recursive: true });
     await cp(fixtureDir, src, { recursive: true });
     await unlink(join(src, "script.qvs")).catch(() => undefined);
     await unlink(join(src, "variables.json")).catch(() => undefined);
     await writeFile(join(root, "qlik cloud", "Sales.app.qvs"), "Orders:\nLOAD 1 AS OrderID AUTOGENERATE 10;\n", "utf8");
     await writeFile(
-      join(root, ".qlik-forge", "manifest.json"),
+      join(root, ".hypersmith", "manifest.json"),
       `${JSON.stringify({
         version: 1,
         defaults: { autoPublish: false },
@@ -1485,7 +1485,7 @@ describe("verify-data metadata 404 fallbacks", () => {
       tables: [{ qName: "Orders", qNoOfRows: 100, qNoOfFields: 4, qNoOfKeyFields: 1 }],
       measureValue: 1000,
     });
-    const home = await mkdtemp(join(tmpdir(), "qlik-forge-island-home-"));
+    const home = await mkdtemp(join(tmpdir(), "hypersmith-island-home-"));
     temps.push(home);
     await writeFile(
       join(home, "contexts.yml"),
@@ -1558,18 +1558,18 @@ describe("verify-data metadata 404 fallbacks", () => {
   });
 
   it("retries sandbox build after a transient Engine websocket protocol error", async () => {
-    const root = await mkdtemp(join(tmpdir(), "qlik-forge-verify-build-retry-"));
+    const root = await mkdtemp(join(tmpdir(), "hypersmith-verify-build-retry-"));
     temps.push(root);
     const src = join(root, "apps", "Sales", "src");
     await mkdir(src, { recursive: true });
     await mkdir(join(root, "qlik cloud"), { recursive: true });
-    await mkdir(join(root, ".qlik-forge"), { recursive: true });
+    await mkdir(join(root, ".hypersmith"), { recursive: true });
     await cp(fixtureDir, src, { recursive: true });
     await unlink(join(src, "script.qvs")).catch(() => undefined);
     await unlink(join(src, "variables.json")).catch(() => undefined);
     await writeFile(join(root, "qlik cloud", "Sales.app.qvs"), "LOAD 1 AS n AUTOGENERATE 1;\n", "utf8");
     await writeFile(
-      join(root, ".qlik-forge", "manifest.json"),
+      join(root, ".hypersmith", "manifest.json"),
       `${JSON.stringify({
         version: 1,
         defaults: { autoPublish: false },
@@ -1628,18 +1628,18 @@ describe("verify-data metadata 404 fallbacks", () => {
   });
 
   it("loads app variable values once per app and skips $(=...) expressions", async () => {
-    const root = await mkdtemp(join(tmpdir(), "qlik-forge-verify-var-cache-"));
+    const root = await mkdtemp(join(tmpdir(), "hypersmith-verify-var-cache-"));
     temps.push(root);
     const src = join(root, "apps", "Sales", "src");
     await mkdir(src, { recursive: true });
     await mkdir(join(root, "qlik cloud"), { recursive: true });
-    await mkdir(join(root, ".qlik-forge"), { recursive: true });
+    await mkdir(join(root, ".hypersmith"), { recursive: true });
     await cp(fixtureDir, src, { recursive: true });
     await unlink(join(src, "script.qvs")).catch(() => undefined);
     await unlink(join(src, "variables.json")).catch(() => undefined);
     await writeFile(join(root, "qlik cloud", "Sales.app.qvs"), "LOAD 1 AS n AUTOGENERATE 1;\n", "utf8");
     await writeFile(
-      join(root, ".qlik-forge", "manifest.json"),
+      join(root, ".hypersmith", "manifest.json"),
       `${JSON.stringify({
         version: 1,
         defaults: { autoPublish: false },
@@ -1717,18 +1717,18 @@ describe("verify-data metadata 404 fallbacks", () => {
   });
 
   it("evaluates $(=variable) when layout has no qText", async () => {
-    const root = await mkdtemp(join(tmpdir(), "qlik-forge-verify-var-eval-"));
+    const root = await mkdtemp(join(tmpdir(), "hypersmith-verify-var-eval-"));
     temps.push(root);
     const src = join(root, "apps", "Sales", "src");
     await mkdir(src, { recursive: true });
     await mkdir(join(root, "qlik cloud"), { recursive: true });
-    await mkdir(join(root, ".qlik-forge"), { recursive: true });
+    await mkdir(join(root, ".hypersmith"), { recursive: true });
     await cp(fixtureDir, src, { recursive: true });
     await unlink(join(src, "script.qvs")).catch(() => undefined);
     await unlink(join(src, "variables.json")).catch(() => undefined);
     await writeFile(join(root, "qlik cloud", "Sales.app.qvs"), "LOAD 1 AS n AUTOGENERATE 1;\n", "utf8");
     await writeFile(
-      join(root, ".qlik-forge", "manifest.json"),
+      join(root, ".hypersmith", "manifest.json"),
       `${JSON.stringify({
         version: 1,
         defaults: { autoPublish: false },
@@ -1826,18 +1826,18 @@ describe("verify-data metadata 404 fallbacks", () => {
   });
 
   it("evaluates the original KPI expression when variables cannot be expanded", async () => {
-    const root = await mkdtemp(join(tmpdir(), "qlik-forge-verify-var-original-"));
+    const root = await mkdtemp(join(tmpdir(), "hypersmith-verify-var-original-"));
     temps.push(root);
     const src = join(root, "apps", "Sales", "src");
     await mkdir(src, { recursive: true });
     await mkdir(join(root, "qlik cloud"), { recursive: true });
-    await mkdir(join(root, ".qlik-forge"), { recursive: true });
+    await mkdir(join(root, ".hypersmith"), { recursive: true });
     await cp(fixtureDir, src, { recursive: true });
     await unlink(join(src, "script.qvs")).catch(() => undefined);
     await unlink(join(src, "variables.json")).catch(() => undefined);
     await writeFile(join(root, "qlik cloud", "Sales.app.qvs"), "LOAD 1 AS n AUTOGENERATE 1;\n", "utf8");
     await writeFile(
-      join(root, ".qlik-forge", "manifest.json"),
+      join(root, ".hypersmith", "manifest.json"),
       `${JSON.stringify({
         version: 1,
         defaults: { autoPublish: false },

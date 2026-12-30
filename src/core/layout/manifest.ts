@@ -4,10 +4,10 @@ import { asArray, asRecord, readBoolean, readString } from "../parsers/json";
 import type { DownloadedApp, ForgeManifestDefaults } from "../types";
 import {
   APPS_DIR,
-  MANIFEST_RELATIVE_PATH,
   SRC_DIR,
   appScriptPath,
   appSrcPath,
+  manifestPath,
   relativeWorkspacePath,
   sanitizeAppFolderName,
 } from "./paths";
@@ -29,7 +29,7 @@ function emptyForgeManifest(): ForgeManifest {
 
 export async function readForgeManifest(workspaceRoot: string): Promise<ForgeManifest> {
   try {
-    const raw = await readFile(join(workspaceRoot, MANIFEST_RELATIVE_PATH), "utf8");
+    const raw = await readFile(manifestPath(workspaceRoot), "utf8");
     const record = asRecord(JSON.parse(raw) as unknown);
     const defaultsRecord = asRecord(record?.defaults);
     const apps = asArray(record?.apps)
@@ -82,7 +82,7 @@ export async function writeForgeManifest(
   workspaceRoot: string,
   manifest: ForgeManifest,
 ): Promise<void> {
-  const filePath = join(workspaceRoot, MANIFEST_RELATIVE_PATH);
+  const filePath = manifestPath(workspaceRoot);
   await mkdir(dirname(filePath), { recursive: true });
   await writeFile(filePath, `${JSON.stringify(manifest, MANIFEST_KEYS, 2)}\n`, "utf8");
 }

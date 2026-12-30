@@ -52,7 +52,7 @@ export function formatVerifySummaryMarkdown(report: Omit<VerifyDataReport, "mark
     const overall = report.passed ? "PASSED" : "FAILED";
     const passedCount = report.apps.filter((app) => app.passed).length;
     sections.push(
-      `# Qlik Forge Sandbox Data Verification — ${overall}\n\n` +
+      `# Hypersmith Sandbox Data Verification — ${overall}\n\n` +
         `Verified ${report.apps.length} app(s): ${passedCount} passed, ${report.apps.length - passedCount} failed.`,
     );
   }
@@ -67,7 +67,7 @@ export function formatVerifySummaryMarkdown(report: Omit<VerifyDataReport, "mark
 function formatAppSection(app: AppVerifyResult): string {
   const lines: string[] = [];
   const status = app.passed ? "PASSED" : "FAILED";
-  lines.push(`## Qlik Forge Data Verification: ${escapeCell(app.appName)} — ${status}`);
+  lines.push(`## Hypersmith Data Verification: ${escapeCell(app.appName)} — ${status}`);
   lines.push("");
 
   const cleanupNote = app.sandboxKept

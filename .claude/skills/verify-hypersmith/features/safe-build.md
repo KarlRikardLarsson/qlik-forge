@@ -18,7 +18,7 @@ Click the Safe Build icon on a downloaded app, or right-click the app and choose
 Preconditions: Sales is downloaded and committed.
 
 ```sh
-.claude/skills/verify-qlik-forge/scripts/verify.mjs run build
+.claude/skills/verify-hypersmith/scripts/verify.mjs run build
 ```
 
 - **Edit Revenue, click Safe Build, then Cancel.** The dialog names Sales, demo, and Revenue. `qlik-calls.log` has no `app build` at that point.

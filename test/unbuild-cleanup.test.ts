@@ -11,7 +11,7 @@ const fixtureDir = join(__dirname, "fixtures", "sample-unbuild");
 const temps: string[] = [];
 
 async function copyFixture(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), "qlik-forge-"));
+  const dir = await mkdtemp(join(tmpdir(), "hypersmith-"));
   temps.push(dir);
   await cp(fixtureDir, dir, { recursive: true });
   return dir;
@@ -99,7 +99,7 @@ describe("clean unbuild pipeline", () => {
   });
 
   it("writes the qlik-cli-development layout and never keeps script or variables in src", async () => {
-    const root = await mkdtemp(join(tmpdir(), "qlik-forge-layout-"));
+    const root = await mkdtemp(join(tmpdir(), "hypersmith-layout-"));
     temps.push(root);
     const src = join(root, "apps", "Sales Overview", "src");
     await cp(fixtureDir, src, { recursive: true });
@@ -148,7 +148,7 @@ describe("clean unbuild pipeline", () => {
     expect(result.staleObjectsRemoved).toContain("deleted-sheet.json");
 
     const manifest = JSON.parse(
-      await readFile(join(root, ".qlik-forge", "manifest.json"), "utf8"),
+      await readFile(join(root, ".hypersmith", "manifest.json"), "utf8"),
     ) as { apps: Array<{ appId: string; srcPath: string; scriptPath: string }> };
     expect(manifest.apps[0]).toMatchObject({
       appId: "app-1",

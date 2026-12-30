@@ -18,7 +18,7 @@ With a `-team` context active, run **Test in Personal Sandbox**, or click the te
 Preconditions: only the context `127-team`, which is a bot user's, and a sandbox of that bot user in the manifest.
 
 ```sh
-.claude/skills/verify-qlik-forge/scripts/verify.mjs run yourself
+.claude/skills/verify-hypersmith/scripts/verify.mjs run yourself
 ```
 
 - **Test Stock in the sandbox, then Cancel.** The dialog offers Connect as Yourself (`connect-as-yourself.png`). Cancel creates nothing.

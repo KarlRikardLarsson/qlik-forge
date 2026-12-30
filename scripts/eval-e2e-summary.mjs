@@ -66,7 +66,7 @@ export function formatScorecard(results, options = {}) {
   }
 
   const lines = [
-    "## Qlik Forge E2E Eval Scorecard",
+    "## Hypersmith E2E Eval Scorecard",
     "",
     meta.join(" · "),
     "",

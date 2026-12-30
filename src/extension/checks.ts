@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import * as vscode from "vscode";
+import { MANIFEST_GLOBS } from "../core/layout/paths";
 import { checkApp, type Severity } from "../core/check/app";
 import { errorMessage } from "../core/errors";
 import { discoverDownloadedApps } from "../core/layout/manifest";
@@ -24,7 +25,7 @@ export interface AppProblems {
 
 /** Shows check results in the Problems panel, and updates them when files change on disk. */
 export class AppChecks implements vscode.Disposable {
-  private readonly diagnostics = vscode.languages.createDiagnosticCollection("qlikForge");
+  private readonly diagnostics = vscode.languages.createDiagnosticCollection("hypersmith");
   private readonly changeEmitter = new vscode.EventEmitter<void>();
   /** Fires when the problems of one or more apps may have changed. */
   readonly onDidChange = this.changeEmitter.event;
@@ -62,7 +63,7 @@ export class AppChecks implements vscode.Disposable {
     this.watcher = vscode.workspace.createFileSystemWatcher(
       new vscode.RelativePattern(
         vscode.Uri.file(root),
-        "{apps/*/src/**/*.json,qlik cloud/*.qvs,.qlik-forge/manifest.json}",
+        `{apps/*/src/**/*.json,qlik cloud/*.qvs,${MANIFEST_GLOBS.join(",")}}`,
       ),
     );
     const changed = (uri: vscode.Uri): void => {
@@ -130,7 +131,7 @@ export class AppChecks implements vscode.Disposable {
         finding.message,
         SEVERITY[finding.severity],
       );
-      diagnostic.source = "Qlik Forge";
+      diagnostic.source = "Hypersmith";
       diagnostic.code = finding.rule;
       byFile.set(finding.file, [...(byFile.get(finding.file) ?? []), diagnostic]);
     }

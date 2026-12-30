@@ -9,7 +9,7 @@ import {
   type AppBuildFiles,
 } from "../cli/commands";
 import { combinedOutput, runChecked } from "../cli/runner";
-import { CliCommandError, ForbiddenFileError, InvalidJsonError, QlikForgeError } from "../errors";
+import { CliCommandError, ForbiddenFileError, InvalidJsonError, HypersmithError } from "../errors";
 import { FORBIDDEN_SRC_FILES } from "../layout/paths";
 import { parseApps } from "../parsers/apps";
 import type { CliExecutor } from "../types";
@@ -33,7 +33,7 @@ export interface SafeBuildResult {
   publishedSheetIds: string[];
 }
 
-export class StrayAppError extends QlikForgeError {
+export class StrayAppError extends HypersmithError {
   readonly appId: string;
 
   constructor(appId: string, strayIds: string[]) {
@@ -167,7 +167,7 @@ async function stageSelectedObjects(
   if (!files.objectFiles?.length) {
     return { files };
   }
-  const stageDir = await mkdtemp(join(tmpdir(), "qlik-forge-objects-"));
+  const stageDir = await mkdtemp(join(tmpdir(), "hypersmith-objects-"));
   try {
     for (const [index, filePath] of files.objectFiles.entries()) {
       await copyFile(

@@ -45,8 +45,8 @@ async function changes(): Promise<Record<string, string>> {
 }
 
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), "qlik-forge-compare-"));
-  cloud = await mkdtemp(join(tmpdir(), "qlik-forge-fakecloud-"));
+  root = await mkdtemp(join(tmpdir(), "hypersmith-compare-"));
+  cloud = await mkdtemp(join(tmpdir(), "hypersmith-fakecloud-"));
   request = {
     appId: "app-1",
     workspaceRoot: root,
@@ -157,13 +157,13 @@ describe("compare with cloud", () => {
   });
 
   it("still offers local files when there is no baseline", async () => {
-    await rm(join(root, ".qlik-forge", "baseline"), { recursive: true });
+    await rm(join(root, ".hypersmith", "baseline"), { recursive: true });
     await put(request.srcDir, "objects/s1.json", sheet("s1", "mine"));
     expect(await changes()).toEqual({ "object:s1": "local+cloud" });
   });
 });
 
-describe("qlik-forge push-script", () => {
+describe("hypersmith push-script", () => {
   const push = (...extra: string[]): ReturnType<typeof runCli> =>
     runCli(["push-script", "app-1", "--cwd", root, "--json", ...extra], { cli });
   const setCalls = (): number =>
@@ -209,7 +209,7 @@ describe("qlik-forge push-script", () => {
   });
 });
 
-describe("qlik-forge compare and build", () => {
+describe("hypersmith compare and build", () => {
   const build = (...extra: string[]): ReturnType<typeof runCli> =>
     runCli(
       ["build", "app-1", "--files", "apps/Sales/src/objects/s1.json", "--cwd", root, "--json", ...extra],

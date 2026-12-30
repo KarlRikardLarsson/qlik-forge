@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { QlikForgeError } from "../errors";
+import { HypersmithError } from "../errors";
 
 const LATEST_RELEASE_URL = "https://api.github.com/repos/KarlRikardLarsson/qlik-forge/releases/latest";
 const CHECK_TIMEOUT_MS = 10_000;
@@ -23,9 +23,9 @@ export async function latestRelease(request: typeof fetch = fetch): Promise<Rele
   const response = await get(request, LATEST_RELEASE_URL, CHECK_TIMEOUT_MS);
   const release = (await response.json()) as GitHubRelease;
   const version = release.tag_name?.replace(/^v/, "") ?? "";
-  const asset = release.assets?.find((candidate) => candidate.name === `qlik-forge-${version}.vsix`);
+  const asset = release.assets?.find((candidate) => candidate.name === `hypersmith-${version}.vsix`);
   if (!parseVersion(version) || !asset?.browser_download_url) {
-    throw new QlikForgeError("UPDATE_FAILED", "The latest GitHub Release has no Qlik Forge package.");
+    throw new HypersmithError("UPDATE_FAILED", "The latest GitHub Release has no Hypersmith package.");
   }
   return {
     version,
@@ -39,7 +39,7 @@ export async function downloadRelease(release: Release, request: typeof fetch = 
   const response = await get(request, release.downloadUrl, DOWNLOAD_TIMEOUT_MS);
   const content = new Uint8Array(await response.arrayBuffer());
   if (release.sha256 && createHash("sha256").update(content).digest("hex") !== release.sha256) {
-    throw new QlikForgeError("UPDATE_FAILED", "The downloaded package does not match the one on GitHub.");
+    throw new HypersmithError("UPDATE_FAILED", "The downloaded package does not match the one on GitHub.");
   }
   return content;
 }
@@ -61,13 +61,13 @@ function parseVersion(version: string): number[] | undefined {
 async function get(request: typeof fetch, url: string, timeoutMs: number): Promise<Response> {
   // GitHub refuses requests without a user agent.
   const response = await request(url, {
-    headers: { "User-Agent": "qlik-forge" },
+    headers: { "User-Agent": "hypersmith" },
     signal: AbortSignal.timeout(timeoutMs),
   }).catch((error: unknown) => {
-    throw new QlikForgeError("UPDATE_FAILED", `Could not reach GitHub to update Qlik Forge: ${String(error)}`);
+    throw new HypersmithError("UPDATE_FAILED", `Could not reach GitHub to update Hypersmith: ${String(error)}`);
   });
   if (!response.ok) {
-    throw new QlikForgeError("UPDATE_FAILED", `GitHub answered ${response.status} for ${url}`);
+    throw new HypersmithError("UPDATE_FAILED", `GitHub answered ${response.status} for ${url}`);
   }
   return response;
 }

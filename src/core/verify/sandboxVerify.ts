@@ -74,7 +74,7 @@ import {
 export interface VerifyDataOptions {
   /** Positional app selector (appId, appName, or path) to verify one app. */
   appSelector?: string;
-  /** Path to verification config JSON (defaults to qlik-forge.verify.json). */
+  /** Path to verification config JSON (defaults to hypersmith.verify.json). */
   configPath?: string;
   /** Override sandbox space ID (else QLIK_SANDBOX_SPACE_ID, else config, else personal). */
   sandboxSpaceId?: string;
@@ -304,7 +304,7 @@ function resolveLocalApp(
   if (!found) {
     throw new VerifyConfigError(
       configPath,
-      `Could not find local app matching "${selector}" in .qlik-forge/manifest.json or apps/.`,
+      `Could not find local app matching "${selector}" in manifest.json or apps/.`,
     );
   }
   return found;
@@ -911,7 +911,7 @@ async function buildSandboxObjects(
     await retryTransientSandboxBuild(() => safeBuild(cli, { appId, directory: srcDirectory }), options);
     return;
   }
-  const staged = await mkdtemp(join(tmpdir(), "qlik-forge-verify-src-"));
+  const staged = await mkdtemp(join(tmpdir(), "hypersmith-verify-src-"));
   try {
     await cp(srcDirectory, staged, { recursive: true });
     for (const name of FORBIDDEN_SRC_FILES) {

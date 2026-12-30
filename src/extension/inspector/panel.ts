@@ -48,7 +48,7 @@ export class InspectorPanel {
     }
 
     const panel = vscode.window.createWebviewPanel(
-      "qlikForge.inspector",
+      "hypersmith.inspector",
       `Inspector: ${inspection.appTitle}`,
       column,
       { enableScripts: true, retainContextWhenHidden: true },

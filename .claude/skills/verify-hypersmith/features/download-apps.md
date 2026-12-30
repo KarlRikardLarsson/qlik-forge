@@ -12,14 +12,14 @@ Download App writes an app to `apps/<name>/src` and its load script to `qlik clo
 
 ## How to get to it (user POV)
 
-Expand a space in the Qlik Forge view. Click the download icon on an app, or right-click it for the other actions.
+Expand a space in the Hypersmith view. Click the download icon on an app, or right-click it for the other actions.
 
 ## Driving it with verify.mjs
 
 Preconditions: Sales is downloaded and committed. Stock is not downloaded.
 
 ```sh
-.claude/skills/verify-qlik-forge/scripts/verify.mjs run download
+.claude/skills/verify-hypersmith/scripts/verify.mjs run download
 ```
 
 - **Click Download App on Stock.** A notification says where it went and names the private sheet that was left out, the row says `local`, and the object files exist. See `downloaded.png`.

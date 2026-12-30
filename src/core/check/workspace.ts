@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { QlikForgeError } from "../errors";
+import { HypersmithError } from "../errors";
 import { discoverDownloadedApps } from "../layout/manifest";
 import { defaultGitRunner, type GitRunner } from "../unbuild/gitCheck";
 import { checkApp, type Finding } from "./app";
@@ -22,7 +22,7 @@ export interface CheckResult {
 export async function checkWorkspace(root: string, options: CheckOptions = {}): Promise<CheckResult> {
   const current = await checkTree(root, options.app);
   if (options.app && current.apps === 0) {
-    throw new QlikForgeError("APP_NOT_FOUND", `No downloaded app has the id or name ${options.app}.`);
+    throw new HypersmithError("APP_NOT_FOUND", `No downloaded app has the id or name ${options.app}.`);
   }
   if (!options.since || current.findings.length === 0) {
     return current;
@@ -57,13 +57,13 @@ async function findingsAt(root: string, commit: string, git: GitRunner): Promise
     const result = await git(args, root);
     if (result.exitCode !== 0) {
       const detail = result.stderr.trim() || `exit ${result.exitCode}`;
-      throw new QlikForgeError("GIT_FAILED", `Could not check ${commit}: ${detail}`);
+      throw new HypersmithError("GIT_FAILED", `Could not check ${commit}: ${detail}`);
     }
     return result.stdout.trim();
   };
   const prefix = await run("rev-parse", "--show-prefix");
   const sha = await run("rev-parse", "--verify", "--end-of-options", `${commit}^{commit}`);
-  const directory = await mkdtemp(join(tmpdir(), "qlik-forge-check-"));
+  const directory = await mkdtemp(join(tmpdir(), "hypersmith-check-"));
   const checkout = join(directory, "tree");
   try {
     await run("worktree", "add", "--detach", checkout, sha);

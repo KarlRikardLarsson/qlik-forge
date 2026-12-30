@@ -131,7 +131,7 @@ export class SpacesAppsProvider implements vscode.TreeDataProvider<SpacesNode> {
       return this.groups;
     }
     if (!(await this.session.isCliAvailable()) || this.session.contexts().length === 0) {
-      await vscode.commands.executeCommand("setContext", "qlikForge.noSpaces", false);
+      await vscode.commands.executeCommand("setContext", "hypersmith.noSpaces", false);
       return [];
     }
 
@@ -139,14 +139,14 @@ export class SpacesAppsProvider implements vscode.TreeDataProvider<SpacesNode> {
       const groups = await listSpacesWithApps(this.session.cli());
       await vscode.commands.executeCommand(
         "setContext",
-        "qlikForge.noSpaces",
+        "hypersmith.noSpaces",
         groups.length === 0,
       );
       this.groups = groups.map((group) => new SpaceItem(group, group.apps));
       return this.groups;
     } catch (error) {
       this.session.showError(error);
-      await vscode.commands.executeCommand("setContext", "qlikForge.noSpaces", true);
+      await vscode.commands.executeCommand("setContext", "hypersmith.noSpaces", true);
       return [];
     }
   }

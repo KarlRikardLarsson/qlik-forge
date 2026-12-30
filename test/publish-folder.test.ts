@@ -27,7 +27,7 @@ beforeEach(async () => {
   // No identity from this computer, so the test shows where the commit's author comes from.
   vi.stubEnv("GIT_CONFIG_GLOBAL", "/dev/null");
   vi.stubEnv("GIT_CONFIG_NOSYSTEM", "1");
-  root = join(await mkdtemp(join(tmpdir(), "qlik-forge-publish-")), "New customer (1)");
+  root = join(await mkdtemp(join(tmpdir(), "hypersmith-publish-")), "New customer (1)");
   await mkdir(root);
 });
 afterEach(async () => {

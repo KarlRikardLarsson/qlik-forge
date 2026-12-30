@@ -40,8 +40,8 @@ async function check(...args: string[]): Promise<{ exitCode: number; findings: F
 }
 
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), "qlik-forge-check-test-"));
-  await put(".qlik-forge/manifest.json", {
+  root = await mkdtemp(join(tmpdir(), "hypersmith-check-test-"));
+  await put(".hypersmith/manifest.json", {
     apps: [
       { appId: "app-1", appName: "Sälj", srcPath: "apps/Sälj/src", scriptPath: "qlik cloud/Sälj.app.qvs" },
     ],
@@ -178,7 +178,7 @@ describe("secrets in load scripts", () => {
     "LOAD Password, Token as [Access Token], Secret",
     "WHERE Token = UserToken;",
     "FROM [lib://Team:DataFiles/user@example.csv]",
-    "SET vPassword = 'abc123'; // qlik-forge-ignore",
+    "SET vPassword = 'abc123'; // hypersmith-ignore",
     "WHERE PasswordStatus = 'Active';",
     "SET vPasswordField = 'Password';",
     "WHERE Token = 'A1';",

@@ -1,8 +1,8 @@
 # Deploy with GitHub Actions
 
-Run **Qlik Forge: Create GitHub Integration** from the Command Palette or the `...` menu of the Spaces & Apps view. If no tenant is connected yet, **Create Both** connects one and does this setup in one go. It shows the tenant, the repository, and everything it will change, and waits for your confirmation. It then:
+Run **Hypersmith: Create GitHub Integration** from the Command Palette or the `...` menu of the Spaces & Apps view. If no tenant is connected yet, **Create Both** connects one and does this setup in one go. It shows the tenant, the repository, and everything it will change, and waits for your confirmation. It then:
 
-1. Creates a trusted machine-to-machine OAuth client named `Qlik Forge` in the active tenant. If another repository already created it, this repository gets a secret of its own for it. The client is only for GitHub: your own login on your computer stays as it is.
+1. Creates a trusted machine-to-machine OAuth client named `Hypersmith` in the active tenant. If another repository already created it, this repository gets a secret of its own for it. The client is only for GitHub: your own login on your computer stays as it is.
 2. Signs in as the client. Qlik Cloud creates the client's bot user at that point.
 3. Adds the bot user to the spaces that the downloaded apps need, or to the ones you choose when no apps are downloaded yet, and checks that it can open the apps and has, or can automatically get, a Professional license.
 4. Saves the three OAuth secrets below in the GitHub repository.
@@ -16,7 +16,7 @@ You need:
 
 If GitHub refuses the pull request, the command writes the workflow file to the open folder, so that you can commit and push it. The GitHub CLI needs the `workflow` permission to open it: `gh auth refresh -h github.com -s workflow`.
 
-The command stops before it creates anything when the folder or its repository seems to belong to another tenant: the apps were downloaded from another one, none of them are in this one, or the repository already has Qlik secrets that Qlik Forge did not create for this tenant. Open the right folder. To move a repository to another tenant on purpose, or to replace secrets that you added by hand, first delete its secrets that start with `QLIK_` on GitHub.
+The command stops before it creates anything when the folder or its repository seems to belong to another tenant: the apps were downloaded from another one, none of them are in this one, or the repository already has Qlik secrets that Hypersmith did not create for this tenant. Open the right folder. To move a repository to another tenant on purpose, or to replace secrets that you added by hand, first delete its secrets that start with `QLIK_` on GitHub.
 
 If something else is missing, the command says what, and offers **Set Up by Hand**. That writes the workflow for **OAuth M2M Secrets** or an **API Key Secret**, and names the GitHub secrets to add.
 
@@ -34,9 +34,9 @@ Apps in a personal space cannot be deployed, because the client cannot reach the
 
 Run the command again after you add apps from other spaces, or turn on `autoPublish` or `deployScript`. It reuses the client, creates a new secret, and deletes the one GitHub had. The secrets of other repositories keep working. The repository variable `QLIK_OAUTH_SECRET_HINT` says which one is GitHub's. It does not hold the secret.
 
-Earlier versions created a client for each repository, named `Qlik Forge deploy: <owner>/<repo>`. Such a repository keeps its client until the tenant has the shared one. After that, the next setup moves it, and tells you which client to delete to free its license.
+Earlier versions created a client for each repository, named `Hypersmith deploy: <owner>/<repo>`. Such a repository keeps its client until the tenant has the shared one. After that, the next setup moves it, and tells you which client to delete to free its license.
 
-**Update Workflow Only** just opens a pull request with the latest workflow. It needs no tenant admin. If a pull request from Qlik Forge is already open, it is updated. If a step fails, the message says what was created, and running the command again continues from there.
+**Update Workflow Only** just opens a pull request with the latest workflow. It needs no tenant admin. If a pull request from Hypersmith is already open, it is updated. If a step fails, the message says what was created, and running the command again continues from there.
 
 The client secret is never shown, logged, or written to disk, and is not passed as a command argument. Everyone who can push to the repository can use the client through a workflow, in every space that the client is in. To remove only GitHub's access, delete its secret in Qlik Cloud under **Administration > OAuth**. To remove the access of all repositories, delete the client in Qlik Cloud under **Administration > OAuth**, and its bot user under **Users**.
 
@@ -55,9 +55,9 @@ To send an app again in full, open **Actions > Qlik Deploy > Run workflow** on G
 
 ## What the workflow does
 
-- On `pull_request` to `main`, `pr-check` fails if `script.qvs`, `script.txt`, `variables.json`, or `variable.json` exists under `apps/*/src/`, and checks that every JSON file under `apps/*/src/` parses. It then downloads the Qlik Forge release that generated the workflow and runs [app checks](../README.md#app-checks). Only problems that `main` does not already have are reported, as annotations on the changed files. New errors fail the check.
-- On `pull_request` to `main` from the same repository, `verify-data` runs **opt-in sandbox data verification** when `qlik-forge.verify.json` exists at the repository root and Qlik credentials are configured. It deploys the PR into a temporary sandbox app, reloads it, checks model health (`$Syn` synthetic keys, circular loops, empty or missing tables), compares configured KPI measures against an optional baseline app, writes the Markdown before/after diff table to `$GITHUB_STEP_SUMMARY`, and deletes the temporary sandbox app in a `finally` block. When `qlik-forge.verify.json` or credentials are absent, the job skips cleanly.
-- On `push` to `main` (and `workflow_dispatch`), finds apps whose `measures.json`, `dimensions.json`, or `objects/*.json` changed since the last successful run, resolves `appId` from `.qlik-forge/manifest.json` or `resource-map.json`, installs qlik-cli, authenticates with the selected secrets, and Safe Builds only those changed files.
+- On `pull_request` to `main`, `pr-check` fails if `script.qvs`, `script.txt`, `variables.json`, or `variable.json` exists under `apps/*/src/`, and checks that every JSON file under `apps/*/src/` parses. It then downloads the Hypersmith release that generated the workflow and runs [app checks](../README.md#app-checks). Only problems that `main` does not already have are reported, as annotations on the changed files. New errors fail the check.
+- On `pull_request` to `main` from the same repository, `verify-data` runs **opt-in sandbox data verification** when `hypersmith.verify.json` exists at the repository root and Qlik credentials are configured. It deploys the PR into a temporary sandbox app, reloads it, checks model health (`$Syn` synthetic keys, circular loops, empty or missing tables), compares configured KPI measures against an optional baseline app, writes the Markdown before/after diff table to `$GITHUB_STEP_SUMMARY`, and deletes the temporary sandbox app in a `finally` block. When `hypersmith.verify.json` or credentials are absent, the job skips cleanly.
+- On `push` to `main` (and `workflow_dispatch`), finds apps whose `measures.json`, `dimensions.json`, or `objects/*.json` changed since the last successful run, resolves `appId` from `.hypersmith/manifest.json` or `resource-map.json`, installs qlik-cli, authenticates with the selected secrets, and Safe Builds only those changed files.
 
 Deploy uses the same Safe Build rules as the extension: refuse leftover script or variable files under `apps/*/src/`, pre-flight `qlik app object properties` with data, abort on Access Denied, `qlik app build --no-reload` with only the changed `--measures` / `--dimensions` / `--objects` files, and a post-build `qlik app ls --name "<id>"` stray-app check that fails the job if the listing command exits non-zero. The workflow resolves `appId` only and never builds `sandboxAppId`. Secret values are read from GitHub Secrets and are never printed.
 
@@ -65,7 +65,7 @@ Deploy uses the same Safe Build rules as the extension: refuse leftover script o
 
 Publishing to a managed space is opt-in and runs only after a successful Safe Build on `push` to `main` or `workflow_dispatch`. Pull requests never publish.
 
-`.qlik-forge/manifest.json` controls that behavior:
+`.hypersmith/manifest.json` controls that behavior:
 
 ```json
 {
@@ -96,22 +96,22 @@ Publishing to a managed space is opt-in and runs only after a successful Safe Bu
 
 ## Opt-in PR sandbox data verification
 
-Generate `qlik-forge.verify.json` automatically from your workspace or managed/shared space apps (or choose **Yes, generate qlik-forge.verify.json** during **Create GitHub Integration**):
+Generate `hypersmith.verify.json` automatically from your workspace or managed/shared space apps (or choose **Yes, generate hypersmith.verify.json** during **Create GitHub Integration**):
 
 ```bash
 # Scan downloaded workspace apps (default; queries qlik-cli and falls back to local measures.json)
-qlik-forge verify-data init
+hypersmith verify-data init
 
 # Scan specific space(s) or app(s) with a custom default % tolerance
-qlik-forge verify-data init --space <spaceId> --tolerance-pct 0.5
+hypersmith verify-data init --space <spaceId> --tolerance-pct 0.5
 
 # Non-destructively merge newly added Master Measures without wiping custom tolerances
-qlik-forge verify-data init --merge
+hypersmith verify-data init --merge
 ```
 
 By default, generated Master Measure assertions use `tolerancePct: 0` (exact KPI parity). `verify-data init` also writes anchor checks: one row-count assertion per user table, and `Sum()` of numeric fact fields (`#Amount`, or fields tagged `$numeric`). Existing configs pick those anchors up with `verify-data init --merge`. You can adjust `tolerancePct`, `toleranceAbs`, `min`, `max`, `dimension`, `selections`, `failOnNotChecked`, or `expectedTables` per measure/app, and re-running with `--merge` preserves your customizations.
 
-Example `qlik-forge.verify.json` at the repository root:
+Example `hypersmith.verify.json` at the repository root:
 
 ```json
 {
@@ -151,7 +151,7 @@ Model health and row-count anchors read table metadata from `qlik app data metad
 
 KPI values come from an Engine session hypercube. Evaluation reads the numeric or text cell, never a session object id. A completed empty Engine cell stays empty and is not retried through `qlik app eval`. A GUID or other non-value is `EVAL_ERROR`, not drift. Optional per-measure `dimension` evaluates one row per field value (capped, default 50) and compares row by row. Optional `selections` applies field values in the session before that measure runs.
 
-Before comparing master measures, `verify-data` applies the same evaluation context to the baseline app and the sandbox. It uses the app default bookmark when one exists, otherwise `defaultBookmark` or `defaultSelections` from `qlik-forge.verify.json`, otherwise one deterministic value per `Select*` island field. `verify-data init` records those island defaults. Variables such as `$(vD_CM)` then expand in the engine under that context. The summary prints the context used.
+Before comparing master measures, `verify-data` applies the same evaluation context to the baseline app and the sandbox. It uses the app default bookmark when one exists, otherwise `defaultBookmark` or `defaultSelections` from `hypersmith.verify.json`, otherwise one deterministic value per `Select*` island field. `verify-data init` records those island defaults. Variables such as `$(vD_CM)` then expand in the engine under that context. The summary prints the context used.
 
 Anchor checks compare table row counts and `Sum()` of numeric fact fields. They do not depend on master measures.
 

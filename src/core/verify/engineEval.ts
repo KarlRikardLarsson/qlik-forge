@@ -333,7 +333,7 @@ class EngineSession implements EngineEvalSession {
     const created = asRecord(
       await this.rpc(this.docHandle, "CreateSessionObject", [
         {
-          qInfo: { qType: "qlik-forge-values" },
+          qInfo: { qType: "hypersmith-values" },
           qListObjectDef: {
             qDef: { qFieldDefs: [field] },
             qInitialDataFetch: [{ qTop: 0, qLeft: 0, qWidth: 1, qHeight: 50 }],
@@ -390,7 +390,7 @@ class EngineSession implements EngineEvalSession {
     const created = asRecord(
       await this.rpc(this.docHandle, "CreateSessionObject", [
         {
-          qInfo: { qType: "qlik-forge-kpi" },
+          qInfo: { qType: "hypersmith-kpi" },
           qHyperCubeDef: {
             qDimensions: options.dimension ? [{ qDef: { qFieldDefs: [options.dimension] } }] : [],
             qMeasures: [{ qDef: { qDef } }],

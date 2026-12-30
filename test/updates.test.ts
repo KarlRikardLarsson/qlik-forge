@@ -14,7 +14,7 @@ function release(assetName: string) {
     tag_name: "v0.13.0",
     html_url: "https://example.com/release",
     assets: [
-      { name: "qlik-forge.vsix", browser_download_url: "https://example.com/latest" },
+      { name: "hypersmith.vsix", browser_download_url: "https://example.com/latest" },
       { name: assetName, browser_download_url: "https://example.com/versioned", digest: `sha256:${sha256}` },
     ],
   };
@@ -33,7 +33,7 @@ it.each([
 });
 
 it("finds the package that belongs to the release version", async () => {
-  expect(await latestRelease(answer(release("qlik-forge-0.13.0.vsix")))).toEqual({
+  expect(await latestRelease(answer(release("hypersmith-0.13.0.vsix")))).toEqual({
     version: "0.13.0",
     pageUrl: "https://example.com/release",
     downloadUrl: "https://example.com/versioned",
@@ -42,14 +42,14 @@ it("finds the package that belongs to the release version", async () => {
 });
 
 it("rejects a release without its package, and an error from GitHub", async () => {
-  await expect(latestRelease(answer(release("qlik-forge-0.12.0.vsix")))).rejects.toThrow("no Qlik Forge package");
+  await expect(latestRelease(answer(release("hypersmith-0.12.0.vsix")))).rejects.toThrow("no Hypersmith package");
   await expect(latestRelease(answer({}, 403))).rejects.toThrow("403");
   const offline: typeof fetch = () => Promise.reject(new TypeError("fetch failed"));
   await expect(latestRelease(offline)).rejects.toThrow("Could not reach GitHub");
 });
 
 it("rejects a download that differs from the published package", async () => {
-  const found = await latestRelease(answer(release("qlik-forge-0.13.0.vsix")));
+  const found = await latestRelease(answer(release("hypersmith-0.13.0.vsix")));
   expect(await downloadRelease(found, answer(content))).toEqual(content);
   await expect(downloadRelease(found, answer(new Uint8Array([1])))).rejects.toThrow("does not match");
 });

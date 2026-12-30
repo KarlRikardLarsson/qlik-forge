@@ -4,7 +4,8 @@ import { writeLaunchers } from "../core/agents/launcher";
 import { AppChecks } from "./checks";
 import { registerCommands } from "./commands";
 import { disposeComparisons } from "./compare";
-import { readConfig } from "./config";
+import { LEGACY_SECTION, readConfig } from "./config";
+import { replaceQlikForge } from "./replaceQlikForge";
 import { Session } from "./session";
 import { DownloadsWatcher } from "./downloadsWatcher";
 import { TenantStatus } from "./tenantStatus";
@@ -14,14 +15,14 @@ import { DataProductsProvider, hasDataProducts } from "./views/dataProductsProvi
 import { SpacesAppsProvider } from "./views/spacesAppsProvider";
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
-  const output = vscode.window.createOutputChannel("Qlik Forge");
+  const output = vscode.window.createOutputChannel("Hypersmith");
   const session = new Session(output);
   const checks = new AppChecks(session);
   const spacesAppsProvider = new SpacesAppsProvider(session, (srcDir) => checks.problems(srcDir));
   const automationsProvider = new AutomationsProvider(session);
   const dataProductsProvider = new DataProductsProvider(session);
 
-  const spacesView = vscode.window.createTreeView("qlikForge.spacesApps", {
+  const spacesView = vscode.window.createTreeView("hypersmith.spacesApps", {
     treeDataProvider: spacesAppsProvider,
   });
   const tenantStatus = new TenantStatus(session, spacesView);
@@ -46,7 +47,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     // Several calls to Qlik Cloud, only to decide whether to show one section, so nothing waits for them.
     void hasDataProducts(session).then(async (available) => {
       if (current === refreshes) {
-        await vscode.commands.executeCommand("setContext", "qlikForge.hasDataProducts", available);
+        await vscode.commands.executeCommand("setContext", "hypersmith.hasDataProducts", available);
         dataProductsProvider.refresh();
       }
     });
@@ -73,14 +74,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       }
     }),
     downloads,
-    vscode.commands.registerCommand("qlikForge.checkForUpdates", () => updates.checkNow()),
+    vscode.commands.registerCommand("hypersmith.checkForUpdates", () => updates.checkNow()),
     vscode.workspace.onDidChangeWorkspaceFolders(() => void refreshAll()),
     // VS Code remembers which sections are open by view id. These ids are newer than 0.10.0,
     // where the sections started open, so that they start collapsed for everyone.
-    vscode.window.registerTreeDataProvider("qlikForge.automationList", automationsProvider),
-    vscode.window.registerTreeDataProvider("qlikForge.dataProductList", dataProductsProvider),
+    vscode.window.registerTreeDataProvider("hypersmith.automationList", automationsProvider),
+    vscode.window.registerTreeDataProvider("hypersmith.dataProductList", dataProductsProvider),
     vscode.workspace.onDidChangeConfiguration((event) => {
-      if (event.affectsConfiguration("qlikForge")) {
+      if (event.affectsConfiguration("hypersmith") || event.affectsConfiguration(LEGACY_SECTION)) {
         checks.restart();
         void refreshAll();
       }
@@ -88,25 +89,26 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   );
 
   checks.restart();
+  void replaceQlikForge(session);
   void updates.checkInBackground();
   registerCommands(context, { session, refreshAll });
-  await vscode.commands.executeCommand("setContext", "qlikForge.hasDataProducts", false);
+  await vscode.commands.executeCommand("setContext", "hypersmith.hasDataProducts", false);
   await Promise.all([installCommandLine(context, session), refreshAll()]);
 }
 
-/** Makes qlik-forge available to agents: in new terminals by name, and elsewhere in ~/.qlik-forge/bin. */
+/** Makes hypersmith available to agents: in new terminals by name, and elsewhere in ~/.hypersmith/bin. */
 async function installCommandLine(context: vscode.ExtensionContext, session: Session): Promise<void> {
   try {
-    const directory = await writeLaunchers({
+    const directories = await writeLaunchers({
       runtime: process.execPath,
       cliScript: context.asAbsolutePath("dist/cli.js"),
       qlikPath: readConfig().cliPath,
     });
     const environment = context.environmentVariableCollection;
-    environment.description = "Adds the `qlik-forge` command";
-    environment.append("PATH", `${delimiter}${directory}`);
+    environment.description = "Adds the `hypersmith` command";
+    environment.append("PATH", directories.map((directory) => `${delimiter}${directory}`).join(""));
   } catch (error) {
-    session.log(`Could not install the qlik-forge command: ${String(error)}`);
+    session.log(`Could not install the hypersmith command: ${String(error)}`);
   }
 }
 

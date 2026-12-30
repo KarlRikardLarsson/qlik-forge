@@ -1,12 +1,12 @@
 # File format of downloaded Qlik apps
 
-Qlik Forge writes this file. `qlik-forge agents init` replaces it.
+Hypersmith writes this file. `hypersmith agents init` replaces it.
 
-A file you write should look the same as if Qlik Forge had downloaded it. Then git diffs show only real changes, and Qlik Cloud accepts the file. The best template is always a similar item in the same app: copy it and change what differs.
+A file you write should look the same as if Hypersmith had downloaded it. Then git diffs show only real changes, and Qlik Cloud accepts the file. The best template is always a similar item in the same app: copy it and change what differs.
 
 ## Rules for every JSON file
 
-- UTF-8 without a byte order mark, two spaces of indentation, and a newline at the end. `qlik-forge format` does the indentation and the newline.
+- UTF-8 without a byte order mark, two spaces of indentation, and a newline at the end. `hypersmith format` does the indentation and the newline.
 - Keep properties that you do not recognize, and keep the order of properties and list entries.
 - Never change a `qId` of something that exists. Qlik Cloud would treat it as a new item, and the old one would stay.
 - Give a new item a `qId` that nothing else in the app has, such as a random UUID.
@@ -132,5 +132,5 @@ The example leaves out most properties. A real chart needs many more, so copy a 
 ## Files to leave alone
 
 - `config.yml`, `connections.yml`, and `app-properties.json` in `src/` are only for reading. A build never sends them.
-- Qlik Forge maintains `.qlik-forge/`. A person may change the publish and deploy settings in `manifest.json`.
+- Hypersmith maintains `.hypersmith/`. A person may change the publish and deploy settings in `manifest.json`.
 - `resource-map.json` belongs to the Qlik extension for VS Code.

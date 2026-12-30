@@ -50,7 +50,7 @@ describe("inspecting a downloaded app", () => {
   let src: string;
 
   beforeEach(async () => {
-    root = await mkdtemp(join(tmpdir(), "qlik-forge-inspect-"));
+    root = await mkdtemp(join(tmpdir(), "hypersmith-inspect-"));
     src = join(root, "apps", "Försäljning", "src");
     await write("app-properties.json", { qTitle: "Försäljning" });
     await write("measures.json", [

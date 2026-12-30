@@ -9,7 +9,7 @@ let root: string;
 
 vi.mock("vscode", () => ({
   workspace: {
-    getConfiguration: () => ({ get: () => undefined }),
+    getConfiguration: () => ({ get: () => undefined, inspect: () => undefined }),
     get workspaceFolders() {
       return [{ uri: { fsPath: root } }];
     },
@@ -17,7 +17,7 @@ vi.mock("vscode", () => ({
 }));
 
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), "qlik-forge-paths-"));
+  root = await mkdtemp(join(tmpdir(), "hypersmith-paths-"));
   const src = join(root, "apps", "Sales", "src");
   await mkdir(src, { recursive: true });
   await writeFile(join(src, "config.yml"), "");

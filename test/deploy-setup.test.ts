@@ -36,7 +36,7 @@ vi.mock("vscode", () => ({
 }));
 
 const SECRET = "new-secret-value";
-const CLIENT = "Qlik Forge";
+const CLIENT = "Hypersmith";
 const OLD_CLIENT = "Qlik Forge deploy: acme/reports";
 let root: string;
 
@@ -149,7 +149,7 @@ function changes(cli: FakeCli): string[] {
 
 beforeEach(async () => {
   vi.clearAllMocks();
-  root = await mkdtemp(join(tmpdir(), "qlik-forge-deploy-"));
+  root = await mkdtemp(join(tmpdir(), "hypersmith-deploy-"));
   execFileSync("git", ["init", "-q"], { cwd: root });
   execFileSync("git", ["remote", "add", "origin", "https://github.com/acme/reports.git"], { cwd: root });
 });
@@ -499,7 +499,7 @@ describe("the pull request with the workflow", () => {
   const openPull = {
     html_url: "https://github.com/acme/reports/pull/7",
     head: {
-      ref: "qlik-forge/deploy-workflow-1111111",
+      ref: "hypersmith/deploy-workflow-1111111",
       sha: "pull-sha",
       repo: { full_name: "acme/reports" },
     },
@@ -522,7 +522,7 @@ describe("the pull request with the workflow", () => {
       tree: [{ path: GITHUB_DEPLOY_WORKFLOW_PATH, mode: "100644", type: "blob", content: "yaml" }],
     });
     expect(writes[1]!.body).toMatchObject({ parents: ["base-sha"] });
-    expect(writes[3]!.body).toMatchObject({ head: "qlik-forge/deploy-workflow-abcdef0", base: "main" });
+    expect(writes[3]!.body).toMatchObject({ head: "hypersmith/deploy-workflow-abcdef0", base: "main" });
     expect(writes[3]!.body.body).toContain("Merging this deploys nothing by itself");
   });
 
@@ -539,7 +539,7 @@ describe("the pull request with the workflow", () => {
       url: openPull.html_url,
     });
     expect(updated.writes.at(-1)!.call).toBe(
-      "PATCH git/refs/heads/qlik-forge/deploy-workflow-1111111",
+      "PATCH git/refs/heads/hypersmith/deploy-workflow-1111111",
     );
     expect(updated.writes[1]!.body).toMatchObject({ parents: ["pull-sha"] });
 
@@ -558,16 +558,16 @@ describe("the pull request with the workflow", () => {
     const pull = gitHubApi({ refuse: "POST pulls" });
     await expect(openWorkflowPullRequest(repository, "yaml", pull.gh)).rejects.toThrow();
     expect(pull.writes.at(-1)!.call).toBe(
-      "DELETE git/refs/heads/qlik-forge/deploy-workflow-abcdef0",
+      "DELETE git/refs/heads/hypersmith/deploy-workflow-abcdef0",
     );
   });
 
-  it("includes extraFiles such as qlik-forge.verify.json in the same setup PR", async () => {
+  it("includes extraFiles such as hypersmith.verify.json in the same setup PR", async () => {
     const { gh, writes } = gitHubApi();
     const verifyJson = '{\n  "app": "Sales",\n  "measures": []\n}\n';
     expect(
       await openWorkflowPullRequest(repository, "yaml", gh, {
-        extraFiles: [{ path: "qlik-forge.verify.json", content: verifyJson }],
+        extraFiles: [{ path: "hypersmith.verify.json", content: verifyJson }],
       }),
     ).toEqual({
       status: "opened",
@@ -577,10 +577,10 @@ describe("the pull request with the workflow", () => {
       base_tree: "base-tree",
       tree: [
         { path: GITHUB_DEPLOY_WORKFLOW_PATH, mode: "100644", type: "blob", content: "yaml" },
-        { path: "qlik-forge.verify.json", mode: "100644", type: "blob", content: verifyJson },
+        { path: "hypersmith.verify.json", mode: "100644", type: "blob", content: verifyJson },
       ],
     });
-    expect(writes[3]!.body.body).toContain("qlik-forge.verify.json");
+    expect(writes[3]!.body.body).toContain("hypersmith.verify.json");
     expect(writes[3]!.body.body).toContain("sandbox data verification");
   });
 });
