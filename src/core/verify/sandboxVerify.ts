@@ -57,7 +57,12 @@ import {
   applyDeclaredMeasureChange,
   loadVerifyChangeDeclaration,
 } from "./changes";
-import { openEngineEvalSession, type EngineEvalOptions, type EngineEvalSession } from "./engineEval";
+import {
+  openEngineEvalSession,
+  type EngineEvalOptions,
+  type EngineEvalSession,
+  type EngineVariable,
+} from "./engineEval";
 import {
   formatVerifySummaryMarkdown,
   type AppVerifyResult,
@@ -609,6 +614,7 @@ async function verifySingleApp(
           sandboxEngine,
           baselineEngine,
           onProgress: options.onProgress,
+          probeAlternatives: true,
         });
         if (contextFailure) {
           failures.push(contextFailure);
@@ -718,10 +724,11 @@ async function verifySingleApp(
 
 async function confirmAndLogEvalContext(options: {
   evalContext: VerifyEvalContext;
-  measures: Array<{ expression: string }>;
+  measures: Array<{ name?: string; expression: string }>;
   sandboxEngine?: EngineEvalSession;
   baselineEngine?: EngineEvalSession;
   onProgress?: (message: string) => void;
+  probeAlternatives?: boolean;
 }): Promise<string | undefined> {
   const engines = [
     options.sandboxEngine ? { label: "sandbox", engine: options.sandboxEngine } : undefined,
@@ -755,17 +762,44 @@ async function confirmAndLogEvalContext(options: {
       }
     }
 
+    const allVariables = engine.listVariables
+      ? await engine.listVariables().catch(() => [] as EngineVariable[])
+      : [];
+    if (allVariables.length > 0) {
+      options.onProgress?.(`KPI context all variables (${label}): ${allVariables.length} variable(s)`);
+      for (const variable of allVariables) {
+        const definition = (variable.definition ?? "").replace(/\s+/g, " ").trim() || "(no definition)";
+        const value = variable.value === undefined || variable.value === "" ? "(empty)" : variable.value;
+        options.onProgress?.(
+          `KPI context variable (${label}): ${variable.name}=${value} | ${definition}`,
+        );
+      }
+    }
+
     const resolved: Record<string, string> = {};
     const definitions: Record<string, string> = {};
     const pending = [...variableNames];
+    for (const variable of allVariables) {
+      resolved[variable.name] = variable.value ?? "";
+      if (variable.definition) {
+        definitions[variable.name] = variable.definition;
+        for (const nested of namedVariableRefs(variable.definition)) {
+          if (resolved[nested] === undefined && !pending.includes(nested)) {
+            pending.push(nested);
+          }
+        }
+      }
+    }
     for (let index = 0; index < pending.length; index += 1) {
       const name = pending[index]!;
-      if (resolved[name] !== undefined) {
+      if (resolved[name] !== undefined && definitions[name] !== undefined) {
         continue;
       }
-      const value = await engine.getVariableValue(name).catch(() => undefined);
-      resolved[name] = value ?? "";
-      if (engine.getVariableDefinition) {
+      if (resolved[name] === undefined) {
+        const value = await engine.getVariableValue(name).catch(() => undefined);
+        resolved[name] = value ?? "";
+      }
+      if (engine.getVariableDefinition && definitions[name] === undefined) {
         const definition = await engine.getVariableDefinition(name).catch(() => undefined);
         if (definition) {
           definitions[name] = definition;
@@ -776,17 +810,19 @@ async function confirmAndLogEvalContext(options: {
           }
         }
       }
+      const value = resolved[name];
       if (value && /^[A-Za-z_][\w]*$/.test(value) && resolved[value] === undefined && !pending.includes(value)) {
         pending.push(value);
       }
     }
     if (variableNames.length > 0) {
       const rendered = Object.entries(resolved)
+        .filter(([name]) => variableNames.includes(name) || pending.includes(name))
         .map(([name, value]) => `${name}=${value === "" ? "(empty)" : value}`)
         .join(", ");
       options.onProgress?.(`KPI context variables (${label}): ${rendered}`);
     }
-    if (Object.keys(definitions).length > 0) {
+    if (Object.keys(definitions).length > 0 && allVariables.length === 0) {
       const rendered = Object.entries(definitions)
         .map(([name, definition]) => `${name}: ${definition.replace(/\s+/g, " ").trim()}`)
         .join(" | ");
@@ -803,16 +839,153 @@ async function confirmAndLogEvalContext(options: {
       }
       options.onProgress?.(`KPI context Only() (${label}): ${onlyValues.join(", ")}`);
     }
-    const dropped = Object.entries(resolved)
-      .filter(([, value]) => isDroppedFilterValue(value))
-      .map(([name]) => name);
+    if (engine.listBookmarks) {
+      const bookmarks = await engine.listBookmarks().catch(() => []);
+      const rendered =
+        bookmarks.length === 0
+          ? "none"
+          : bookmarks.map((bookmark) => `${bookmark.title}${bookmark.isDefault ? " (default)" : ""}`).join(", ");
+      options.onProgress?.(`KPI context bookmarks (${label}): ${rendered}`);
+    }
+    const dropped = variableNames
+      .flatMap((name) => collectDroppedFilterNames(name, resolved, definitions))
+      .filter((name, index, names) => names.indexOf(name) === index);
     if (dropped.length > 0 && !failure) {
       failure = `KPI context dropped expression filters on the ${label} app: ${dropped.join(", ")} expanded to ${dropped
         .map((name) => `${name}=${resolved[name] || "(empty)"}`)
         .join(", ")} after ${options.evalContext.description}.`;
     }
+    if (options.probeAlternatives && label === "sandbox") {
+      await probeAlternativeContexts({
+        engine,
+        evalContext: options.evalContext,
+        measures: options.measures,
+        variables: allVariables,
+        onProgress: options.onProgress,
+      });
+    }
   }
   return failure;
+}
+
+function collectDroppedFilterNames(
+  name: string,
+  resolved: Record<string, string>,
+  definitions: Record<string, string>,
+  seen: Set<string> = new Set(),
+): string[] {
+  if (seen.has(name)) {
+    return [];
+  }
+  seen.add(name);
+  const dropped: string[] = [];
+  if (resolved[name] !== undefined && isDroppedFilterValue(resolved[name] ?? "")) {
+    dropped.push(name);
+  }
+  for (const nested of namedVariableRefs(definitions[name] ?? "")) {
+    dropped.push(...collectDroppedFilterNames(nested, resolved, definitions, seen));
+  }
+  const value = resolved[name];
+  if (value && resolved[value] !== undefined) {
+    dropped.push(...collectDroppedFilterNames(value, resolved, definitions, seen));
+  }
+  return dropped;
+}
+
+async function probeAlternativeContexts(options: {
+  engine: EngineEvalSession;
+  evalContext: VerifyEvalContext;
+  measures: Array<{ name?: string; expression: string }>;
+  variables: EngineVariable[];
+  onProgress?: (message: string) => void;
+}): Promise<void> {
+  const configured = options.evalContext.selections;
+  const fields = Object.keys(configured);
+  if (fields.length === 0) {
+    return;
+  }
+  const rangeField = fields.find((field) => /range/i.test(field));
+  const yearField = fields.find((field) => /year/i.test(field));
+  const monthField = fields.find((field) => /month/i.test(field));
+  const rangeValues = rangeField
+    ? [
+        ...new Set([
+          ...(configured[rangeField] ?? []),
+          ...(await options.engine.listFieldValues(rangeField).catch(() => [])),
+        ]),
+      ]
+    : [];
+  const candidates: Array<{ label: string; selections: Record<string, string[]> }> = [];
+  for (const value of rangeValues) {
+    candidates.push({
+      label: `${rangeField}=${value} with configured year/month`,
+      selections: { ...configured, [rangeField!]: [value] },
+    });
+  }
+  if (yearField || monthField) {
+    const withoutMonth = { ...configured };
+    if (monthField) {
+      delete withoutMonth[monthField];
+    }
+    candidates.push({ label: "configured range without month", selections: withoutMonth });
+    const withoutYear = { ...configured };
+    if (yearField) {
+      delete withoutYear[yearField];
+    }
+    candidates.push({ label: "configured range without year", selections: withoutYear });
+    const withoutYearMonth = { ...configured };
+    if (yearField) {
+      delete withoutYearMonth[yearField];
+    }
+    if (monthField) {
+      delete withoutYearMonth[monthField];
+    }
+    candidates.push({ label: "configured range without year and month", selections: withoutYearMonth });
+  }
+  candidates.push({ label: "no selections", selections: {} });
+
+  const probeVariables = [
+    ...new Set(
+      options.variables
+        .map((variable) => variable.name)
+        .filter((name) => /^vD_/i.test(name) || /SelectedRange|SelectedScale/i.test(name)),
+    ),
+  ];
+  const probeMeasures = options.measures.filter((measure) =>
+    /^(Net Sales|AC|Balance Check)$/i.test(measure.name ?? ""),
+  );
+  const measuresToProbe = probeMeasures.length > 0 ? probeMeasures : options.measures.slice(0, 2);
+
+  try {
+    for (const candidate of candidates) {
+      await options.engine.setContext({
+        ...(options.evalContext.bookmarkId ? { bookmarkId: options.evalContext.bookmarkId } : {}),
+        selections: candidate.selections,
+      });
+      const parts = [
+        Object.entries(candidate.selections)
+          .map(([field, values]) => `${field}=${values.join("|")}`)
+          .join(", ") || "none",
+      ];
+      for (const name of probeVariables) {
+        const value = await options.engine.getVariableValue(name).catch(() => undefined);
+        parts.push(`${name}=${value === undefined || value === "" ? "(empty)" : value}`);
+      }
+      for (const measure of measuresToProbe) {
+        const evaluated = await options.engine.evalMeasure(measure.expression).catch(() => undefined);
+        const text =
+          evaluated?.text ??
+          (evaluated?.numeric !== null && evaluated?.numeric !== undefined ? String(evaluated.numeric) : "(error)");
+        parts.push(`${measure.name ?? "measure"}=${text}`);
+      }
+      options.onProgress?.(`KPI context candidate (${candidate.label}): ${parts.join(" | ")}`);
+    }
+  } finally {
+    await options.engine.setContext({
+      ...(options.evalContext.bookmarkId ? { bookmarkId: options.evalContext.bookmarkId } : {}),
+      ...(Object.keys(configured).length > 0 ? { selections: configured } : {}),
+    });
+  }
 }
 
 function isDroppedFilterValue(value: string): boolean {

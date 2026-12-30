@@ -1585,6 +1585,92 @@ describe("verify-data metadata 404 fallbacks", () => {
     expect(report.apps[0]?.failures.join(" ")).toContain("vD_CM=>=<=");
   });
 
+  it("logs every app variable and probes alternate KPI contexts in one run", async () => {
+    const root = await mkdtemp(join(tmpdir(), "hypersmith-verify-engine-all-vars-"));
+    temps.push(root);
+    const src = join(root, "apps", "Sales", "src");
+    await mkdir(src, { recursive: true });
+    await mkdir(join(root, "qlik cloud"), { recursive: true });
+    await mkdir(join(root, ".hypersmith"), { recursive: true });
+    await cp(fixtureDir, src, { recursive: true });
+    await unlink(join(src, "script.qvs")).catch(() => undefined);
+    await unlink(join(src, "variables.json")).catch(() => undefined);
+    await writeFile(join(root, "qlik cloud", "Sales.app.qvs"), "LOAD 1 AS n AUTOGENERATE 1;\n", "utf8");
+    await writeFile(
+      join(root, ".hypersmith", "manifest.json"),
+      `${JSON.stringify({
+        version: 1,
+        defaults: { autoPublish: false },
+        apps: [
+          {
+            appId: "live-app-1",
+            appName: "Sales",
+            srcPath: "apps/Sales/src",
+            scriptPath: "qlik cloud/Sales.app.qvs",
+          },
+        ],
+      })}\n`,
+      "utf8",
+    );
+    await writeFile(
+      join(root, VERIFY_CONFIG_FILE),
+      `${JSON.stringify(
+        {
+          app: "Sales",
+          baselineAppId: "prod-base-1",
+          defaultSelections: {
+            "Select Range": ["CM"],
+            "Select Year": ["2026"],
+            "Select MonthNameLong": ["December"],
+          },
+          measures: [
+            {
+              name: "Net Sales",
+              expression: 'Sum({<Date={"$($(vD_SelectedRange))"}>} Amount)',
+              tolerancePct: 0,
+            },
+          ],
+        },
+        null,
+        2,
+      )}\n`,
+      "utf8",
+    );
+    const engine = await startEmptyHypercubeEngine({
+      measureValue: 42,
+      blankRangeVariables: true,
+      rangeValues: ["CM", "CY"],
+    });
+    const home = await mkdtemp(join(tmpdir(), "hypersmith-engine-all-vars-home-"));
+    temps.push(home);
+    await writeFile(
+      join(home, "contexts.yml"),
+      `current-context: local\ncontexts:\n  local:\n    server: http://127.0.0.1:${engine.port}\n    api-key: test-token\n`,
+      "utf8",
+    );
+    const progress: string[] = [];
+    const report = await verifySandboxData(
+      mockLifecycleCli({
+        evalImpl: () => ({ stdout: JSON.stringify([{ Amount: 42 }]) }),
+      }),
+      root,
+      {
+        env: { QLIK_BASELINE_APP_ID: "prod-base-1", QLIK_CLI_USER_HOME_DIR: home },
+        reloadOptions: { pollIntervalMs: 1, sleep: async () => undefined },
+        onProgress: (message) => progress.push(message),
+      },
+    );
+    await engine.close();
+    expect(report.passed).toBe(false);
+    expect(progress.some((line) => line.includes("KPI context all variables"))).toBe(true);
+    expect(progress.some((line) => line.includes("vD_CM=>=<=") && line.includes("$(vD_R(1))"))).toBe(true);
+    expect(progress.some((line) => line.includes("vD_R=") && line.includes("vD_R"))).toBe(true);
+    expect(progress.some((line) => line.includes("Select Range=CY"))).toBe(true);
+    expect(progress.some((line) => line.includes("configured range without month"))).toBe(true);
+    expect(progress.some((line) => line.includes("configured range without year and month"))).toBe(true);
+    expect(progress.some((line) => line.includes("KPI context candidate (no selections)"))).toBe(true);
+  });
+
   it("keeps an Engine error after selection context instead of passing a qlik app eval fallback", async () => {
     const root = await mkdtemp(join(tmpdir(), "hypersmith-verify-engine-context-error-"));
     temps.push(root);
@@ -2146,6 +2232,7 @@ async function startEmptyHypercubeEngine(
     dropSelections?: boolean;
     emptyVariables?: boolean;
     blankRangeVariables?: boolean;
+    rangeValues?: string[];
     tables?: Array<{ qName: string; qNoOfRows: number; qNoOfFields?: number; qNoOfKeyFields?: number }>;
   } = {},
 ): Promise<{
@@ -2232,13 +2319,26 @@ async function startEmptyHypercubeEngine(
               : message.method === "GetVariableByName"
                 ? { qReturn: { qHandle: 4 } }
               : message.method === "GetProperties" && message.handle === 4
-                ? { qProp: { qDefinition: variableName ? `=${variableName}` : "=1" } }
+                ? {
+                    qProp: {
+                      qDefinition:
+                        variableName === "vD_CM"
+                          ? "='$(vD_R(1))'"
+                          : variableName
+                            ? `=${variableName}`
+                            : "=1",
+                    },
+                  }
               : message.method === "SelectValues" || message.method === "ClearAll" || message.method === "ApplyBookmark"
                 ? { qReturn: true }
                 : message.method === "CreateSessionObject"
                   ? createdType === "CurrentSelection"
                     ? { qReturn: { qHandle: 5, qGenericId: "current-selection" } }
-                    : { qReturn: { qHandle: 2, qGenericId: "kpi-1" } }
+                    : createdType === "VariableList"
+                      ? { qReturn: { qHandle: 6, qGenericId: "variable-list" } }
+                      : createdType === "hypersmith-values"
+                        ? { qReturn: { qHandle: 7, qGenericId: "field-values" } }
+                        : { qReturn: { qHandle: 2, qGenericId: "kpi-1" } }
                   : message.method === "GetLayout" && message.handle === 4
                     ? {
                         qLayout: {
@@ -2253,6 +2353,31 @@ async function startEmptyHypercubeEngine(
                       }
                   : message.method === "GetLayout" && message.handle === 5
                     ? { qLayout: { qSelectionObject: { qSelections: currentSelections } } }
+                  : message.method === "GetLayout" && message.handle === 6
+                    ? {
+                        qLayout: {
+                          qVariableList: {
+                            qItems: [
+                              { qName: "vD_CM", qDefinition: "='$(vD_R(1))'" },
+                              { qName: "vD_R", qDefinition: "=vD_R" },
+                              { qName: "vD_SelectedRange", qDefinition: "=vD_CM" },
+                              { qName: "vD_CY", qDefinition: "='>=2026-01-01<=2026-12-31'" },
+                            ],
+                          },
+                        },
+                      }
+                  : message.method === "GetLayout" && message.handle === 7
+                    ? {
+                        qLayout: {
+                          qListObject: {
+                            qDataPages: [
+                              {
+                                qMatrix: (options.rangeValues ?? []).map((value) => [{ qText: value }]),
+                              },
+                            ],
+                          },
+                        },
+                      }
                   : message.method === "GetLayout"
                     ? visibleValue !== undefined
                       ? {
