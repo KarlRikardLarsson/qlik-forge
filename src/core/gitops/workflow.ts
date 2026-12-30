@@ -667,8 +667,7 @@ function renderVerifyRelevanceCheck(): string {
               listed=""
               while IFS="$(printf '\t')" read -r status path extra; do
                 [ -z "$path" ] && continue
-                listed="\${listed}\${path}
-"
+                listed="\${listed}\${path}"$'\\n'
                 for changed in "$path" "$extra"; do
                   [ -z "$changed" ] && continue
                   case "$changed" in
