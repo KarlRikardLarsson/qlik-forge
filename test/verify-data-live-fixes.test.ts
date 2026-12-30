@@ -13,7 +13,7 @@ import {
   parseDataFilesFromScript,
   resolveDataFileReferences,
 } from "../src/core/verify/dataFiles";
-import { expandDollarSignExpressions } from "../src/core/verify/variables";
+import { expandDollarSignExpressions, namedVariableRefs } from "../src/core/verify/variables";
 import { verifySandboxData } from "../src/core/verify/sandboxVerify";
 import { formatVerifySummaryMarkdown } from "../src/core/verify/summary";
 import { VERIFY_CONFIG_FILE } from "../src/core/verify/config";
@@ -233,6 +233,11 @@ describe("KPI n/a matches and evaluation errors", () => {
         vD_SelectedRange: ">=2026-12-01<=2026-12-31",
       }),
     ).toBe('Date={">=2026-12-01<=2026-12-31"}');
+  });
+
+  it("finds parameterized variable calls such as $(vD_R(1))", () => {
+    expect(namedVariableRefs("='$(vD_R(1))'")).toEqual(["vD_R"]);
+    expect(namedVariableRefs('Date={"$(vD_CM)"}')).toEqual(["vD_CM"]);
   });
 });
 

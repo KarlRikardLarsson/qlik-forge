@@ -734,6 +734,7 @@ async function confirmAndLogEvalContext(options: {
   const variableNames = [
     ...new Set(options.measures.flatMap((measure) => namedVariableRefs(measure.expression))),
   ];
+  let failure: string | undefined;
   for (const { label, engine } of engines) {
     if (Object.keys(options.evalContext.selections).length > 0 && engine.listCurrentSelections) {
       const current: Record<string, string[]> = await engine.listCurrentSelections().catch(() => ({}));
@@ -756,24 +757,27 @@ async function confirmAndLogEvalContext(options: {
 
     const resolved: Record<string, string> = {};
     const definitions: Record<string, string> = {};
-    for (const name of variableNames) {
+    const pending = [...variableNames];
+    for (let index = 0; index < pending.length; index += 1) {
+      const name = pending[index]!;
+      if (resolved[name] !== undefined) {
+        continue;
+      }
       const value = await engine.getVariableValue(name).catch(() => undefined);
       resolved[name] = value ?? "";
       if (engine.getVariableDefinition) {
         const definition = await engine.getVariableDefinition(name).catch(() => undefined);
         if (definition) {
           definitions[name] = definition;
-        }
-      }
-      if (value && /^[A-Za-z_][\w]*$/.test(value) && resolved[value] === undefined) {
-        const nested = await engine.getVariableValue(value).catch(() => undefined);
-        resolved[value] = nested ?? "";
-        if (engine.getVariableDefinition) {
-          const nestedDefinition = await engine.getVariableDefinition(value).catch(() => undefined);
-          if (nestedDefinition) {
-            definitions[value] = nestedDefinition;
+          for (const nested of namedVariableRefs(definition)) {
+            if (resolved[nested] === undefined && !pending.includes(nested)) {
+              pending.push(nested);
+            }
           }
         }
+      }
+      if (value && /^[A-Za-z_][\w]*$/.test(value) && resolved[value] === undefined && !pending.includes(value)) {
+        pending.push(value);
       }
     }
     if (variableNames.length > 0) {
@@ -802,13 +806,13 @@ async function confirmAndLogEvalContext(options: {
     const dropped = Object.entries(resolved)
       .filter(([, value]) => isDroppedFilterValue(value))
       .map(([name]) => name);
-    if (dropped.length > 0) {
-      return `KPI context dropped expression filters on the ${label} app: ${dropped.join(", ")} expanded to ${dropped
+    if (dropped.length > 0 && !failure) {
+      failure = `KPI context dropped expression filters on the ${label} app: ${dropped.join(", ")} expanded to ${dropped
         .map((name) => `${name}=${resolved[name] || "(empty)"}`)
         .join(", ")} after ${options.evalContext.description}.`;
     }
   }
-  return undefined;
+  return failure;
 }
 
 function isDroppedFilterValue(value: string): boolean {
