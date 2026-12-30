@@ -122,7 +122,7 @@ describe("DataFiles referenced by the load script", () => {
     ).toEqual(["KPI_Structure.xlsx", "folder/Other.qvd"]);
   });
 
-  it("resolves the customer app $(vXLSXfile($1)) pattern to KPI_Structure.xlsx", () => {
+  it("resolves a parameterized $(vXLSXfile($1)) pattern to KPI_Structure.xlsx", () => {
     expect(parseDataFilesFromScript(PARAMETERIZED_DATAFILES_SCRIPT)).toEqual(["KPI_Structure.xlsx"]);
     expect(resolveDataFileReferences(PARAMETERIZED_DATAFILES_SCRIPT)).toMatchObject({
       files: ["KPI_Structure.xlsx"],
@@ -382,7 +382,7 @@ describe("verify-data live tenant paths", () => {
     expect(report.markdown).toMatch(/KPI_Structure\.xlsx/);
   });
 
-  it("copies KPI_Structure.xlsx for the customer app parameterized path and does not look up $1.xlsx", async () => {
+  it("copies KPI_Structure.xlsx for a parameterized path and does not look up $1.xlsx", async () => {
     const root = await createWorkspace(PARAMETERIZED_DATAFILES_SCRIPT, [
       { name: "Revenue", expression: "Sum(Revenue)", tolerancePct: 0 },
     ]);
