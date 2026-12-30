@@ -2,8 +2,9 @@
 
 ## Unreleased
 
-- Let a pull request declare expected verify-data measure or anchor changes in `hypersmith.verify-changes.json` (or `qlik-forge.verify-changes.json`). Declared value changes are shown with before and after values and do not fail the check. Undeclared changes, evaluation errors, and model-health failures still fail. A declaration file that is unchanged from the pull request base is ignored, so it does not carry into later pull requests.
-- Skip the generated sandbox data verification job when a pull request only changes documentation. Any other changed file still runs the check, and the job log says why it ran or skipped.
+- Let a pull request declare expected verify-data measure or anchor changes in `hypersmith.verify-changes.json` (or `qlik-forge.verify-changes.json`). Set `id` to the pull request number so the declaration applies only to that pull request. A leftover file on `main` does not apply, and a later pull request can declare the same KPI again with its own `id`. Without `id`, only names added since the pull request base apply. A declaration waives only the difference from the baseline. min/max violations, the dimension cap, evaluation errors, and model-health failures still fail.
+- Skip the generated sandbox data verification job when a pull request only changes documentation. Renames are compared on both the old and new path, so moving a relevant file into `docs/` still runs the check. Any other changed file still runs the check, and the job log says why it ran or skipped.
+- Apply numeric KPI context selections as numbers, confirm that requested selections are actually in force, and fail when a `$(variable)` used by a measure expands empty. The job log prints the current selections and those variable values.
 - Allow `rowContextDimension` in the verify config so a blank grand-total measure can be compared per value of a configured field. The previous `Structure Line` fallback remains when the field is not configured.
 
 ## 0.23.0

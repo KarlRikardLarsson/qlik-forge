@@ -40,12 +40,49 @@ describe("verify-data declared changes", () => {
         deltaAbs: 1000,
         deltaPct: 100,
         rules: ["baseline"],
-        failures: ["drift"],
+        failures: ["Percent drift +100.00% exceeds tolerancePct (±0%)."],
       },
       new Set(["AC"]),
     );
     expect(failed.status).toBe("EXPECTED_CHANGE");
     expect(failed.passed).toBe(true);
+
+    const bounded = applyDeclaredMeasureChange(
+      {
+        name: "AC",
+        expression: "Sum(#Amount)",
+        passed: false,
+        status: "FAIL",
+        sandboxValue: 2000,
+        baselineValue: 1000,
+        deltaAbs: 1000,
+        deltaPct: 100,
+        rules: ["baseline", "<= 1,500"],
+        failures: [
+          "Percent drift +100.00% exceeds tolerancePct (±0%).",
+          "Sandbox value 2,000 exceeds max (1,500).",
+        ],
+      },
+      new Set(["AC"]),
+    );
+    expect(bounded.status).toBe("FAIL");
+    expect(bounded.passed).toBe(false);
+    expect(bounded.failures).toEqual(["Sandbox value 2,000 exceeds max (1,500)."]);
+
+    const capped = applyDeclaredMeasureChange(
+      {
+        name: "AC",
+        expression: "Sum(#Amount)",
+        passed: false,
+        status: "FAIL",
+        sandboxValue: null,
+        rules: [],
+        failures: ['Dimension "Region" exceeded the cap of 50 values.'],
+      },
+      new Set(["AC"]),
+    );
+    expect(capped.status).toBe("FAIL");
+    expect(capped.failures[0]).toContain("exceeded the cap");
 
     const errored = applyDeclaredMeasureChange(
       {
@@ -72,7 +109,7 @@ describe("verify-data declared changes", () => {
         sandboxValue: 2,
         baselineValue: 1,
         rules: [],
-        failures: ["drift"],
+        failures: ["Percent drift +100.00% exceeds tolerancePct (±0%)."],
       },
       new Set(["Sum(#Amount)"]),
     );
@@ -137,9 +174,48 @@ describe("verify-data declared changes", () => {
     execFileSync("git", ["-c", "user.email=test@example.com", "-c", "user.name=Test", "commit", "-m", "update"], {
       cwd: root,
     });
-    const active = await loadVerifyChangeDeclaration(root, { baseSha: base });
-    expect(active?.ignoredReason).toBeUndefined();
-    expect(active?.measures).toEqual(["AC", "BS"]);
+    const added = await loadVerifyChangeDeclaration(root, { baseSha: base });
+    expect(added?.ignoredReason).toBeUndefined();
+    expect(added?.measures).toEqual(["BS"]);
+  });
+
+  it("applies a declaration only to the pull request id that wrote it", async () => {
+    const root = await mkdtemp(join(tmpdir(), "hypersmith-changes-id-"));
+    temps.push(root);
+    await writeFile(
+      join(root, "qlik-forge.verify-changes.json"),
+      '{"id":"12","measures":["AC"]}\n',
+    );
+    execFileSync("git", ["init"], { cwd: root });
+    execFileSync("git", ["add", "qlik-forge.verify-changes.json"], { cwd: root });
+    execFileSync("git", ["-c", "user.email=test@example.com", "-c", "user.name=Test", "commit", "-m", "declare"], {
+      cwd: root,
+    });
+    const base = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
+
+    await writeFile(
+      join(root, "qlik-forge.verify-changes.json"),
+      '{"id":"12","measures":["AC","BS"]}\n',
+    );
+    execFileSync("git", ["add", "qlik-forge.verify-changes.json"], { cwd: root });
+    execFileSync("git", ["-c", "user.email=test@example.com", "-c", "user.name=Test", "commit", "-m", "stale"], {
+      cwd: root,
+    });
+    const stale = await loadVerifyChangeDeclaration(root, { baseSha: base, declarationId: "13" });
+    expect(stale?.ignoredReason).toContain('not this pull request (13)');
+    expect(stale?.measures).toEqual([]);
+
+    await writeFile(
+      join(root, "qlik-forge.verify-changes.json"),
+      '{"id":"13","measures":["AC"]}\n',
+    );
+    execFileSync("git", ["add", "qlik-forge.verify-changes.json"], { cwd: root });
+    execFileSync("git", ["-c", "user.email=test@example.com", "-c", "user.name=Test", "commit", "-m", "again"], {
+      cwd: root,
+    });
+    const current = await loadVerifyChangeDeclaration(root, { baseSha: base, declarationId: "13" });
+    expect(current?.ignoredReason).toBeUndefined();
+    expect(current?.measures).toEqual(["AC"]);
   });
 
   it("passes a declared KPI change and still fails an undeclared one", async () => {

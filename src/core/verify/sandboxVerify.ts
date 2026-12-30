@@ -137,8 +137,13 @@ async function runVerifySandboxData(
 ): Promise<VerifyDataReport> {
   const tracedCli = withCliProgress(cli, options.onProgress);
   const loaded = await loadVerifyConfig(workspaceRoot, options.configPath);
+  const envForDeclaration = options.env ?? process.env;
   const declaration = await loadVerifyChangeDeclaration(workspaceRoot, {
-    baseSha: options.changesBaseSha ?? options.env?.VERIFY_CHANGES_BASE_SHA ?? process.env.VERIFY_CHANGES_BASE_SHA,
+    baseSha: options.changesBaseSha ?? envForDeclaration.VERIFY_CHANGES_BASE_SHA,
+    declarationId:
+      envForDeclaration.VERIFY_CHANGES_ID ??
+      envForDeclaration.GITHUB_PR_NUMBER ??
+      envForDeclaration.VERIFY_CHANGES_PR,
   });
   if (declaration?.ignoredReason) {
     options.onProgress?.(declaration.ignoredReason);
@@ -598,6 +603,16 @@ async function verifySingleApp(
             ...(Object.keys(evalContext.selections).length > 0 ? { selections: evalContext.selections } : {}),
           });
         }
+        const contextFailure = await confirmAndLogEvalContext({
+          evalContext,
+          measures: config.measures,
+          sandboxEngine,
+          baselineEngine,
+          onProgress: options.onProgress,
+        });
+        if (contextFailure) {
+          failures.push(contextFailure);
+        }
         for (const measureConfig of config.measures) {
           const evaluated = await evaluateConfiguredMeasure(
             cli,
@@ -699,6 +714,69 @@ async function verifySingleApp(
     ...(declaration?.ignoredReason ? { declaredChangesIgnored: declaration.ignoredReason } : {}),
     failures,
   };
+}
+
+async function confirmAndLogEvalContext(options: {
+  evalContext: VerifyEvalContext;
+  measures: Array<{ expression: string }>;
+  sandboxEngine?: EngineEvalSession;
+  baselineEngine?: EngineEvalSession;
+  onProgress?: (message: string) => void;
+}): Promise<string | undefined> {
+  const engines = [
+    options.sandboxEngine ? { label: "sandbox", engine: options.sandboxEngine } : undefined,
+    options.baselineEngine ? { label: "baseline", engine: options.baselineEngine } : undefined,
+  ].filter((entry): entry is { label: string; engine: EngineEvalSession } => Boolean(entry));
+  if (engines.length === 0) {
+    return undefined;
+  }
+
+  const variableNames = [
+    ...new Set(options.measures.flatMap((measure) => namedVariableRefs(measure.expression))),
+  ];
+  for (const { label, engine } of engines) {
+    if (Object.keys(options.evalContext.selections).length > 0 && engine.listCurrentSelections) {
+      const current: Record<string, string[]> = await engine.listCurrentSelections().catch(() => ({}));
+      const currentText = Object.entries(current)
+        .map(([field, values]) => `${field}=${values.join("|") || "(none)"}`)
+        .join(", ");
+      options.onProgress?.(
+        `KPI context selections (${label}): ${currentText || "none"}`,
+      );
+      for (const [field, requested] of Object.entries(options.evalContext.selections)) {
+        const selected = current[field] ?? [];
+        const missing = requested.filter(
+          (value) => !selected.some((actual) => actual === value || actual === String(Number(value))),
+        );
+        if (missing.length > 0) {
+          return `KPI context did not apply on the ${label} app: ${field}=${requested.join("|")} was requested, but the current selection is ${selected.join("|") || "empty"}.`;
+        }
+      }
+    }
+
+    const resolved: Record<string, string> = {};
+    for (const name of variableNames) {
+      const value = await engine.getVariableValue(name).catch(() => undefined);
+      resolved[name] = value ?? "";
+      if (value && /^[A-Za-z_][\w]*$/.test(value) && resolved[value] === undefined) {
+        const nested = await engine.getVariableValue(value).catch(() => undefined);
+        resolved[value] = nested ?? "";
+      }
+    }
+    if (variableNames.length > 0) {
+      const rendered = Object.entries(resolved)
+        .map(([name, value]) => `${name}=${value === "" ? "(empty)" : value}`)
+        .join(", ");
+      options.onProgress?.(`KPI context variables (${label}): ${rendered}`);
+    }
+    const empty = Object.entries(resolved)
+      .filter(([, value]) => value.trim() === "" || value === "-" || value === "NaN")
+      .map(([name]) => name);
+    if (empty.length > 0) {
+      return `KPI context dropped expression filters on the ${label} app: ${empty.join(", ")} expanded empty after ${options.evalContext.description}.`;
+    }
+  }
+  return undefined;
 }
 
 function makeTempSandboxName(appName: string): string {

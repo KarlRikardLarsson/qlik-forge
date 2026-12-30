@@ -1365,6 +1365,148 @@ describe("verify-data metadata 404 fallbacks", () => {
     expect(engine.selectionsApplied()).toContainEqual({ field: "Select Range", value: "CM" });
   });
 
+  it("fails when the KPI context selections do not stick", async () => {
+    const root = await mkdtemp(join(tmpdir(), "hypersmith-verify-engine-context-drop-"));
+    temps.push(root);
+    const src = join(root, "apps", "Sales", "src");
+    await mkdir(src, { recursive: true });
+    await mkdir(join(root, "qlik cloud"), { recursive: true });
+    await mkdir(join(root, ".hypersmith"), { recursive: true });
+    await cp(fixtureDir, src, { recursive: true });
+    await unlink(join(src, "script.qvs")).catch(() => undefined);
+    await unlink(join(src, "variables.json")).catch(() => undefined);
+    await writeFile(join(root, "qlik cloud", "Sales.app.qvs"), "LOAD 1 AS n AUTOGENERATE 1;\n", "utf8");
+    await writeFile(
+      join(root, ".hypersmith", "manifest.json"),
+      `${JSON.stringify({
+        version: 1,
+        defaults: { autoPublish: false },
+        apps: [
+          {
+            appId: "live-app-1",
+            appName: "Sales",
+            srcPath: "apps/Sales/src",
+            scriptPath: "qlik cloud/Sales.app.qvs",
+          },
+        ],
+      })}\n`,
+      "utf8",
+    );
+    await writeFile(
+      join(root, VERIFY_CONFIG_FILE),
+      `${JSON.stringify(
+        {
+          app: "Sales",
+          baselineAppId: "prod-base-1",
+          defaultSelections: { "Select Year": ["2026"] },
+          measures: [{ name: "Revenue", expression: "Sum(Amount)", tolerancePct: 0 }],
+        },
+        null,
+        2,
+      )}\n`,
+      "utf8",
+    );
+    const engine = await startEmptyHypercubeEngine({
+      measureValue: 42,
+      dropSelections: true,
+    });
+    const home = await mkdtemp(join(tmpdir(), "hypersmith-engine-context-drop-home-"));
+    temps.push(home);
+    await writeFile(
+      join(home, "contexts.yml"),
+      `current-context: local\ncontexts:\n  local:\n    server: http://127.0.0.1:${engine.port}\n    api-key: test-token\n`,
+      "utf8",
+    );
+    const report = await verifySandboxData(
+      mockLifecycleCli({
+        evalImpl: () => ({ stdout: JSON.stringify([{ "Sum(Amount)": 42 }]) }),
+      }),
+      root,
+      {
+        env: { QLIK_BASELINE_APP_ID: "prod-base-1", QLIK_CLI_USER_HOME_DIR: home },
+        reloadOptions: { pollIntervalMs: 1, sleep: async () => undefined },
+      },
+    );
+    await engine.close();
+    expect(report.passed).toBe(false);
+    expect(report.apps[0]?.failures.join(" ")).toContain("KPI context did not apply");
+    expect(report.apps[0]?.failures.join(" ")).toContain("Select Year=2026");
+  });
+
+  it("fails when a measure variable expands empty after context is applied", async () => {
+    const root = await mkdtemp(join(tmpdir(), "hypersmith-verify-engine-empty-var-"));
+    temps.push(root);
+    const src = join(root, "apps", "Sales", "src");
+    await mkdir(src, { recursive: true });
+    await mkdir(join(root, "qlik cloud"), { recursive: true });
+    await mkdir(join(root, ".hypersmith"), { recursive: true });
+    await cp(fixtureDir, src, { recursive: true });
+    await unlink(join(src, "script.qvs")).catch(() => undefined);
+    await unlink(join(src, "variables.json")).catch(() => undefined);
+    await writeFile(join(root, "qlik cloud", "Sales.app.qvs"), "LOAD 1 AS n AUTOGENERATE 1;\n", "utf8");
+    await writeFile(
+      join(root, ".hypersmith", "manifest.json"),
+      `${JSON.stringify({
+        version: 1,
+        defaults: { autoPublish: false },
+        apps: [
+          {
+            appId: "live-app-1",
+            appName: "Sales",
+            srcPath: "apps/Sales/src",
+            scriptPath: "qlik cloud/Sales.app.qvs",
+          },
+        ],
+      })}\n`,
+      "utf8",
+    );
+    await writeFile(
+      join(root, VERIFY_CONFIG_FILE),
+      `${JSON.stringify(
+        {
+          app: "Sales",
+          baselineAppId: "prod-base-1",
+          defaultSelections: { "Select Range": ["CM"] },
+          measures: [
+            {
+              name: "AC",
+              expression: 'Sum({<Date={"$($(vD_SelectedRange))"}>} Amount)',
+              tolerancePct: 0,
+            },
+          ],
+        },
+        null,
+        2,
+      )}\n`,
+      "utf8",
+    );
+    const engine = await startEmptyHypercubeEngine({
+      measureValue: 42,
+      emptyVariables: true,
+    });
+    const home = await mkdtemp(join(tmpdir(), "hypersmith-engine-empty-var-home-"));
+    temps.push(home);
+    await writeFile(
+      join(home, "contexts.yml"),
+      `current-context: local\ncontexts:\n  local:\n    server: http://127.0.0.1:${engine.port}\n    api-key: test-token\n`,
+      "utf8",
+    );
+    const report = await verifySandboxData(
+      mockLifecycleCli({
+        evalImpl: () => ({ stdout: JSON.stringify([{ Amount: 42 }]) }),
+      }),
+      root,
+      {
+        env: { QLIK_BASELINE_APP_ID: "prod-base-1", QLIK_CLI_USER_HOME_DIR: home },
+        reloadOptions: { pollIntervalMs: 1, sleep: async () => undefined },
+      },
+    );
+    await engine.close();
+    expect(report.passed).toBe(false);
+    expect(report.apps[0]?.failures.join(" ")).toContain("expanded empty");
+    expect(report.apps[0]?.failures.join(" ")).toContain("vD_SelectedRange");
+  });
+
   it("keeps an Engine error after selection context instead of passing a qlik app eval fallback", async () => {
     const root = await mkdtemp(join(tmpdir(), "hypersmith-verify-engine-context-error-"));
     temps.push(root);
@@ -1923,6 +2065,8 @@ async function startEmptyHypercubeEngine(
     nullKeysCell?: boolean;
     measureValue?: number;
     requireSelection?: { field: string; value: string };
+    dropSelections?: boolean;
+    emptyVariables?: boolean;
     tables?: Array<{ qName: string; qNoOfRows: number; qNoOfFields?: number; qNoOfKeyFields?: number }>;
   } = {},
 ): Promise<{
@@ -1934,6 +2078,7 @@ async function startEmptyHypercubeEngine(
   const sockets = new Set<Socket>();
   const applied: Array<{ field: string; value: string }> = [];
   let selectedField = "";
+  let variableName = "";
   server.on("upgrade", (request, socket) => {
     const conn = socket as Socket;
     sockets.add(conn);
@@ -1954,13 +2099,20 @@ async function startEmptyHypercubeEngine(
         buffer = buffer.subarray(frame.bytes);
         const message = JSON.parse(frame.payload.toString("utf8")) as {
           id: number;
+          handle?: number;
           method: string;
           params?: unknown[];
         };
         if (message.method === "GetField") {
           selectedField = String(message.params?.[0] ?? "");
         }
-        if (message.method === "SelectValues") {
+        if (message.method === "GetVariableByName") {
+          variableName = String(message.params?.[0] ?? "");
+        }
+        if (message.method === "ClearAll") {
+          applied.length = 0;
+        }
+        if (message.method === "SelectValues" && !options.dropSelections) {
           const values = Array.isArray(message.params?.[0]) ? message.params[0] : [];
           for (const entry of values) {
             const text =
@@ -1979,15 +2131,37 @@ async function startEmptyHypercubeEngine(
               item.field === options.requireSelection?.field && item.value === options.requireSelection.value,
           );
         const visibleValue = selectionReady ? options.measureValue : undefined;
+        const createdType =
+          message.method === "CreateSessionObject"
+            ? String(
+                message.params?.[0] && typeof message.params[0] === "object" && "qInfo" in message.params[0]
+                  ? ((message.params[0] as { qInfo?: { qType?: string } }).qInfo?.qType ?? "")
+                  : "",
+              )
+            : "";
+        const currentSelections = Object.entries(
+          applied.reduce<Record<string, string[]>>((groups, item) => {
+            groups[item.field] = [...(groups[item.field] ?? []), item.value];
+            return groups;
+          }, {}),
+        ).map(([field, values]) => ({ qField: field, qSelected: [...new Set(values)].join(", ") }));
         const result =
           message.method === "OpenDoc"
             ? { qReturn: { qHandle: 1 } }
             : message.method === "GetField"
               ? { qReturn: { qHandle: 3 } }
+              : message.method === "GetVariableByName"
+                ? { qReturn: { qHandle: 4 } }
               : message.method === "SelectValues" || message.method === "ClearAll" || message.method === "ApplyBookmark"
                 ? { qReturn: true }
                 : message.method === "CreateSessionObject"
-                  ? { qReturn: { qHandle: 2, qGenericId: "kpi-1" } }
+                  ? createdType === "CurrentSelection"
+                    ? { qReturn: { qHandle: 5, qGenericId: "current-selection" } }
+                    : { qReturn: { qHandle: 2, qGenericId: "kpi-1" } }
+                  : message.method === "GetLayout" && message.handle === 4
+                    ? { qLayout: { qText: options.emptyVariables ? "" : variableName ? `mock-${variableName}` : "mock-variable" } }
+                  : message.method === "GetLayout" && message.handle === 5
+                    ? { qLayout: { qSelectionObject: { qSelections: currentSelections } } }
                   : message.method === "GetLayout"
                     ? visibleValue !== undefined
                       ? {
