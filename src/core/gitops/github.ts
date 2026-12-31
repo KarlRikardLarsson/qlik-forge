@@ -40,6 +40,8 @@ export interface GitHubRepository {
   defaultBranch?: string;
   /** Names of the Actions secrets. GitHub never returns their values. */
   secretNames: string[];
+  /** Names of the Actions variables. */
+  variableNames?: string[];
 }
 
 const runGitHubCli = (args: string[], input: string | undefined, timeout: number): Promise<GitHubCliResult> =>
@@ -115,11 +117,19 @@ export async function readGitHubRepository(
     ["api", `repos/${name}/actions/secrets?per_page=100`],
     name,
   );
+  const variables = await ghOutput(
+    gh,
+    ["api", `repos/${name}/actions/variables?per_page=100`],
+    name,
+  );
   return {
     name,
     defaultBranch: readString(repository, ["default_branch"]),
     secretNames: asArray(asRecord(extractJsonPayload(secrets))?.secrets).flatMap(
       (secret) => readString(asRecord(secret), ["name"]) ?? [],
+    ),
+    variableNames: asArray(asRecord(extractJsonPayload(variables))?.variables).flatMap(
+      (variable) => readString(asRecord(variable), ["name"]) ?? [],
     ),
   };
 }
@@ -137,6 +147,23 @@ export async function setGitHubSecret(
       `GitHub did not save ${name}: ${firstLine(result.stderr) || `gh exited with ${result.exitCode}`}`,
     );
   }
+}
+
+/** Names of secrets and variables on the repository. Never reads secret values. */
+export async function listGitHubCredentialNames(
+  gh: GitHubCli,
+  repository: string,
+): Promise<{ secretNames: string[]; variableNames: string[] }> {
+  const secrets = await ghOutput(gh, ["api", `repos/${repository}/actions/secrets?per_page=100`], repository);
+  const variables = await ghOutput(gh, ["api", `repos/${repository}/actions/variables?per_page=100`], repository);
+  return {
+    secretNames: asArray(asRecord(extractJsonPayload(secrets))?.secrets).flatMap(
+      (secret) => readString(asRecord(secret), ["name"]) ?? [],
+    ),
+    variableNames: asArray(asRecord(extractJsonPayload(variables))?.variables).flatMap(
+      (variable) => readString(asRecord(variable), ["name"]) ?? [],
+    ),
+  };
 }
 
 /** Undefined when the repository does not have the variable. */

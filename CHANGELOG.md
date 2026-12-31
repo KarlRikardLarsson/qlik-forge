@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Open the tenant API keys page after the tenant URL, pick up a copied Qlik API key from the clipboard, validate it, and warn when it expires in less than 90 days. Remind when the current key expires within 7 days, and renew into the same context. **Switch Tenant** lists host and expiry.
+- Set up GitHub Actions with an M2M client: tenant admins create the client; others copy a request and paste the client ID and secret. Save `QLIK_TENANT_URL` and `QLIK_OAUTH_CLIENT_ID` as repository variables and `QLIK_OAUTH_CLIENT_SECRET` as a secret, then verify the client credentials grant.
+
 ## 0.25.0
 
 - Add a first-run E2E journey that starts with an empty home and no `qlik` on `PATH`. CI fails if first-run steps, prompts, time to first Safe Build, or dead ends get worse than the recorded baseline. ([#1](https://github.com/KarlRikardLarsson/qlik-forge/pull/1))

@@ -10,7 +10,7 @@ A new colleague installs the packaged extension on an empty computer, with no ql
 
 ## How to get to it (user POV)
 
-Install Hypersmith, open a folder, open the Hypersmith view, connect a tenant, download an app, edit a measure, and Safe Build.
+Install Hypersmith, open a folder, open the Hypersmith view, connect a tenant with clipboard pickup of the API key, download an app, edit a measure, and Safe Build.
 
 ## Driving it with verify.mjs
 

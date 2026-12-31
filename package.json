@@ -517,7 +517,7 @@
           {
             "id": "hypersmith.getStarted.connect",
             "title": "Connect a tenant",
-            "description": "Open the Hypersmith view and run Get started. Install qlik-cli if asked, then paste your tenant URL and API key.\n[Get started](command:hypersmith.getStarted)",
+            "description": "Open the Hypersmith view and run Get started. Install qlik-cli if asked, then enter your tenant URL, generate an API key, and copy it.\n[Get started](command:hypersmith.getStarted)",
             "completionEvents": ["onCommand:hypersmith.connectTenant", "onCommand:hypersmith.getStarted"]
           },
           {

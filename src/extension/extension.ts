@@ -3,6 +3,7 @@ import * as vscode from "vscode";
 import { writeLaunchers } from "../core/agents/launcher";
 import { AppChecks } from "./checks";
 import { registerCommands } from "./commands";
+import { offerRenewOnUnauthorized, remindIfExpiring } from "./keyExpiry";
 import { disposeComparisons } from "./compare";
 import { LEGACY_SECTION, readConfig } from "./config";
 import { replaceQlikForge } from "./replaceQlikForge";
@@ -110,6 +111,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   });
   await vscode.commands.executeCommand("setContext", "hypersmith.hasDataProducts", false);
   await Promise.all([installCommandLine(context, session), refreshAll()]);
+  session.renewOnUnauthorized = (error) => offerRenewOnUnauthorized(session, refreshAll, error);
+  void remindIfExpiring(session, refreshAll);
 }
 
 /** Makes hypersmith available to agents: in new terminals by name, and elsewhere in ~/.hypersmith/bin. */

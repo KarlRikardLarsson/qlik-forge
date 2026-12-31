@@ -49,6 +49,8 @@ if (command === "repo") {
   save();
 } else if (/\/actions\/secrets/.test(target)) {
   print({ secrets: Object.keys(state.secrets).map((entry) => ({ name: entry })) });
+} else if (/\/actions\/variables(\?|$)/.test(target)) {
+  print({ variables: Object.keys(state.variables).map((entry) => ({ name: entry })) });
 } else if (/\/actions\/variables\//.test(target)) {
   const variable = target.split("/").at(-1);
   if (!(variable in state.variables)) missing();

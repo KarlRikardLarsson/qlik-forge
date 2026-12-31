@@ -26,6 +26,7 @@ import { deployClientSignIn, type DeployClientSession, type SignInDeployClient }
 import { findLicenseProblem } from "./deployLicense";
 import {
   defaultGitHubCli,
+  listGitHubCredentialNames,
   readGitHubRepository,
   readGitHubVariable,
   setGitHubSecret,
@@ -33,7 +34,7 @@ import {
   type GitHubCli,
   type GitHubRepository,
 } from "./github";
-import { requiredGitHubSecrets } from "./workflow";
+import { legacyOauthSecretNames, requiredGitHubSecrets, requiredGitHubVariables } from "./workflow";
 
 /** What the setup will do. Making a plan changes nothing. */
 export interface DeploySetupPlan {
@@ -130,7 +131,12 @@ export async function planDeploySetup(
   const repository = await readGitHubRepository(root, gh);
   const pinned = pinContext(cli, context.name);
   const { isKnown, ...client } = await planClient(pinned, host, repository.name, gh);
-  if (!isKnown && requiredGitHubSecrets("oauth").some((name) => repository.secretNames.includes(name))) {
+  if (
+    !isKnown &&
+    [...legacyOauthSecretNames(), ...requiredGitHubVariables("oauth")].some(
+      (name) => repository.secretNames.includes(name) || (repository.variableNames ?? []).includes(name),
+    )
+  ) {
     throw new WrongFolderError(
       `${repository.name} already has Qlik secrets that Hypersmith did not create for ${host}, so it probably deploys to another tenant.`,
       `To move this repository to ${host} anyway, first delete its secrets that start with QLIK_ on GitHub.`,
@@ -258,12 +264,21 @@ export async function runDeploySetup(
       }
     }
 
-    progress(`Saving secrets in ${plan.repository.name}`);
-    const values = [plan.tenantUrl, client.clientId, client.secret];
-    for (const [index, name] of requiredGitHubSecrets("oauth").entries()) {
-      await setGitHubSecret(gh, plan.repository.name, name, values[index]!);
+    progress(`Saving credentials in ${plan.repository.name}`);
+    const variables = [plan.tenantUrl, client.clientId];
+    for (const [index, name] of requiredGitHubVariables("oauth").entries()) {
+      const saved = await setGitHubVariable(gh, plan.repository.name, name, variables[index]!);
+      if (!saved) {
+        throw new HypersmithError("GITHUB_VARIABLE_FAILED", `GitHub did not save the variable ${name}.`);
+      }
       done.push(`saved ${name}`);
     }
+    await setGitHubSecret(gh, plan.repository.name, requiredGitHubSecrets("oauth")[0]!, client.secret);
+    done.push(`saved ${requiredGitHubSecrets("oauth")[0]}`);
+
+    progress("Checking that GitHub can sign in with the client");
+    await retry(sleep, () => signIn(plan.tenantUrl, client.clientId, client.secret));
+    problems.push(...(await missingGitHubCredentials(gh, plan.repository.name)));
 
     // GitHub now has the new secret, so nothing uses its earlier one.
     for (const hint of plan.replacedSecrets) {
@@ -374,6 +389,36 @@ async function planAccess(
     warnings,
     noneFound: !local.some(({ appId }) => cloudApps.has(appId)),
   };
+}
+
+async function missingGitHubCredentials(gh: GitHubCli, repository: string): Promise<string[]> {
+  try {
+    const stored = await listGitHubCredentialNames(gh, repository);
+    return [
+      ...requiredGitHubVariables("oauth").filter((name) => !stored.variableNames.includes(name)),
+      ...requiredGitHubSecrets("oauth").filter((name) => !stored.secretNames.includes(name)),
+    ].map((name) => `GitHub is missing ${name}. Run Create GitHub Integration again.`);
+  } catch (error) {
+    return [`Could not check GitHub credentials: ${errorMessage(error)}`];
+  }
+}
+
+/** Writes credentials an admin created, then checks that the client can sign in. */
+export async function savePastedGitHubCredentials(
+  tenantUrl: string,
+  repository: string,
+  clientId: string,
+  clientSecret: string,
+  deps: DeploySetupDeps = {},
+): Promise<string[]> {
+  const gh = deps.gh ?? defaultGitHubCli;
+  const signIn = deps.signIn ?? deployClientSignIn();
+  const sleep = deps.sleep ?? defaultSleep;
+  await setGitHubVariable(gh, repository, "QLIK_TENANT_URL", tenantUrl);
+  await setGitHubVariable(gh, repository, "QLIK_OAUTH_CLIENT_ID", clientId);
+  await setGitHubSecret(gh, repository, "QLIK_OAUTH_CLIENT_SECRET", clientSecret);
+  await retry(sleep, () => signIn(tenantUrl, clientId, clientSecret));
+  return missingGitHubCredentials(gh, repository);
 }
 
 async function findClosedApps(

@@ -9,13 +9,16 @@ import {
   withCurrentClient,
   withSpaces,
   WrongFolderError,
+  savePastedGitHubCredentials,
   type DeploySetupPlan,
 } from "../core/gitops/deploySetup";
 import { readGitHubRepository, type GitHubRepository } from "../core/gitops/github";
 import {
   GITHUB_DEPLOY_WORKFLOW_PATH,
   generateGitHubDeployWorkflow,
+  legacyOauthSecretNames,
   requiredGitHubSecrets,
+  requiredGitHubVariables,
   type GitHubDeployAuthMode,
 } from "../core/gitops/workflow";
 import {
@@ -28,6 +31,7 @@ import { discoverDownloadedApps } from "../core/layout/manifest";
 import { getGitStatusForPaths } from "../core/unbuild/gitCheck";
 import { verifyConfigFile } from "../core/verify/config";
 import { initVerifyConfig } from "../core/verify/init";
+import { findAdminContexts } from "../core/context/adminContext";
 import { askForRightFolder, WITHOUT_GITHUB, type AsAdmin } from "./adminContext";
 import { withGitHub } from "./gitHubAccess";
 import { bullets, withProgress } from "./progress";
@@ -71,6 +75,11 @@ export async function setUpGitHubDeploy(
   if (!(await confirmTenant())) {
     return;
   }
+  const found = await findAdminContexts(session.cli()).catch(() => undefined);
+  if (found && found.admins[0] !== found.active && found.admins.length === 0) {
+    await offerPastedCredentials(session, root, forgeVersion, `${found.active} is not a tenant admin's login.`);
+    return;
+  }
   await withAdmin(
     "Create GitHub Integration",
     async (contextName) => {
@@ -78,13 +87,18 @@ export async function setUpGitHubDeploy(
     },
     [
       {
+        label: "Paste client ID and secret",
+        detail: "A tenant admin creates the OAuth client and sends you the credentials",
+        run: () => offerPastedCredentials(session, root, forgeVersion),
+      },
+      {
         label: WORKFLOW_ONLY,
-        detail: "Opens a pull request with the latest workflow. The secrets on GitHub stay as they are.",
+        detail: "Opens a pull request with the latest workflow. The credentials on GitHub stay as they are.",
         run: () => updateWorkflow(session, root, forgeVersion),
       },
       {
         label: MANUAL,
-        detail: "Writes the workflow file, and names the GitHub secrets that you add yourself",
+        detail: "Writes the workflow file, and names the GitHub credentials that you add yourself",
         run: () => writeWorkflowByHand(session, root, forgeVersion),
       },
     ],
@@ -452,19 +466,26 @@ async function confirmPlan(plan: DeploySetupPlan, canDoByHand: boolean): Promise
 }
 
 function replacedGitHubSecrets({ repository }: OnGitHub): string[] {
-  return requiredGitHubSecrets("oauth").filter((name) => repository.secretNames.includes(name));
+  return [...requiredGitHubVariables("oauth"), ...requiredGitHubSecrets("oauth"), ...legacyOauthSecretNames()].filter(
+    (name, index, all) =>
+      all.indexOf(name) === index &&
+      (repository.secretNames.includes(name) || (repository.variableNames ?? []).includes(name)),
+  );
 }
 
-/** Whether the repository has all the secrets. GitHub does not tell for which tenant. */
+/** Whether the repository has the OAuth credentials. GitHub does not tell for which tenant. */
 function isConnected(plan: OnGitHub): boolean {
-  return replacedGitHubSecrets(plan).length === requiredGitHubSecrets("oauth").length;
+  const secrets = plan.repository.secretNames;
+  const variables = plan.repository.variableNames ?? [];
+  const has = (name: string) => secrets.includes(name) || variables.includes(name);
+  return has("QLIK_OAUTH_CLIENT_SECRET") && has("QLIK_TENANT_URL") && has("QLIK_OAUTH_CLIENT_ID");
 }
 
 /** What the setup changes on GitHub, for a confirmation. */
 function gitHubSteps(plan: DeploySetupPlan): string[] {
   const replaced = replacedGitHubSecrets(plan);
   return [
-    `Save ${requiredGitHubSecrets("oauth").join(", ")}.${replaced.length > 0 ? ` This replaces ${replaced.join(", ")}.` : ""}`,
+    `Save variables ${requiredGitHubVariables("oauth").join(", ")} and secret ${requiredGitHubSecrets("oauth").join(", ")}.${replaced.length > 0 ? ` This replaces ${replaced.join(", ")}.` : ""}`,
     `Open a pull request that adds only ${GITHUB_DEPLOY_WORKFLOW_PATH}. Nothing deploys before you merge it.`,
     `Everyone who can push to the repository can use this access${isSharedClient(plan.clientName) ? ", which includes every space that the client is in" : ""}.`,
   ];
@@ -498,8 +519,8 @@ async function handleBlocked(
   /** Create Both, which goes on without GitHub instead of by hand. */
   isBoth: boolean,
 ): Promise<void> {
-  if (error instanceof NotTenantAdminError && root && !isBoth) {
-    await offerManualSetup(session, root, forgeVersion, error.message);
+  if (error instanceof NotTenantAdminError && root) {
+    await offerPastedCredentials(session, root, forgeVersion, error.message);
     return;
   }
   if (error instanceof WrongFolderError) {
@@ -507,6 +528,69 @@ async function handleBlocked(
     return;
   }
   session.showError(error);
+}
+
+const PASTE = "Paste client ID and secret";
+
+/** Non-admin path: copy a request for the admin, then write the credentials they send. */
+async function offerPastedCredentials(
+  session: Session,
+  root: string,
+  forgeVersion: string,
+  reason?: string,
+): Promise<void> {
+  const tenant = session.tenant();
+  const host = tenant?.server ? new URL(tenant.server).host : "your tenant";
+  const request = `Please create a machine-to-machine OAuth client in ${host} for GitHub Actions. Give its bot user access to the spaces this repository deploys to, assign a Professional license, and send me the client ID and client secret. I will store the secret only in GitHub.`;
+  await vscode.env.clipboard.writeText(request);
+  const choice = await vscode.window.showInformationMessage(
+    "Copied a request for your tenant admin. When they send the client ID and secret, paste them here.",
+    { modal: true, detail: [reason, request].filter(Boolean).join("\n\n") },
+    PASTE,
+    MANUAL,
+  );
+  if (choice === MANUAL) {
+    await writeWorkflowByHand(session, root, forgeVersion);
+    return;
+  }
+  if (choice !== PASTE || !tenant?.server) {
+    return;
+  }
+  const ready = await withGitHub(session, root, MANUAL, readGitHubRepository);
+  if (!ready || ready === "skipped") {
+    return;
+  }
+  const clientId = (
+    await vscode.window.showInputBox({
+      title: PASTE,
+      prompt: "OAuth client ID",
+      ignoreFocusOut: true,
+    })
+  )?.trim();
+  const clientSecret =
+    clientId &&
+    (
+      await vscode.window.showInputBox({
+        title: PASTE,
+        prompt: "OAuth client secret",
+        password: true,
+        ignoreFocusOut: true,
+      })
+    )?.trim();
+  if (!clientId || !clientSecret) {
+    return;
+  }
+  try {
+    const problems = await savePastedGitHubCredentials(tenant.server, ready.value.name, clientId, clientSecret);
+    const workflow = await publishWorkflow(session, { repository: ready.value }, root, forgeVersion);
+    const text = `${ready.value.name} is connected to ${new URL(tenant.server).host}. The client signed in.`;
+    session.log(text);
+    void vscode.window.showInformationMessage(
+      problems.length > 0 ? `${text} ${problems.join(" ")}` : `${text} ${workflow.text}`,
+    );
+  } catch (error) {
+    session.showError(error);
+  }
 }
 
 async function offerManualSetup(
@@ -542,7 +626,7 @@ async function writeWorkflowByHand(
       {
         label: "OAuth M2M Secrets",
         description: "Recommended for CI",
-        detail: requiredGitHubSecrets("oauth").join(", "),
+        detail: [...requiredGitHubVariables("oauth"), ...requiredGitHubSecrets("oauth")].join(", "),
         authMode: "oauth" as const,
       },
       {

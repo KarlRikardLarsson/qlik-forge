@@ -66,6 +66,7 @@ function run() {
   if (starts("space assignment create")) return print({ id: "assignment-1" });
   if (starts("license assignment ls")) return print([{ subject: "qlikbot\\team-client", type: "professional" }]);
   const userId = tenant.clientId ? "bot-1" : "user-1";
+  if (starts("user me") && tenant.apiKey === "expired-key") fail("401 Unauthorized");
   if (starts("user me") && tenant.clientId) return print({ id: "bot-1", subject: `qlikbot\\${tenant.clientId}` });
   if (starts("user me")) return print({ id: "user-1", subject: "auth0|user-1", name: "Demo User" });
   if (starts("space ls")) return print(spaces);
@@ -306,11 +307,31 @@ function context(contexts) {
   if (action === "create") {
     if (contexts.some((entry) => entry.name === name)) fail(`Error: Context '${name}' already exists`);
     const clientId = flag("--oauth-client-id");
-    return writeJson("contexts.json", [...contexts, { name, server: flag("--server"), clientId, current: false }]);
+    const apiKey = flag("--api-key");
+    writeJson("contexts.json", [...contexts, { name, server: flag("--server"), clientId, apiKey, current: false }]);
+    return writeContextsYaml(readJson("contexts.json", []));
   }
   if (!contexts.some((entry) => entry.name === name)) fail(`context ${name} not found`);
-  if (action === "rm") return writeJson("contexts.json", contexts.filter((entry) => entry.name !== name));
-  return writeJson("contexts.json", contexts.map((entry) => ({ ...entry, current: entry.name === name })));
+  if (action === "rm") {
+    writeJson("contexts.json", contexts.filter((entry) => entry.name !== name));
+    return writeContextsYaml(readJson("contexts.json", []));
+  }
+  writeJson("contexts.json", contexts.map((entry) => ({ ...entry, current: entry.name === name })));
+  return writeContextsYaml(readJson("contexts.json", []));
+}
+
+/** Mirrors qlik-cli's ~/.qlik/contexts.yml so Hypersmith can read key expiry without logging the key. */
+function writeContextsYaml(contexts) {
+  const home = process.env.QLIK_CLI_USER_HOME_DIR || path.join(process.env.HOME || "", ".qlik");
+  fs.mkdirSync(home, { recursive: true });
+  const current = contexts.find((entry) => entry.current)?.name ?? "";
+  const body = contexts
+    .map((entry) => {
+      const auth = entry.apiKey ? `        Authorization: Bearer ${entry.apiKey}\n` : "";
+      return `    ${entry.name}:\n        headers:\n${auth}        server: ${entry.server}\n`;
+    })
+    .join("");
+  fs.writeFileSync(path.join(home, "contexts.yml"), `current-context: ${current}\ncontexts:\n${body}`);
 }
 
 function unbuild(title, content, target) {

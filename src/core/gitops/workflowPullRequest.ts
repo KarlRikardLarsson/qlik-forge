@@ -102,7 +102,7 @@ function pullRequestBody(extraFiles: WorkflowPullRequestFile[]): string {
 - Apps are published only when \`autoPublish\` is \`true\` there.
 - Apps are not reloaded.
 
-The workflow signs in with the \`QLIK_\` secrets of this repository.
+The workflow signs in with the \`QLIK_\` variables and secrets of this repository.
 
 Created by [Hypersmith](https://github.com/KarlRikardLarsson/qlik-forge).
 `;

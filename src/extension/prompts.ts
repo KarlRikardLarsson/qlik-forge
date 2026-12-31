@@ -5,8 +5,12 @@ import type { ConnectTenantRequest } from "../core/context/connect";
 import { defaultContextNameFromTenantUrl, normalizeContextName, normalizeTenantUrl } from "../core/context/tenant";
 import { errorMessage } from "../core/errors";
 import type { BatchSummary, QlikApp, QlikContext } from "../core/types";
+import { askApiKey } from "./apiKeyPrompt";
+import { expiryLabel } from "./keyExpiry";
 import { downloadedApps, findAppForPath } from "./paths";
 import type { Session } from "./session";
+
+export { askApiKey };
 
 export const AS_YOURSELF = "Connect as Yourself";
 
@@ -22,6 +26,9 @@ export async function run<T>(
     try {
       return await task((message, increment) => progress.report({ message, increment }));
     } catch (error) {
+      if (session.renewOnUnauthorized && (await session.renewOnUnauthorized(error))) {
+        return undefined;
+      }
       session.showError(error);
       return undefined;
     }
@@ -95,24 +102,25 @@ type TenantChoice = { action: "switch" | "remove"; name: string } | { action: "c
 const TEAM_CONTEXT = /-team(-\d+)?$/;
 
 /** The tenants, each with a button to remove it. */
-export function pickTenant(contexts: QlikContext[]): Promise<TenantChoice | undefined> {
+export async function pickTenant(contexts: QlikContext[]): Promise<TenantChoice | undefined> {
   const remove: vscode.QuickInputButton = { iconPath: new vscode.ThemeIcon("trash"), tooltip: "Remove Tenant" };
   const picker = vscode.window.createQuickPick<vscode.QuickPickItem & { name?: string; asYourself?: boolean }>();
   picker.title = "Switch Tenant";
   picker.placeholder = "Choose the tenant to work in";
   picker.matchOnDetail = true;
+  const details = await Promise.all(contexts.map((context) => expiryLabel(context)));
   picker.items = [
-    ...contexts.map(({ name, server, current }) => ({
+    ...contexts.map(({ name, current }, index) => ({
       label: `${current ? "$(check)" : "$(cloud)"} ${name}`,
       description: current ? "active" : "",
-      detail: server,
+      detail: details[index],
       buttons: [remove],
       name,
     })),
     ...(contexts.some(({ name, current }) => current && TEAM_CONTEXT.test(name))
       ? [{ label: `$(account) ${AS_YOURSELF}...`, detail: "Instead of the login that the team shared", asYourself: true }]
       : []),
-    { label: "$(add) Create Context..." },
+    { label: "$(add) Add tenant..." },
   ];
   return new Promise((resolve) => {
     const choose = (choice: TenantChoice): void => {
@@ -284,31 +292,3 @@ export async function pickTenantToSetUp(
   return picked?.choice;
 }
 
-/** Asks for an API key, with a button that opens the tenant to create one. */
-export function askApiKey(title: string, tenantUrl: string): Promise<string | undefined> {
-  const input = vscode.window.createInputBox();
-  input.title = title;
-  input.prompt =
-    "Paste an API key. To create one, open the tenant with the button above, click your profile icon, then Settings, API keys, and Generate new key.";
-  input.password = true;
-  input.ignoreFocusOut = true;
-  input.buttons = [{ iconPath: new vscode.ThemeIcon("link-external"), tooltip: "Open Tenant" }];
-  return new Promise((resolve) => {
-    input.onDidTriggerButton(() => void vscode.env.openExternal(vscode.Uri.parse(new URL(tenantUrl).origin)));
-    input.onDidChangeValue(() => (input.validationMessage = undefined));
-    input.onDidAccept(() => {
-      const key = input.value.trim();
-      if (!key) {
-        input.validationMessage = "API key is required.";
-        return;
-      }
-      resolve(key);
-      input.hide();
-    });
-    input.onDidHide(() => {
-      resolve(undefined);
-      input.dispose();
-    });
-    input.show();
-  });
-}

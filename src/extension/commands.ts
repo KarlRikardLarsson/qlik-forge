@@ -10,7 +10,7 @@ import { listPrivateSheets, publishSheets } from "../core/build/sheets";
 import { listSpaces, useContext } from "../core/catalog";
 import { compareWithCloud } from "../core/compare/cloud";
 import { installQlikCli } from "../core/cli/installQlik";
-import { connectTenant, formatConnectedUser, removeContext, type ConnectTenantRequest } from "../core/context/connect";
+import { connectTenant, removeContext, type ConnectTenantRequest } from "../core/context/connect";
 import { findTenantMismatch, tenantHost } from "../core/context/mismatch";
 import { listDataProducts } from "../core/dataProducts/catalog";
 import { downloadAllDataProducts, downloadDataProduct } from "../core/dataProducts/download";
@@ -45,6 +45,7 @@ import {
   localRoot,
   workspaceRoot,
 } from "./paths";
+import { remindIfExpiring, warnIfShortLived } from "./keyExpiry";
 import { pick, pickCloudApp, pickLocalApp, pickTenant, pickTenantToSetUp, promptConnectTenant, run, runBatch } from "./prompts";
 import type { Session } from "./session";
 import type { AutomationItem } from "./views/automationsProvider";
@@ -134,12 +135,15 @@ export function registerCommands(
   /** What to tell the person, or undefined after an error. */
   const connect = async (request: ConnectTenantRequest): Promise<string | undefined> => {
     const message = await run(session, `Connecting ${request.name}`, async () => {
-      const { name, user } = await connectTenant(session.cli(), request);
-      return `Connected ${name} as ${formatConnectedUser(user)}`;
+      const { user } = await connectTenant(session.cli(), request);
+      return `Connected as ${user.name || user.subject || user.id}`;
     });
     await refreshAll();
     if (message) {
       session.log(message);
+      if (request.apiKey) {
+        await warnIfShortLived(request.apiKey, request.name);
+      }
       await revealFirstSpace?.();
     }
     return message;
@@ -185,9 +189,24 @@ export function registerCommands(
     );
     includesGitHub = ready !== undefined && ready !== "skipped";
     if (includesGitHub) {
-      await withAdmin(CREATE_BOTH, async (contextName) => {
-        isShown = await connectRepository(session, workspaceRoot(), forgeVersion, contextName, connected);
-      });
+      await withAdmin(
+        CREATE_BOTH,
+        async (contextName) => {
+          isShown = await connectRepository(session, workspaceRoot(), forgeVersion, contextName, connected);
+        },
+        [
+          {
+            label: "Paste client ID and secret",
+            detail: "A tenant admin creates the OAuth client and sends you the credentials",
+            run: async () => {
+              const root = workspaceRoot();
+              if (root) {
+                await vscode.commands.executeCommand("hypersmith.generateGitHubDeployWorkflow");
+              }
+            },
+          },
+        ],
+      );
     }
     if (!isShown) {
       await vscode.window.showWarningMessage(`${name} is connected, but GitHub is not.`, {
@@ -659,9 +678,15 @@ export function registerCommands(
     },
   };
 
+  const skipExpiry = new Set(["setCliPath", "installCli", "connectTenant", "getStarted", "switchTenant"]);
   context.subscriptions.push(
     ...Object.entries(commands).map(([name, command]) =>
-      vscode.commands.registerCommand(`hypersmith.${name}`, command as (...args: unknown[]) => unknown),
+      vscode.commands.registerCommand(`hypersmith.${name}`, async (...args: unknown[]) => {
+        if (!skipExpiry.has(name) && !(await remindIfExpiring(session, refreshAll))) {
+          return;
+        }
+        return (command as (...inner: unknown[]) => unknown)(...args);
+      }),
     ),
   );
 }

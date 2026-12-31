@@ -167,6 +167,10 @@ vi.mock("vscode", () => ({
   Range: class {},
   ConfigurationTarget: { Global: 1 },
   env: {
+    clipboard: {
+      readText: vi.fn(async () => ""),
+      writeText: vi.fn(async () => undefined),
+    },
     openExternal: vi.fn(async (uri: { toString: () => string }) => {
       mocks.openedExternals.push(uri.toString());
       return true;
@@ -194,6 +198,7 @@ vi.mock("vscode", () => ({
     showErrorMessage: mocks.showErrorMessage,
     createQuickPick: mocks.createQuickPick,
     createInputBox: mocks.createInputBox,
+    onDidChangeWindowState: vi.fn(() => ({ dispose: () => undefined })),
     withProgress: mocks.withProgress,
     showTextDocument: vi.fn(async (doc: { fsPath: string }) => {
       mocks.openedDocs.push(doc.fsPath);
@@ -600,13 +605,14 @@ describe("connectRepository and deploySetup flows", () => {
     vi.clearAllMocks();
     const { session } = createSession();
     mocks.planDeploySetup.mockRejectedValue(new NotTenantAdminError(TENANT_HOST));
-    mocks.warningQueue.push(undefined);
+    mocks.infoQueue.push(undefined);
 
     await connectRepository(session, root, "0.19.0", "acme");
 
-    expect(mocks.showWarningMessage).toHaveBeenCalledWith(
-      "Hypersmith cannot set this up automatically.",
+    expect(mocks.showInformationMessage).toHaveBeenCalledWith(
+      "Copied a request for your tenant admin. When they send the client ID and secret, paste them here.",
       expect.objectContaining({ modal: true }),
+      "Paste client ID and secret",
       "Set Up by Hand",
     );
   });
