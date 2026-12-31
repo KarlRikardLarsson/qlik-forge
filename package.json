@@ -45,6 +45,7 @@
     "onCommand:hypersmith.openInspector",
     "onCommand:hypersmith.testPersonalSandbox",
     "onCommand:hypersmith.setUpAgents",
+    "onCommand:hypersmith.setUpDataChecks",
     "workspaceContains:**/config.yml",
     "workspaceContains:.hypersmith/manifest.json",
     "workspaceContains:.qlik-forge/manifest.json"
@@ -189,6 +190,11 @@
         "title": "Set Up AI Agents",
         "category": "Hypersmith",
         "icon": "$(sparkle)"
+      },
+      {
+        "command": "hypersmith.setUpDataChecks",
+        "title": "Set Up Data Checks",
+        "category": "Hypersmith"
       },
       {
         "command": "hypersmith.downloadAutomation",
@@ -502,6 +508,33 @@
         }
       ]
     },
+    "walkthroughs": [
+      {
+        "id": "hypersmith.getStarted",
+        "title": "Get started with Hypersmith",
+        "description": "Connect a tenant, download an app, and Safe Build your first change.",
+        "steps": [
+          {
+            "id": "hypersmith.getStarted.connect",
+            "title": "Connect a tenant",
+            "description": "Open the Hypersmith view and run Get started. Install qlik-cli if asked, then paste your tenant URL and API key.\n[Get started](command:hypersmith.getStarted)",
+            "completionEvents": ["onCommand:hypersmith.connectTenant", "onCommand:hypersmith.getStarted"]
+          },
+          {
+            "id": "hypersmith.getStarted.download",
+            "title": "Download an app",
+            "description": "Click Download on an app. Hypersmith opens measures.json.\n[Download App](command:hypersmith.cleanUnbuild)",
+            "completionEvents": ["onCommand:hypersmith.cleanUnbuild"]
+          },
+          {
+            "id": "hypersmith.getStarted.build",
+            "title": "Safe Build",
+            "description": "Edit a measure, then Safe Build and confirm. GitHub deploy and data checks can wait until after this first build.\n[Safe Build](command:hypersmith.safeBuild)\n[Set Up Data Checks](command:hypersmith.setUpDataChecks)",
+            "completionEvents": ["onCommand:hypersmith.safeBuild"]
+          }
+        ]
+      }
+    ],
     "configuration": {
       "title": "Hypersmith",
       "properties": {

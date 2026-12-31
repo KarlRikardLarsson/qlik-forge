@@ -17,6 +17,8 @@ import { downloadAllDataProducts, downloadDataProduct } from "../core/dataProduc
 import { CliNotFoundError, DirtyGitError } from "../core/errors";
 import { readGitHubRepository } from "../core/gitops/github";
 import { resolveDownloadPaths } from "../core/layout/manifest";
+import { initVerifyConfig } from "../core/verify/init";
+import { verifyConfigFile } from "../core/verify/config";
 import { testInPersonalSandbox } from "../core/sandbox/personal";
 import type { QlikApp } from "../core/types";
 import { cleanUnbuild } from "../core/unbuild/pipeline";
@@ -443,6 +445,25 @@ export function registerCommands(
         return;
       }
       await setUpGitHubDeploy(session, root, forgeVersion, () => confirmFolderTenant(session, refreshAll, undefined, false), withAdmin);
+    },
+    setUpDataChecks: async () => {
+      const root = workspaceRoot();
+      if (!root) {
+        session.showError(new Error("Open a workspace folder before you set up data checks."));
+        return;
+      }
+      if (!(await requireCli())) {
+        return;
+      }
+      const result = await run(session, "Setting up data checks", () =>
+        initVerifyConfig(session.cli(), root, { fromWorkspace: true, merge: true }),
+      );
+      if (!result) {
+        return;
+      }
+      const file = join(root, verifyConfigFile(root));
+      await vscode.window.showTextDocument(vscode.Uri.file(file));
+      inform(`Wrote ${verifyConfigFile(root)}. Run hypersmith verify-data to check a temporary sandbox copy.`);
     },
     setUpAgents: async () => {
       const root = localRoot();
