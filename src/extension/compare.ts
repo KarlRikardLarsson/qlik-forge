@@ -50,8 +50,13 @@ export async function reviewChanges(
       { preserveFocus: true, preview: true },
     );
   });
-  picker.onDidHide(() => picker.dispose());
-  picker.show();
+  return new Promise((resolve) => {
+    picker.onDidHide(() => {
+      picker.dispose();
+      resolve();
+    });
+    picker.show();
+  });
 }
 
 export async function disposeComparisons(): Promise<void> {

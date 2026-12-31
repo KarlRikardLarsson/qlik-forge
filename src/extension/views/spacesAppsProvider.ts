@@ -47,6 +47,10 @@ function count(amount: number, noun: string): string {
   return `${amount} ${noun}${amount === 1 ? "" : "s"}`;
 }
 
+function shortAppId(id: string): string {
+  return id.length <= 8 ? id : id.slice(-8);
+}
+
 export class AppItem extends vscode.TreeItem {
   /** Apps in managed spaces are published copies of a development app. */
   readonly managed: boolean;
@@ -56,6 +60,7 @@ export class AppItem extends vscode.TreeItem {
     space: QlikSpace,
     downloaded: boolean,
     readonly problems?: AppProblems,
+    duplicateName = false,
   ) {
     super(app.name, vscode.TreeItemCollapsibleState.None);
     this.managed = isManaged(space);
@@ -69,7 +74,9 @@ export class AppItem extends vscode.TreeItem {
         ].filter(Boolean)
       : [];
     // Warnings show on the row only when there are no errors, so that the row stays short.
-    this.description = [downloaded ? "local" : "Download", found[0]].filter(Boolean).join(" · ");
+    this.description = [duplicateName ? shortAppId(app.id) : "", downloaded ? "local" : "Download", found[0]]
+      .filter(Boolean)
+      .join(" · ");
     if (!downloaded) {
       this.command = {
         command: this.managed ? "hypersmith.downloadPublishedApp" : "hypersmith.cleanUnbuild",
@@ -137,9 +144,19 @@ export class SpacesAppsProvider implements vscode.TreeDataProvider<SpacesNode> {
   async getChildren(element?: SpacesNode): Promise<SpacesNode[]> {
     if (element instanceof SpaceItem) {
       const downloaded = await downloadedApps();
+      const names = new Map<string, number>();
+      for (const app of element.apps) {
+        names.set(app.name, (names.get(app.name) ?? 0) + 1);
+      }
       return element.apps.map((app) => {
         const local = downloaded.get(app.id);
-        return new AppItem(app, element.space, Boolean(local), local && this.problems(local.srcDir));
+        return new AppItem(
+          app,
+          element.space,
+          Boolean(local),
+          local && this.problems(local.srcDir),
+          (names.get(app.name) ?? 0) > 1,
+        );
       });
     }
     if (element instanceof AppItem) {

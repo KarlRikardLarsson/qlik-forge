@@ -39,6 +39,7 @@
     "onCommand:hypersmith.refresh",
     "onCommand:hypersmith.connectTenant",
     "onCommand:hypersmith.getStarted",
+    "onCommand:hypersmith.openGetStarted",
     "onCommand:hypersmith.installCli",
     "onCommand:hypersmith.createContextAndGitHub",
     "onCommand:hypersmith.generateGitHubDeployWorkflow",
@@ -140,13 +141,18 @@
         "icon": "$(play)"
       },
       {
+        "command": "hypersmith.openGetStarted",
+        "title": "Open Get Started",
+        "category": "Hypersmith"
+      },
+      {
         "command": "hypersmith.installCli",
         "title": "Install qlik-cli",
         "category": "Hypersmith"
       },
       {
         "command": "hypersmith.connectTenant",
-        "title": "Create Context",
+        "title": "Connect Tenant",
         "category": "Hypersmith",
         "icon": "$(add)"
       },

@@ -57,7 +57,7 @@ type AppTarget = Pick<AppItem, "app"> & Partial<Pick<AppItem, "managed">>;
 /** Menus pass a row in the list, or the file or folder clicked in the Explorer. */
 type AppSource = AppTarget | vscode.Uri;
 
-const CREATE_CONTEXT = "Create Context";
+const CREATE_CONTEXT = "Connect Tenant";
 const CREATE_BOTH = "Create Both";
 
 export interface CommandHosts {
@@ -232,7 +232,7 @@ export function registerCommands(
         detail:
           button === CREATE_BOTH
             ? "No Qlik Cloud tenant is connected on this computer. Create Both connects one as yourself, and creates the GitHub integration in one go. You need to be a tenant admin."
-            : "No Qlik Cloud tenant is connected on this computer. Create Context connects one.",
+            : "No Qlik Cloud tenant is connected on this computer. Connect Tenant connects one.",
       },
       button,
     );
@@ -416,6 +416,13 @@ export function registerCommands(
       }
       await revealFirstSpace?.();
       inform("Click Download on an app, edit a measure, then Safe Build.");
+    },
+    openGetStarted: async () => {
+      await vscode.commands.executeCommand(
+        "workbench.action.openWalkthrough",
+        "hypersmith.hypersmith#hypersmith.getStarted",
+        false,
+      );
     },
     installCli: async () => {
       const installed = await run(session, "Installing qlik-cli", () => installQlikCli());
@@ -657,7 +664,7 @@ export function registerCommands(
     },
   };
 
-  const skipExpiry = new Set(["setCliPath", "installCli", "connectTenant", "getStarted", "switchTenant"]);
+  const skipExpiry = new Set(["setCliPath", "installCli", "connectTenant", "getStarted", "openGetStarted", "switchTenant"]);
   context.subscriptions.push(
     ...Object.entries(commands).map(([name, command]) =>
       vscode.commands.registerCommand(`hypersmith.${name}`, async (...args: unknown[]) => {

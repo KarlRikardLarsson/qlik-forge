@@ -46,7 +46,7 @@ export class TenantStatus implements vscode.Disposable {
     // Not in the view title, where the toolbar buttons would cover it.
     this.view.message = warning ?? (tenant ? place.join("  ·  ") : undefined);
     this.item.text = [
-      `$(cloud) ${tenant?.name ?? (connected ? "Choose tenant" : "Create Context")}`,
+      `$(cloud) ${tenant?.name ?? (connected ? "Choose tenant" : "Connect Tenant")}`,
       folder ? `$(folder) ${folder}` : "",
     ]
       .filter(Boolean)
