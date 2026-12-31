@@ -735,19 +735,27 @@ describe("command entry points for Create Context, Create Both, and Create GitHu
     return { refreshAll };
   }
 
-  it("checks GitHub first in Create Both and stops without touching Qlik Cloud when cancelled", async () => {
+  it("connects first in Create Both, then stops GitHub setup when cancelled", async () => {
     const root = await mkdtemp(join(tmpdir(), "hypersmith-cmd-both-"));
     temps.push(root);
     mocks.workspaceFolders.push({ name: "apps", uri: { fsPath: root } });
     mocks.readGitHubRepository.mockRejectedValue(new GitHubAccessError("signed-out", "The GitHub CLI is not signed in."));
+    mocks.inputBoxQueue.push(TENANT_URL);
+    mocks.createInputBoxValues.push("admin-api-key");
     mocks.warningQueue.push(undefined); // user cancels GitHub fix dialog
 
-    const { session } = createSession();
+    const cli = new FakeCli((args) => {
+      if (args[0] === "user" && args[1] === "me") {
+        return { stdout: JSON.stringify({ id: "user-1", name: "Ada", subject: "ada" }) };
+      }
+      return { stdout: "ok" };
+    });
+    const { session } = createSession({ cli, contexts: [] });
     register(session);
     await mocks.registered.get("hypersmith.createContextAndGitHub")!();
 
+    expect(mocks.showInputBox).toHaveBeenCalled();
     expect(mocks.readGitHubRepository).toHaveBeenCalledWith(root);
-    expect(mocks.showInputBox).not.toHaveBeenCalled();
     expect(mocks.planDeploySetup).not.toHaveBeenCalled();
   });
 

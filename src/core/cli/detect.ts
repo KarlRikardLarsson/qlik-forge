@@ -1,5 +1,6 @@
 import { access } from "node:fs/promises";
 import { delimiter, join } from "node:path";
+import { installedQlikPath } from "./installQlik";
 
 /** The full path of qlik-cli, from a command name on PATH or a path. Undefined when it is missing. */
 export async function findCli(command = "qlik"): Promise<string | undefined> {
@@ -16,6 +17,12 @@ export async function findCli(command = "qlik"): Promise<string | undefined> {
       if (await exists(candidate)) {
         return candidate;
       }
+    }
+  }
+  if (command === "qlik" || command === "qlik.exe") {
+    const installed = installedQlikPath();
+    if (await exists(installed)) {
+      return installed;
     }
   }
   return undefined;

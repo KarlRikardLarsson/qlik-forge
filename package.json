@@ -38,6 +38,8 @@
     "onView:hypersmith.dataProductList",
     "onCommand:hypersmith.refresh",
     "onCommand:hypersmith.connectTenant",
+    "onCommand:hypersmith.getStarted",
+    "onCommand:hypersmith.installCli",
     "onCommand:hypersmith.createContextAndGitHub",
     "onCommand:hypersmith.generateGitHubDeployWorkflow",
     "onCommand:hypersmith.openInspector",
@@ -83,12 +85,12 @@
     "viewsWelcome": [
       {
         "view": "hypersmith.spacesApps",
-        "contents": "Create a context to connect a Qlik Cloud tenant and see its spaces and apps.\n[Create Context](command:hypersmith.connectTenant)\nLet a GitHub repository deploy its apps when you merge to main.\n[Create GitHub Integration](command:hypersmith.generateGitHubDeployWorkflow)\nNew tenant? A tenant admin can do both in one go, with one API key.\n[Create Both](command:hypersmith.createContextAndGitHub)",
+        "contents": "Connect a Qlik Cloud tenant, download an app, and Safe Build your changes.\n[Get started](command:hypersmith.getStarted)",
         "when": "!hypersmith.cliMissing && hypersmith.noContexts"
       },
       {
         "view": "hypersmith.spacesApps",
-        "contents": "qlik-cli was not found on PATH.\nInstall [qlik-cli](https://qlik.dev/toolkits/qlik-cli/) and reload this view, or set a custom path.\n[Set CLI Path](command:hypersmith.setCliPath)",
+        "contents": "qlik-cli was not found.\nInstall it into your Hypersmith folder, or set a custom path.\n[Install qlik-cli](command:hypersmith.installCli)\n[Set CLI Path](command:hypersmith.setCliPath)",
         "when": "hypersmith.cliMissing"
       },
       {
@@ -98,7 +100,7 @@
       },
       {
         "view": "hypersmith.automationList",
-        "contents": "qlik-cli was not found on PATH.\nInstall [qlik-cli](https://qlik.dev/toolkits/qlik-cli/) and reload this view, or set a custom path.\n[Set CLI Path](command:hypersmith.setCliPath)",
+        "contents": "qlik-cli was not found.\nInstall it into your Hypersmith folder, or set a custom path.\n[Install qlik-cli](command:hypersmith.installCli)\n[Set CLI Path](command:hypersmith.setCliPath)",
         "when": "hypersmith.cliMissing"
       },
       {
@@ -129,6 +131,17 @@
         "title": "Switch Tenant",
         "category": "Hypersmith",
         "icon": "$(arrow-swap)"
+      },
+      {
+        "command": "hypersmith.getStarted",
+        "title": "Get Started",
+        "category": "Hypersmith",
+        "icon": "$(play)"
+      },
+      {
+        "command": "hypersmith.installCli",
+        "title": "Install qlik-cli",
+        "category": "Hypersmith"
       },
       {
         "command": "hypersmith.connectTenant",
@@ -281,6 +294,11 @@
           "command": "hypersmith.updateAllApps",
           "when": "view == hypersmith.spacesApps",
           "group": "navigation@2"
+        },
+        {
+          "command": "hypersmith.getStarted",
+          "when": "view == hypersmith.spacesApps",
+          "group": "1_create@0"
         },
         {
           "command": "hypersmith.connectTenant",

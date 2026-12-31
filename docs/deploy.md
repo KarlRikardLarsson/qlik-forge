@@ -1,6 +1,6 @@
 # Deploy with GitHub Actions
 
-Run **Hypersmith: Create GitHub Integration** from the Command Palette or the `...` menu of the Spaces & Apps view. If no tenant is connected yet, **Create Both** connects one and does this setup in one go. It shows the tenant, the repository, and everything it will change, and waits for your confirmation. It then:
+After the first download, a tenant admin can run **Hypersmith: Create GitHub Integration** from the Command Palette or the `...` menu of the Spaces & Apps view. **Create Both** connects the tenant first, then sets up GitHub. It shows the tenant, the repository, and everything it will change, and waits for your confirmation. It then:
 
 1. Creates a trusted machine-to-machine OAuth client named `Hypersmith` in the active tenant. If another repository already created it, this repository gets a secret of its own for it. The client is only for GitHub: your own login on your computer stays as it is.
 2. Signs in as the client. Qlik Cloud creates the client's bot user at that point.

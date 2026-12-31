@@ -1,6 +1,6 @@
 # Create a context and the GitHub integration
 
-Three commands: Create Context, Create GitHub Integration, and Create Both. With Create Both, Hypersmith checks GitHub first, and a tenant admin connects as themselves with an API key, and then creates the client that only GitHub uses.
+Get started connects a tenant. After the first download, a tenant admin can create the GitHub integration. Create Both connects first, then sets up GitHub.
 
 ## Sub-features
 
@@ -25,8 +25,8 @@ Preconditions: no context, no GitHub sign-in, and a folder that is not on GitHub
 .claude/skills/verify-hypersmith/scripts/verify.mjs run setup
 ```
 
-- **Start.** The view has the three buttons (`empty-view.png`), and so has the menu (`menu.png`). Create GitHub Integration offers Create Both (`needs-context.png`).
-- **Publish the folder.** The GitHub CLI signs in, in a terminal. The dialog lists what is uploaded, and an ignored file is not. See `not-published.png` and `publish.png`.
+- **Start.** The view has **Get started** (`empty-view.png`). The menu still has the setup commands (`menu.png`).
+- **Connect, then download.** Get started asks for the tenant URL and an API key. After Stock is downloaded, GitHub setup can publish the folder. The GitHub CLI signs in, in a terminal. See `not-published.png` and `publish.png`.
 - **Confirm.** The dialog lists the changes in Qlik Cloud and on GitHub, and nothing was created before it. See `confirm.png`.
 - **GitHub fails.** The dialog says so, and that the person is connected (`github-failed.png`). Try GitHub Again finishes it with the same client.
 - **Finish.** `qlik-calls.log` has one `oauth-client create` and one `context create`. `127`, the person's own login, is active. See `done.png`.

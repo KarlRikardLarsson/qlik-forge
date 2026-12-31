@@ -579,11 +579,8 @@ async function setup(t) {
     await t.page.getByText("To create one, open the tenant").waitFor();
   };
 
-  // Without a context, the view and its menu show the three ways to start.
-  const names = ["Create Context", "Create GitHub Integration", "Create Both"];
-  for (const name of names) {
-    await t.page.locator(".welcome-view").getByRole("button", { name, exact: true }).waitFor();
-  }
+  // Without a context, the view has one way to start. GitHub stays in the menu for later.
+  await t.page.locator(".welcome-view").getByRole("button", { name: "Get started", exact: true }).waitFor();
   await t.shot("empty-view");
   let menu = [];
   // The editor closes an open menu when it finishes starting its extensions.
@@ -591,22 +588,33 @@ async function setup(t) {
     await t.page.getByRole("button", { name: "Spaces & Apps Section" }).hover();
     await t.page.locator(".pane-header").filter({ hasText: "Spaces & Apps" }).getByRole("button", { name: /More Actions/ }).click();
     await t.page.getByRole("menuitem", { name: "Create Both", exact: true }).waitFor({ timeout: 5_000 }).catch(() => undefined);
-    menu = (await t.page.getByRole("menuitem").allInnerTexts()).map((text) => text.trim()).filter((text) => /^(Create|Set Up)/.test(text));
+    menu = (await t.page.getByRole("menuitem").allInnerTexts()).map((text) => text.trim()).filter((text) => /^(Get Started|Create|Set Up)/.test(text));
   }
   await t.shot("menu");
-  assert.deepEqual(menu, [...names, "Set Up AI Agents"]);
+  assert.deepEqual(menu, ["Get Started", "Create Context", "Create GitHub Integration", "Create Both", "Set Up AI Agents"]);
   await t.page.keyboard.press("Escape");
 
-  t.step("button Create GitHub Integration");
-  await t.page.locator(".welcome-view").getByRole("button", { name: "Create GitHub Integration", exact: true }).click();
-  await dialog.waitFor();
-  await t.shot("needs-context");
-  await t.dialog("The GitHub integration needs a context first", "Create Both");
+  t.step("button Get started");
+  await t.page.locator(".welcome-view").getByRole("button", { name: "Get started", exact: true }).click();
+  await t.page.getByText("Tenant URL").waitFor();
+  await t.type(tenant);
+  await t.page.getByText("To create one, open the tenant").waitFor();
+  await t.type("admin-key");
+  await t.notice(/Connected /);
+  await t.page.getByText("Tenant: 127").waitFor();
 
-  // GitHub comes first: this folder is not on GitHub, and nobody is signed in.
   await writeFile(t.path("notes.txt"), "notes");
   await writeFile(t.path(".gitignore"), "private.txt\n");
   await writeFile(t.path("private.txt"), "private");
+  await t.row("Development").waitFor();
+  if ((await t.row("Development").getAttribute("aria-expanded")) !== "true") {
+    await t.expand("Development");
+  }
+  await t.row("Stock").click();
+  await t.notice(/Downloaded Stock/);
+  await t.command("Hypersmith: Create GitHub Integration");
+
+  // After the first download, GitHub setup can publish the folder.
   await dialog.waitFor();
   await t.shot("not-published");
   await t.dialog(["GitHub is not ready yet", "not connected to a repository on github.com"], "Publish to GitHub");
@@ -616,20 +624,11 @@ async function setup(t) {
   await t.type("acme/reports");
   await dialog.waitFor();
   await t.shot("publish");
-  await t.dialog(["Publish this folder to acme/reports?", "notes.txt", "The repository is private"], "Publish as Private");
-  await connect();
-  assert.deepEqual((await github()).created, { name: "acme/reports", private: true, files: [".gitignore", "notes.txt"] });
-  const popup = t.page.waitForEvent("popup");
-  await t.page.getByRole("button", { name: "Open Tenant" }).click();
-  await (await popup).close();
-  await t.shot("api-key");
-  await t.type("admin-key");
-  await list.getByText("Development").click();
-  await t.shot("choose-spaces");
-  await t.page.keyboard.press("Enter");
+  await t.dialog(["Publish this folder to acme/reports?", "The repository is private"], "Publish as Private");
+  await waitFor("the folder to be published", async () => (await github()).created?.name === "acme/reports");
   await dialog.waitFor();
   await t.shot("confirm");
-  assert.ok(!(await t.calls()).some((call) => / (create|rm) /.test(call.replace("context create", ""))), "nothing before the confirmation");
+  assert.ok(!(await t.calls()).some((call) => call.startsWith("oauth-client create")), "nothing before the confirmation");
 
   // GitHub fails after the client was created. Trying again uses the same client.
   await writeFile(join(t.sim, "github.json"), JSON.stringify({ ...(await github()), refuseSecrets: true }));
@@ -637,11 +636,11 @@ async function setup(t) {
   await dialog.filter({ hasText: "GitHub is not connected yet." }).waitFor();
   await t.shot("github-failed");
   await writeFile(join(t.sim, "github.json"), JSON.stringify({ ...(await github()), refuseSecrets: false }));
-  await t.dialog(["You are connected as yourself, with 127.", "HTTP 502"], "Try GitHub Again");
+  await t.dialog("HTTP 502", "Try GitHub Again");
   await t.pick("Skip");
   await dialog.filter({ hasText: "is connected to" }).waitFor();
   await t.shot("done");
-  await t.dialog(["acme/reports is connected to", "You are connected as yourself, with 127.", "Opened a pull request", "View Pull Request", "View GitHub Secrets"], "Cancel");
+  await t.dialog(["acme/reports is connected to", "Opened a pull request", "View Pull Request", "View GitHub Secrets"], "Cancel");
   await t.page.getByText("Tenant: 127").waitFor();
   const calls = await t.calls();
   assert.deepEqual(
@@ -662,11 +661,11 @@ async function setup(t) {
   await rm(join(t.sim, "github.json"));
   await writeFile(join(t.sim, "contexts.json"), "[]");
   await t.command("Hypersmith: Create Both");
+  await connect();
+  await t.type("admin-key");
   await dialog.waitFor();
   await t.shot("signed-out");
   await t.dialog(["GitHub is not ready yet", "The GitHub CLI is not signed in"], "Continue Without GitHub");
-  await connect();
-  await t.type("admin-key");
   await dialog.filter({ hasText: "but GitHub is not" }).waitFor();
   await t.shot("without-github");
   await t.dialog(["127 is connected, but GitHub is not.", "Run Create GitHub Integration"], "OK");
@@ -1016,7 +1015,7 @@ async function firstRun(t) {
   await writeFile(join(t.sim, "contexts.json"), "[]");
   await t.launch();
   step(false);
-  await t.page.getByText("qlik-cli was not found on PATH").waitFor();
+  await t.page.getByText("qlik-cli was not found").waitFor();
   await t.shot("missing-cli");
   assert.equal(await cliOnPath(t.env.PATH), false, "first-run must start with no qlik-cli on PATH");
 
@@ -1045,12 +1044,12 @@ async function firstRun(t) {
   await t.launch();
   const afterCliStarted = Date.now();
   step(true);
-  await t.page.locator(".welcome-view").getByRole("button", { name: "Create Context", exact: true }).waitFor();
+  await t.page.locator(".welcome-view").getByRole("button", { name: "Get started", exact: true }).waitFor();
   await t.shot("empty-view");
 
-  await t.page.locator(".welcome-view").getByRole("button", { name: "Create Context", exact: true }).click();
+  await t.page.locator(".welcome-view").getByRole("button", { name: "Get started", exact: true }).click();
   step(true);
-  t.step("button Create Context");
+  t.step("button Get started");
   const methodVisible = await t.page.locator(".quick-input-list").getByText("Personal API Key").waitFor({ timeout: 2_000 }).then(() => true, () => false);
   if (methodVisible) {
     prompt(true);

@@ -9,6 +9,7 @@ import { reloadApp } from "../core/build/reload";
 import { listPrivateSheets, publishSheets } from "../core/build/sheets";
 import { listSpaces, useContext } from "../core/catalog";
 import { compareWithCloud } from "../core/compare/cloud";
+import { installQlikCli } from "../core/cli/installQlik";
 import { connectTenant, formatConnectedUser, removeContext, type ConnectTenantRequest } from "../core/context/connect";
 import { findTenantMismatch, tenantHost } from "../core/context/mismatch";
 import { listDataProducts } from "../core/dataProducts/catalog";
@@ -145,14 +146,7 @@ export function registerCommands(
   /** Connects the person as themselves, and gives the open folder's repository a client of its own to deploy with. */
   const createBoth = async (): Promise<void> => {
     await session.loadContexts().catch(() => undefined);
-    // First, so that nothing is created before GitHub is ready.
-    const ready = await withGitHubAccess(session, workspaceRoot(), WITHOUT_GITHUB, (root) => readGitHubRepository(root)).catch(
-      (error: unknown) => session.showError(error),
-    );
-    if (!ready) {
-      return;
-    }
-    let includesGitHub = ready !== "skipped";
+    let includesGitHub = true;
     /** Asks before anything is created when the open folder is another tenant's. */
     const acceptTenant = async (host: string | undefined): Promise<boolean> => {
       const root = workspaceRoot();
@@ -184,6 +178,10 @@ export function registerCommands(
     const name = session.tenant()?.name ?? "";
     const connected = `You are connected as yourself, with ${name}. Your sandboxes land in your own personal space.`;
     let isShown = false;
+    const ready = await withGitHubAccess(session, workspaceRoot(), WITHOUT_GITHUB, (root) => readGitHubRepository(root)).catch(
+      (error: unknown) => session.showError(error),
+    );
+    includesGitHub = ready !== undefined && ready !== "skipped";
     if (includesGitHub) {
       await withAdmin(CREATE_BOTH, async (contextName) => {
         isShown = await connectRepository(session, workspaceRoot(), forgeVersion, contextName, connected);
@@ -300,6 +298,9 @@ export function registerCommands(
             ? `Downloaded the published copy of ${app.name} to ${directory}. To change the app, edit the development app and publish it again.`
             : [`Downloaded ${app.name}. Edit a measure, then Safe Build`, leftOut].filter(Boolean).join(". "),
         );
+        if (!managed) {
+          void offerGitHubAfterDownload();
+        }
       } catch (error) {
         if (!(error instanceof DirtyGitError)) {
           throw error;
@@ -314,6 +315,23 @@ export function registerCommands(
         });
       }
     });
+  };
+
+  const offerGitHubAfterDownload = async (): Promise<void> => {
+    const root = workspaceRoot();
+    if (!root || (await downloadedApps()).size !== 1) {
+      return;
+    }
+    if (await fileExists(join(root, ".github", "workflows", "qlik-deploy.yml"))) {
+      return;
+    }
+    const choice = await vscode.window.showInformationMessage(
+      "A tenant admin can let GitHub deploy this repository when you merge to main.",
+      "Create GitHub Integration",
+    );
+    if (choice === "Create GitHub Integration") {
+      await vscode.commands.executeCommand("hypersmith.generateGitHubDeployWorkflow");
+    }
   };
 
   const reload = async (item?: AppTarget): Promise<void> => {
@@ -375,6 +393,38 @@ export function registerCommands(
       } else {
         await (choice.action === "remove" ? remove(choice.name) : switchTo(choice.name));
       }
+    },
+    getStarted: async () => {
+      if (!(await session.isCliAvailable())) {
+        const choice = await vscode.window.showInformationMessage(
+          "Install qlik-cli to connect a tenant.",
+          "Install qlik-cli",
+          "Set CLI Path",
+        );
+        if (choice === "Install qlik-cli") {
+          await vscode.commands.executeCommand("hypersmith.installCli");
+        } else if (choice === "Set CLI Path") {
+          await vscode.commands.executeCommand("hypersmith.setCliPath");
+        }
+        if (!(await session.isCliAvailable())) {
+          return;
+        }
+      }
+      if (session.contexts().length === 0) {
+        await createContext();
+        return;
+      }
+      await revealFirstSpace?.();
+      inform("Click Download on an app, edit a measure, then Safe Build.");
+    },
+    installCli: async () => {
+      const installed = await run(session, "Installing qlik-cli", () => installQlikCli());
+      if (!installed) {
+        return;
+      }
+      await vscode.workspace.getConfiguration("hypersmith").update("cliPath", installed, vscode.ConfigurationTarget.Global);
+      await refreshAll();
+      inform(`Installed qlik-cli at ${installed}.`);
     },
     connectTenant: createContext,
     createContextAndGitHub: async () => {
