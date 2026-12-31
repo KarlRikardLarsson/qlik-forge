@@ -110,6 +110,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     },
   });
   await vscode.commands.executeCommand("setContext", "hypersmith.hasDataProducts", false);
+  await vscode.commands.executeCommand(
+    "setContext",
+    "hypersmith.hasBuilt",
+    context.globalState.get("hypersmith.hasBuilt") === true,
+  );
   await Promise.all([installCommandLine(context, session), refreshAll()]);
   session.renewOnUnauthorized = (error) => offerRenewOnUnauthorized(session, refreshAll, error);
   void remindIfExpiring(session, refreshAll);

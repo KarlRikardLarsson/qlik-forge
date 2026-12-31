@@ -617,10 +617,10 @@ async function setup(t) {
     await t.page.getByRole("button", { name: "Spaces & Apps Section" }).hover();
     await t.page.locator(".pane-header").filter({ hasText: "Spaces & Apps" }).getByRole("button", { name: /More Actions/ }).click();
     await t.page.getByRole("menuitem", { name: "Create Both", exact: true }).waitFor({ timeout: 5_000 }).catch(() => undefined);
-    menu = (await t.page.getByRole("menuitem").allInnerTexts()).map((text) => text.trim()).filter((text) => /^(Get Started|Create|Set Up)/.test(text));
+    menu = (await t.page.getByRole("menuitem").allInnerTexts()).map((text) => text.trim()).filter((text) => /^(Get Started|Create|Set Up|Install)/.test(text));
   }
   await t.shot("menu");
-  assert.deepEqual(menu, ["Get Started", "Create Context", "Create GitHub Integration", "Create Both", "Set Up AI Agents"]);
+  assert.deepEqual(menu, ["Get Started", "Create Context"]);
   await t.page.keyboard.press("Escape");
 
   t.step("button Get started");
@@ -629,8 +629,8 @@ async function setup(t) {
   await t.type(tenant);
   await t.page.getByText("Paste an API key").waitFor();
   await t.submitApiKey(fakeApiKey(180));
-  await t.notice(/Connected as /);
   await t.page.getByText("Tenant: 127").waitFor();
+  await t.page.getByText(/Click Download on an app/).waitFor();
 
   await writeFile(t.path("notes.txt"), "notes");
   await writeFile(t.path(".gitignore"), "private.txt\n");
@@ -709,7 +709,7 @@ async function setup(t) {
   await t.type(tenant);
   await t.page.getByText("Paste an API key").waitFor();
   await t.submitApiKey(fakeApiKey(180));
-  await t.notice("Connected as Demo User");
+  await t.page.getByText("Tenant: 127 ·").waitFor();
   assert.equal(await dialog.count(), 0);
 }
 
@@ -1061,6 +1061,8 @@ async function firstRun(t) {
   await t.launch();
   step(false);
   await t.page.getByText("qlik-cli was not found").waitFor();
+  await t.page.locator(".welcome-view").getByRole("button", { name: "Install qlik-cli", exact: true }).waitFor();
+  assert.equal(await t.page.locator(".welcome-view").getByRole("button", { name: "Set CLI Path" }).count(), 0, "missing-CLI view must offer Install qlik-cli as the only button");
   await t.shot("missing-cli");
   assert.equal(await cliOnPath(t.env.PATH), false, "first-run must start with no qlik-cli on PATH");
 
@@ -1113,8 +1115,13 @@ async function firstRun(t) {
   await t.dismissOpenExternal();
   await t.page.getByRole("button", { name: "Use copied key" }).click();
   step(true);
-  await t.notice(/Connected as /);
   await t.page.getByText("Tenant: demo").waitFor();
+  await t.page.getByText(/Click Download on an app/).waitFor();
+  assert.equal(
+    await t.page.locator(".notifications-toasts .notification-list-item-message").filter({ hasText: "Expand a space" }).count(),
+    0,
+    "after connect the hint must not say Expand a space",
+  );
   await t.shot("connected");
 
   await waitFor("a space to expand after connect", async () => (await t.page.locator("[role=treeitem][aria-expanded=true]").count()) > 0, 8_000).catch(() => undefined);
@@ -1140,6 +1147,13 @@ async function firstRun(t) {
   step(true);
   await t.notice(/Downloaded Stock/);
   await waitFor("the row to say local", async () => (await t.row("Stock").innerText()).includes("local"));
+  const downloadToasts = t.page.locator(".notifications-toasts .notification-list-item");
+  assert.ok((await downloadToasts.count()) <= 1, `after download expected at most 1 toast, saw ${await downloadToasts.count()}`);
+  assert.equal(
+    await t.page.locator(".notifications-toasts").getByRole("button", { name: "Create GitHub Integration" }).count(),
+    0,
+    "GitHub setup must wait until after the first Safe Build",
+  );
   await t.shot("downloaded");
 
   const measures = "apps/Stock/src/measures.json";

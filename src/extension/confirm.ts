@@ -26,7 +26,7 @@ export interface PushTarget {
   request: CompareRequest;
 }
 
-export async function confirmAndBuild(session: Session, target: PushTarget): Promise<void> {
+export async function confirmAndBuild(session: Session, target: PushTarget): Promise<boolean> {
   const { app, request } = target;
   const { publishSheets } = readConfig();
   const tenant = await readTenantName(session);
@@ -34,7 +34,7 @@ export async function confirmAndBuild(session: Session, target: PushTarget): Pro
     compareWithCloud(session.cli(), request),
   );
   if (!comparison) {
-    return;
+    return false;
   }
   const files = filesToPush(comparison.changes);
   if (files.length === 0) {
@@ -55,7 +55,7 @@ export async function confirmAndBuild(session: Session, target: PushTarget): Pro
         await vscode.commands.executeCommand("revealInExplorer", vscode.Uri.file(request.srcDir));
       }
     });
-    return;
+    return false;
   }
 
   const overwritten = overwrittenBy(comparison.changes, files);
@@ -68,20 +68,22 @@ export async function confirmAndBuild(session: Session, target: PushTarget): Pro
   );
   if (choice === "Review Changes") {
     await reviewChanges(app.name, request, comparison);
-    return;
+    return false;
   }
   await comparison.dispose();
   if (choice !== buildLabel || !(await isStillTenant(session, tenant))) {
-    return;
+    return false;
   }
-  await run(session, `Safe build: ${app.name}`, async () => {
+  const built = await run(session, `Safe build: ${app.name}`, async () => {
     const result = await buildAndRecord(session.cli(), { ...request, files, publishSheets });
     const published =
       result.publishedSheetIds.length > 0
         ? ` Published ${result.publishedSheetIds.length} sheet(s).`
         : "";
     void vscode.window.showInformationMessage(`Built ${app.name} in ${tenant}.${published}`);
+    return true;
   });
+  return built === true;
 }
 
 export async function confirmAndPushScript(session: Session, target: PushTarget): Promise<void> {

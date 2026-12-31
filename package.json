@@ -91,7 +91,7 @@
       },
       {
         "view": "hypersmith.spacesApps",
-        "contents": "qlik-cli was not found.\nInstall it into your Hypersmith folder, or set a custom path.\n[Install qlik-cli](command:hypersmith.installCli)\n[Set CLI Path](command:hypersmith.setCliPath)",
+        "contents": "qlik-cli was not found.\nHypersmith will install qlik-cli for you.\n[Install qlik-cli](command:hypersmith.installCli)",
         "when": "hypersmith.cliMissing"
       },
       {
@@ -101,7 +101,7 @@
       },
       {
         "view": "hypersmith.automationList",
-        "contents": "qlik-cli was not found.\nInstall it into your Hypersmith folder, or set a custom path.\n[Install qlik-cli](command:hypersmith.installCli)\n[Set CLI Path](command:hypersmith.setCliPath)",
+        "contents": "qlik-cli was not found.\nHypersmith will install qlik-cli for you.\n[Install qlik-cli](command:hypersmith.installCli)",
         "when": "hypersmith.cliMissing"
       },
       {
@@ -307,23 +307,33 @@
           "group": "1_create@0"
         },
         {
-          "command": "hypersmith.connectTenant",
-          "when": "view == hypersmith.spacesApps",
+          "command": "hypersmith.installCli",
+          "when": "view == hypersmith.spacesApps && hypersmith.cliMissing",
           "group": "1_create@1"
         },
         {
-          "command": "hypersmith.generateGitHubDeployWorkflow",
-          "when": "view == hypersmith.spacesApps",
+          "command": "hypersmith.setCliPath",
+          "when": "view == hypersmith.spacesApps && hypersmith.cliMissing",
           "group": "1_create@2"
         },
         {
-          "command": "hypersmith.createContextAndGitHub",
-          "when": "view == hypersmith.spacesApps",
+          "command": "hypersmith.connectTenant",
+          "when": "view == hypersmith.spacesApps && !hypersmith.cliMissing",
           "group": "1_create@3"
         },
         {
+          "command": "hypersmith.generateGitHubDeployWorkflow",
+          "when": "view == hypersmith.spacesApps && hypersmith.hasBuilt",
+          "group": "1_create@4"
+        },
+        {
+          "command": "hypersmith.createContextAndGitHub",
+          "when": "view == hypersmith.spacesApps && hypersmith.hasBuilt",
+          "group": "1_create@5"
+        },
+        {
           "command": "hypersmith.setUpAgents",
-          "when": "view == hypersmith.spacesApps",
+          "when": "view == hypersmith.spacesApps && hypersmith.hasBuilt",
           "group": "2_agents"
         },
         {
