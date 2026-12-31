@@ -10,11 +10,6 @@ const POLL_MS = 400;
  */
 export function askApiKey(title: string, tenantUrl: string): Promise<string | undefined> {
   const page = apiKeysPageUrl(tenantUrl);
-  void vscode.env.openExternal(vscode.Uri.parse(page));
-  void vscode.window.showInformationMessage(
-    "Generate a key, choose the longest expiry (at least 90 days), and copy it.",
-  );
-
   const input = vscode.window.createInputBox();
   input.title = title;
   input.prompt = "Paste an API key, or copy one from the page that opened and choose Use copied key.";
@@ -84,5 +79,10 @@ export function askApiKey(title: string, tenantUrl: string): Promise<string | un
       input.dispose();
     });
     input.show();
+    // Open the page after the key box is up, so a browser confirmation cannot swallow the first keystroke.
+    void vscode.env.openExternal(vscode.Uri.parse(page));
+    void vscode.window.showInformationMessage(
+      "Generate a key, choose the longest expiry (at least 90 days), and copy it.",
+    );
   });
 }

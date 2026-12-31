@@ -337,10 +337,24 @@ function drive(t, page) {
   };
   t.dismissOpenExternal = async () => {
     const dialog = page.locator(".monaco-dialog-box").filter({ hasText: "open the external website" });
-    if (await dialog.isVisible().catch(() => false)) {
+    // code-server asks before it opens the API keys page. The dialog can arrive after the key box.
+    if (await dialog.waitFor({ timeout: 2_000 }).then(() => true, () => false)) {
       t.step("dismiss the open-website dialog");
       await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
       await dialog.waitFor({ state: "hidden" });
+    }
+  };
+  t.submitApiKey = async (key) => {
+    await t.dismissOpenExternal();
+    await t.type(key);
+    const prompt = page.getByText("Paste an API key");
+    if (await prompt.isVisible().catch(() => false)) {
+      await t.dismissOpenExternal();
+      if (await prompt.isVisible().catch(() => false)) {
+        t.step(`type ${key}`);
+        await page.locator(".quick-input-widget .quick-input-box input").fill(key);
+        await page.keyboard.press("Enter");
+      }
     }
   };
 }
@@ -587,8 +601,6 @@ async function setup(t) {
     await t.page.getByText("You need to be a tenant admin").waitFor();
     await t.type(tenant);
     await t.page.getByText("Paste an API key").waitFor();
-  await t.dismissOpenExternal();
-    await t.dismissOpenExternal();
   };
 
   // Without a context, the view has one way to start. GitHub stays in the menu for later.
@@ -611,8 +623,7 @@ async function setup(t) {
   await t.page.getByText("Tenant URL").waitFor();
   await t.type(tenant);
   await t.page.getByText("Paste an API key").waitFor();
-  await t.dismissOpenExternal();
-  await t.type("admin-key");
+  await t.submitApiKey("admin-key");
   await t.notice(/Connected as /);
   await t.page.getByText("Tenant: 127").waitFor();
 
@@ -677,7 +688,7 @@ async function setup(t) {
   await writeFile(join(t.sim, "contexts.json"), "[]");
   await t.command("Hypersmith: Create Both");
   await connect();
-  await t.type("admin-key");
+  await t.submitApiKey("admin-key");
   await dialog.waitFor();
   await t.shot("signed-out");
   await t.dialog(["GitHub is not ready yet", "The GitHub CLI is not signed in"], "Continue Without GitHub");
@@ -692,8 +703,7 @@ async function setup(t) {
   await t.shot("sign-in-choices");
   await t.type(tenant);
   await t.page.getByText("Paste an API key").waitFor();
-  await t.dismissOpenExternal();
-  await t.type("admin-key");
+  await t.submitApiKey("admin-key");
   await t.notice("Connected as Demo User");
   assert.equal(await dialog.count(), 0);
 }
@@ -825,8 +835,7 @@ async function yourself(t) {
   await t.shot("connect-as-yourself");
   await t.dialog(["nobody can open it", "your personal space"], "Connect as Yourself");
   await t.page.getByText("Paste an API key").waitFor();
-  await t.dismissOpenExternal();
-  await t.type("my-key");
+  await t.submitApiKey("my-key");
   await t.notice("Sandbox [Sandbox] Stock reloaded (SUCCEEDED)");
   await t.page.getByText("Tenant: 127 ·").waitFor();
   await t.shot("own-sandbox");
@@ -1093,9 +1102,9 @@ async function firstRun(t) {
   step(true);
   await t.page.getByText("Paste an API key").waitFor();
   await t.dismissOpenExternal();
-  await t.dismissOpenExternal();
   await t.page.evaluate((key) => navigator.clipboard.writeText(key), fakeApiKey(180));
   t.step("copy a Qlik API key");
+  await t.dismissOpenExternal();
   await t.page.getByRole("button", { name: "Use copied key" }).click();
   step(true);
   await t.notice(/Connected as /);
