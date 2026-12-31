@@ -51,13 +51,13 @@ Everything you have keeps working:
 
 ## Get started
 
-You need [qlik-cli](https://qlik.dev/toolkits/qlik-cli/) and an API key of your own for your Qlik Cloud tenant.
+You need an API key of your own for your Qlik Cloud tenant. Hypersmith can install [qlik-cli](https://qlik.dev/toolkits/qlik-cli/) for you.
 
 1. Open a folder, preferably a git repository, and click the **Hypersmith** icon in the activity bar.
-2. Click **Create Context**. Enter the tenant's URL and paste your API key. See [Create a context](#create-a-context).
-3. Click **Download** on an app. Hypersmith opens `measures.json`.
-4. Edit the files, then click **Safe Build** on the app. You see your changes and confirm them before anything is sent.
-5. If you changed the load script, right-click the app and choose **Push Load Script**, then **Reload App**.
+2. Click **Get started**. If qlik-cli is missing, install it. Then enter the tenant URL and paste your API key. See [Create a context](#create-a-context).
+3. Click **Download** on an app, edit the opened `measures.json`, then click **Safe Build**. You see your changes and confirm them before anything is sent.
+
+A tenant admin can set up GitHub deploy after the first download. See [Deploy with GitHub Actions](docs/deploy.md). If you changed the load script, right-click the app and choose **Push Load Script**, then **Reload App**.
 
 ### Create a context
 

@@ -20,8 +20,8 @@ Preconditions: no qlik-cli on `PATH`, no context, empty git workspace.
 .claude/skills/verify-hypersmith/scripts/verify.mjs run first-run
 ```
 
-- **Start with no qlik-cli.** The view says qlik-cli was not found. Create Context is tried, and a prompt for a key is recorded as a dead end.
-- **Put simulated qlik-cli on PATH and restart the editor.** Create Context, download Stock, open `measures.json` if the download did not, edit Revenue, Safe Build.
+- **Start with no qlik-cli.** The view says qlik-cli was not found and offers Install qlik-cli. Create Context is tried, and a prompt for a key is recorded as a dead end.
+- **Put simulated qlik-cli on PATH and restart the editor.** Get started, download Stock, edit Revenue, Safe Build.
 - **Gate.** `first-run.json` in the evidence folder holds the metrics and the baseline they were checked against.
 
 ## Gotchas
