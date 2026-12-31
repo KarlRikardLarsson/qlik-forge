@@ -63,16 +63,30 @@ export async function confirmAndBuild(session: Session, target: PushTarget): Pro
   const choice = await vscode.window.showWarningMessage(
     `Safe Build ${app.name} to ${tenant}?`,
     { modal: true, detail: buildSummary(comparison.changes, files, overwritten) },
-    "Review Changes",
     buildLabel,
+    "Review Changes",
   );
   if (choice === "Review Changes") {
     await reviewChanges(app.name, request, comparison);
-    return false;
-  }
-  await comparison.dispose();
-  if (choice !== buildLabel || !(await isStillTenant(session, tenant))) {
-    return false;
+    const again = await vscode.window.showWarningMessage(
+      `You reviewed the changes. Build ${app.name} to ${tenant} now?`,
+      { modal: true, detail: buildSummary(comparison.changes, files, overwritten) },
+      buildLabel,
+      "Review Changes",
+    );
+    if (again === "Review Changes") {
+      await reviewChanges(app.name, request, comparison);
+      return false;
+    }
+    await comparison.dispose();
+    if (again !== buildLabel || !(await isStillTenant(session, tenant))) {
+      return false;
+    }
+  } else {
+    await comparison.dispose();
+    if (choice !== buildLabel || !(await isStillTenant(session, tenant))) {
+      return false;
+    }
   }
   const built = await run(session, `Safe build: ${app.name}`, async () => {
     const result = await buildAndRecord(session.cli(), { ...request, files, publishSheets });

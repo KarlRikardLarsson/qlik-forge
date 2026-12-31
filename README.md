@@ -65,7 +65,7 @@ A context is a connected Qlik Cloud tenant. qlik-cli stores it on your computer.
 
 | Command | What it does |
 | --- | --- |
-| **Create Context** | Connects a tenant as yourself, with your API key. Client ID and Secret is the Advanced button on the URL box. |
+| **Connect Tenant** | Connects a tenant as yourself, with your API key. Client ID and Secret is the Advanced button on the URL box. |
 | **Create GitHub Integration** | Lets the open folder's GitHub repository deploy its apps when you merge to `main`. See [Deploy with GitHub Actions](docs/deploy.md). |
 | **Create Both** | Both in one go, with one API key, for a tenant admin |
 
@@ -81,7 +81,7 @@ After the tenant URL, Hypersmith opens `https://<tenant>/settings/api-keys`. Gen
 4. Confirm the list of changes, and merge the pull request at the end.
 
 - **From an earlier version:** if the status bar shows a tenant that ends with `-team`, you use the login that the team shared. Click it and choose **Connect as Yourself**. **Test in Personal Sandbox** offers the same. The shared login keeps working until an admin deletes its secret in Qlik Cloud under **Administration > OAuth**. Keep the secret that GitHub uses. The repository variable `QLIK_OAUTH_SECRET_HINT` names it.
-- For a computer that nobody works on, run **Create Context** and choose **Client ID and Secret**. The client must allow machine-to-machine (M2M). If it sees no spaces, add its user to them in Qlik Cloud, and check that it has a license.
+- For a computer that nobody works on, run **Connect Tenant** and choose **Advanced**. The client must allow machine-to-machine (M2M). If it sees no spaces, add its user to them in Qlik Cloud, and check that it has a license.
 
 ## What you can do
 
@@ -99,7 +99,7 @@ Right-click an app in the list, or run a command from the Command Palette and pi
 | **Open Inspector** | A searchable overview of the script, sheets, fields, and master items |
 | **Publish Sheet** | Lists the app's private sheets, and makes the ones you choose public |
 | **Switch Tenant** | Switches to, adds, or removes a context. You can also click the tenant in the status bar. |
-| **Create Context**, **Create Both** | See [Create a context](#create-a-context) |
+| **Connect Tenant**, **Create Both** | See [Create a context](#create-a-context) |
 | **Set Up AI Agents** | See [AI agents](#ai-agents) |
 | **Create GitHub Integration** | See [Deploy with GitHub Actions](docs/deploy.md) |
 
@@ -219,7 +219,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Design principles: [docs/design-principl
 
 - `qlik app unbuild` is experimental in qlik-cli, and leaves out bookmarks, media, and some personal content.
 - Safe Build updates objects, measures, and dimensions. Use Push Load Script for the script.
-- Create Context needs an API key or an OAuth client. There is no sign-in through the browser.
+- Connect Tenant needs an API key or an OAuth client. There is no sign-in through the browser.
 
 ## License
 

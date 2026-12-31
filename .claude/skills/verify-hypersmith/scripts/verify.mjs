@@ -617,10 +617,10 @@ async function setup(t) {
     await t.page.getByRole("button", { name: "Spaces & Apps Section" }).hover();
     await t.page.locator(".pane-header").filter({ hasText: "Spaces & Apps" }).getByRole("button", { name: /More Actions/ }).click();
     await t.page.getByRole("menuitem", { name: "Create Both", exact: true }).waitFor({ timeout: 5_000 }).catch(() => undefined);
-    menu = (await t.page.getByRole("menuitem").allInnerTexts()).map((text) => text.trim()).filter((text) => /^(Get Started|Create|Set Up|Install)/.test(text));
+    menu = (await t.page.getByRole("menuitem").allInnerTexts()).map((text) => text.trim()).filter((text) => /^(Get Started|Connect|Create|Set Up|Install)/.test(text));
   }
   await t.shot("menu");
-  assert.deepEqual(menu, ["Get Started", "Create Context"]);
+  assert.deepEqual(menu, ["Get Started", "Connect Tenant"]);
   await t.page.keyboard.press("Escape");
 
   t.step("button Get started");
@@ -701,9 +701,9 @@ async function setup(t) {
   await t.shot("without-github");
   await t.dialog(["127 is connected, but GitHub is not.", "Run Create GitHub Integration"], "OK");
 
-  // Create Context only connects.
+  // Connect Tenant only connects.
   await writeFile(join(t.sim, "contexts.json"), "[]");
-  await t.command("Hypersmith: Create Context");
+  await t.command("Hypersmith: Connect Tenant");
   await t.page.getByText("Tenant URL").waitFor();
   await t.shot("sign-in-choices");
   await t.type(tenant);
@@ -861,10 +861,10 @@ async function yourself(t) {
   // A client that is in no space gets an explanation.
   await writeFile(contexts, "[]");
   await writeFile(join(folder, "spaces.json"), "[]");
-  await t.command("Hypersmith: Create Context");
+  await t.command("Hypersmith: Connect Tenant");
   await t.page.getByText("Tenant URL").waitFor();
   await t.page.locator(".quick-input-widget .quick-input-box input").fill(tenant);
-  await t.page.getByRole("button", { name: "Client ID and Secret" }).click();
+  await t.page.getByRole("button", { name: "Advanced" }).click();
   await t.page.getByText("OAuth client ID").waitFor();
   await t.type("team-client");
   await t.page.getByText("OAuth client secret").waitFor();
@@ -1066,7 +1066,7 @@ async function firstRun(t) {
   await t.shot("missing-cli");
   assert.equal(await cliOnPath(t.env.PATH), false, "first-run must start with no qlik-cli on PATH");
 
-  await t.command("Hypersmith: Create Context");
+  await t.command("Hypersmith: Connect Tenant");
   step(false);
   // The welcome view already has Install qlik-cli, so wait for the command prompt itself.
   const missingCliPrompt = t.page
@@ -1081,11 +1081,11 @@ async function firstRun(t) {
     prompt(false);
     deadEnds.push("connect-asks-for-key-without-cli");
     await t.page.keyboard.press("Escape");
-    t.step("Create Context asked for a tenant even though qlik-cli is missing");
+    t.step("Connect Tenant asked for a tenant even though qlik-cli is missing");
   } else {
-    assert.ok(refused, "Create Context must say that qlik-cli is missing");
+    assert.ok(refused, "Connect Tenant must say that qlik-cli is missing");
     await missingCliPrompt.getByRole("button", { name: "Install qlik-cli" }).waitFor({ timeout: 5_000 });
-    t.step("Create Context refused to start without qlik-cli");
+    t.step("Connect Tenant refused to start without qlik-cli");
     await t.page.keyboard.press("Escape");
   }
   await t.shot("connect-without-cli");
@@ -1135,6 +1135,14 @@ async function firstRun(t) {
     step(true);
   }
   await t.row("Stock").waitFor();
+  const salesRows = t.page.getByRole("treeitem").filter({ hasText: /^Sales/ });
+  if ((await salesRows.count()) >= 2) {
+    const salesText = await salesRows.allInnerTexts();
+    assert.ok(
+      salesText.every((text) => /Download|local/.test(text)) && new Set(salesText.map((text) => text.trim())).size === salesText.length,
+      `duplicate Sales rows must be told apart, saw ${salesText.join(" | ")}`,
+    );
+  }
   const downloadLabel = (await t.row("Stock").innerText()).includes("Download");
   const downloadVisible = await t.row("Stock").getByRole("button", { name: "Download App" }).isVisible().catch(() => false);
   if (!downloadLabel && !downloadVisible) {
@@ -1196,6 +1204,11 @@ async function firstRun(t) {
   await t.button("Stock", "Safe Build");
   step(true);
   prompt(true);
+  const buildDialog = t.page.locator(".monaco-dialog-box");
+  await buildDialog.waitFor();
+  const buildButtons = (await buildDialog.getByRole("button").allInnerTexts()).map((text) => text.trim()).filter(Boolean);
+  const primary = buildButtons.at(-1);
+  assert.equal(primary, "Build", `Safe Build primary button must be Build, saw ${buildButtons.join(", ")}`);
   await t.dialog("Safe Build Stock to demo?", "Build");
   step(true);
   await t.notice("Built Stock in demo");

@@ -54,6 +54,19 @@ it("keeps published apps off the row and out of the build actions", () => {
   expect(downloaded).not.toEqual(expect.arrayContaining(["reloadApp"]));
 });
 
+it("tells apart two apps that share a name", () => {
+  const unique = new AppItem({ id: "app-stock", name: "Stock" }, { id: "s", name: "Space", type: "shared" }, false);
+  const duplicate = new AppItem(
+    { id: "app-sales-2", name: "Sales" },
+    { id: "s", name: "Space", type: "shared" },
+    false,
+    undefined,
+    true,
+  );
+  expect(unique.description).toBe("Download");
+  expect(duplicate.description).toBe("-sales-2 · Download");
+});
+
 it("shows the number of problems on the row", () => {
   expect(row("shared", true).description).toBe("local");
   expect(row("shared", true, 2, 3).description).toBe("local · 2 errors");

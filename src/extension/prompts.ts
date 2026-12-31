@@ -234,10 +234,10 @@ export async function promptConnectTenant(
 function askTenantUrl(title: string): Promise<{ url: string; method: "api-key" | "oauth" } | undefined> {
   const input = vscode.window.createInputBox();
   input.title = title;
-  input.prompt = "Tenant URL, for example https://my-tenant.eu.qlikcloud.com";
+  input.prompt = "Tenant URL, for example https://my-tenant.eu.qlikcloud.com. Press Enter to use an API key, or choose Advanced for Client ID and Secret.";
   input.placeholder = "https://my-tenant.eu.qlikcloud.com";
   input.ignoreFocusOut = true;
-  input.buttons = [{ iconPath: new vscode.ThemeIcon("settings-gear"), tooltip: "Client ID and Secret" }];
+  input.buttons = [{ iconPath: new vscode.ThemeIcon("settings-gear"), tooltip: "Advanced" }];
   return new Promise((resolve) => {
     const finish = (method: "api-key" | "oauth") => {
       try {
