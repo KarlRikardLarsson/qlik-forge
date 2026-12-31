@@ -34,7 +34,7 @@ import { initVerifyConfig } from "../core/verify/init";
 import { findAdminContexts } from "../core/context/adminContext";
 import { askForRightFolder, WITHOUT_GITHUB, type AsAdmin } from "./adminContext";
 import { withGitHub } from "./gitHubAccess";
-import { bullets, withProgress } from "./progress";
+import { bullets, plainGitHubFailure, plainGitHubMessage, withProgress } from "./progress";
 import type { Session } from "./session";
 
 const MANUAL = "Set Up by Hand";
@@ -178,13 +178,17 @@ async function runAndShow(
   let plan = confirmed;
   for (;;) {
     try {
-      const { problems } = await withProgress("Setting up GitHub deployment", (report) =>
-        runDeploySetup(session.cli(), plan, {
-          onProgress: (message) => {
-            session.log(`GitHub deployment: ${message}`);
-            report(message);
-          },
-        }),
+      const { problems } = await withProgress(
+        "Setting up GitHub deployment",
+        (report, token) =>
+          runDeploySetup(session.cli(), plan, {
+            cancelled: () => token.isCancellationRequested,
+            onProgress: (message) => {
+              session.log(`GitHub deployment: ${message}`);
+              report(plainGitHubMessage(message));
+            },
+          }),
+        true,
       );
       const workflow = await publishWorkflow(session, plan, root, forgeVersion);
       await showResult(
@@ -199,7 +203,7 @@ async function runAndShow(
       session.log(errorMessage(error));
       const again = await vscode.window.showErrorMessage(
         "GitHub is not connected yet.",
-        { modal: true, detail: [...before, errorMessage(error)].join("\n\n") },
+        { modal: true, detail: [...before, plainGitHubFailure(errorMessage(error))].join("\n\n") },
         TRY_AGAIN,
       );
       if (!again) {
@@ -451,18 +455,30 @@ async function confirmPlan(plan: DeploySetupPlan, canDoByHand: boolean): Promise
     ...plan.spaces.map((space) => `Give it access to ${space.name}: ${roleLabels(space)}.`),
   ];
   const warnings = deployWarnings(plan);
-  const detail = [
+  const details = [
     ...(connected ? ["This repository is already set up. Set it up again after you add apps from other spaces, or to renew the secret. To get only the latest workflow, in a pull request, choose Update Workflow Only."] : []),
     `Qlik Cloud, ${plan.tenantHost} (${plan.contextName}):\n${bullets(qlik)}`,
     `GitHub, ${plan.repository.name}:\n${bullets(gitHubSteps(plan))}`,
     "Your own login on this computer stays as it is.",
     ...(warnings.length > 0 ? [`Note:\n${bullets(warnings)}`] : []),
   ].join("\n\n");
-  return vscode.window.showWarningMessage(
-    `Let ${plan.repository.name} deploy to ${plan.tenantHost}?`,
-    { modal: true, detail },
-    ...(connected ? [WORKFLOW_ONLY, RENEW] : [SET_UP, ...(canDoByHand ? [MANUAL] : [])]),
-  );
+  for (;;) {
+    const choice = await vscode.window.showWarningMessage(
+      `Let GitHub deploy this repository to the tenant?`,
+      {
+        modal: true,
+        detail: "Hypersmith will create the GitHub access this repository needs. Nothing deploys until you merge the pull request.",
+      },
+      ...(connected ? [RENEW, WORKFLOW_ONLY, "Details"] : [SET_UP, "Details", ...(canDoByHand ? [MANUAL] : [])]),
+    );
+    if (choice !== "Details") {
+      return choice;
+    }
+    await vscode.window.showWarningMessage(`Let ${plan.repository.name} deploy to ${plan.tenantHost}?`, {
+      modal: true,
+      detail: details,
+    });
+  }
 }
 
 function replacedGitHubSecrets({ repository }: OnGitHub): string[] {
