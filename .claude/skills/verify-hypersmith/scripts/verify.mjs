@@ -1143,6 +1143,9 @@ async function firstRun(t) {
   if (verifyMissing.code !== 0 && !/verify-data init|Set Up Data Checks/i.test(`${verifyMissing.stdout}${verifyMissing.stderr}`)) {
     deadEnds.push("verify-data-missing-config-no-next-action");
   }
+  await t.command("Hypersmith: Set Up Data Checks");
+  await t.page.getByRole("tab", { name: /verify\.json/ }).waitFor({ timeout: 20_000 });
+  t.step("Set Up Data Checks wrote hypersmith.verify.json");
 
   metrics.deadEnds = deadEnds;
   t.step(`first-run metrics: ${JSON.stringify(metrics)}`);

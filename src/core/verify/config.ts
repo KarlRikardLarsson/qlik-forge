@@ -95,7 +95,7 @@ export async function loadVerifyConfig(
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
       throw new VerifyConfigError(
         target,
-        `File not found. Create ${VERIFY_CONFIG_FILE} at the repository root or pass --config <path>.`,
+        `File not found. Run Set Up Data Checks in the editor, or hypersmith verify-data init, to create ${VERIFY_CONFIG_FILE}.`,
       );
     }
     throw new VerifyConfigError(target, error instanceof Error ? error.message : String(error));

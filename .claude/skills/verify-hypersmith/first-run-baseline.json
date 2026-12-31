@@ -1,21 +1,19 @@
 {
   "recordedAt": "2026-12-31",
   "hypersmith": "0.24.0",
-  "note": "Updated after the connect, download, and Safe Build first-run changes. The gate fails if a count gets worse.",
+  "note": "Updated after Set Up Data Checks. stepsAfterCli stays at the target of 8. The gate fails if a count gets worse.",
   "measured": {
     "steps": 10,
     "prompts": 3,
     "stepsAfterCli": 8,
     "promptsAfterCli": 3,
     "msToFirstBuild": 9799,
-    "deadEnds": [
-      "verify-data-missing-config-no-next-action"
-    ]
+    "deadEnds": []
   },
   "gate": {
     "maxStepsAfterCli": 8,
     "maxPromptsAfterCli": 3,
-    "maxDeadEnds": 1,
+    "maxDeadEnds": 0,
     "maxMsToFirstBuild": 45000
   }
 }
