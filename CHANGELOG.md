@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.25.0
+
+- Add a first-run E2E journey that starts with an empty home and no `qlik` on `PATH`. CI fails if first-run steps, prompts, time to first Safe Build, or dead ends get worse than the recorded baseline. ([#1](https://github.com/KarlRikardLarsson/qlik-forge/pull/1))
+- Make connect, download, and Safe Build the first-run path. Create Context stops when qlik-cli is missing. After connect, Hypersmith expands the first shared space and shows **Download** on apps that are not downloaded yet. Download opens `measures.json`. Safe Build with no edits offers **Open Files**. ([#2](https://github.com/KarlRikardLarsson/qlik-forge/pull/2))
+- Add **Get started** as the empty-view action, install qlik-cli into `~/.hypersmith/bin` when it is missing, and offer **Create GitHub Integration** after the first download. ([#4](https://github.com/KarlRikardLarsson/qlik-forge/pull/4))
+- Add **Set Up Data Checks**, which writes `hypersmith.verify.json` from the downloaded apps, and the **Get started with Hypersmith** walkthrough: connect, download, Safe Build. A missing verify config names **Set Up Data Checks**. ([#5](https://github.com/KarlRikardLarsson/qlik-forge/pull/5))
+
 ## 0.24.0
 
 - Let a pull request declare expected verify-data measure or anchor changes in `hypersmith.verify-changes.json` (or `qlik-forge.verify-changes.json`). Set `id` to the pull request number so the declaration applies only to that pull request. A leftover file on `main` does not apply, and a later pull request can declare the same KPI again with its own `id`. Without `id`, only names added since the pull request base apply. A declaration waives only the difference from the baseline. min/max violations, the dimension cap, evaluation errors, and model-health failures still fail. ([#68](https://github.com/KarlRikardLarsson/qlik-forge/pull/68))
