@@ -8,6 +8,33 @@ const dir = process.env.QLIK_SIM_DIR;
 if (!dir) fail("QLIK_SIM_DIR is not set");
 const argv = process.argv.slice(2);
 const flag = (name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
+const configValue = (name) => {
+  const file = flag("--config");
+  if (!file || !fs.existsSync(file)) return undefined;
+  const match = new RegExp(`^${name}:\\s*(.*)$`, "m").exec(fs.readFileSync(file, "utf8"));
+  if (!match) return undefined;
+  const raw = match[1].trim();
+  if (raw.startsWith('"')) {
+    try {
+      return JSON.parse(raw);
+    } catch {
+      return raw;
+    }
+  }
+  return raw;
+};
+const loggedArgs = (args) => {
+  const secretFlags = new Set(["--api-key", "--oauth-client-secret"]);
+  const logged = [];
+  for (let index = 0; index < args.length; index += 1) {
+    logged.push(args[index]);
+    if (secretFlags.has(args[index]) && index + 1 < args.length) {
+      logged.push("***");
+      index += 1;
+    }
+  }
+  return logged;
+};
 const readJson = (file, fallback) =>
   fs.existsSync(path.join(dir, file)) ? JSON.parse(fs.readFileSync(path.join(dir, file), "utf8")) : fallback;
 const writeJson = (file, value) => {
@@ -25,7 +52,7 @@ function fail(message) {
 
 const started = Date.now();
 process.on("exit", (code) => {
-  fs.appendFileSync(path.join(dir, "calls.log"), `${JSON.stringify({ args: argv, started, ended: Date.now(), code })}\n`);
+  fs.appendFileSync(path.join(dir, "calls.log"), `${JSON.stringify({ args: loggedArgs(argv), started, ended: Date.now(), code })}\n`);
 });
 
 const local = ["version", "context"].includes(argv[0]);
@@ -306,12 +333,25 @@ function context(contexts) {
   if (action === "get") return print(contexts.find((entry) => entry.current)?.name ?? "");
   if (action === "create") {
     if (contexts.some((entry) => entry.name === name)) fail(`Error: Context '${name}' already exists`);
-    const clientId = flag("--oauth-client-id");
-    const apiKey = flag("--api-key");
+    const clientId = flag("--oauth-client-id") ?? configValue("oauth-client-id");
+    const apiKey = flag("--api-key") ?? configValue("api-key");
     writeJson("contexts.json", [...contexts, { name, server: flag("--server"), clientId, apiKey, current: false }]);
     return writeContextsYaml(readJson("contexts.json", []));
   }
   if (!contexts.some((entry) => entry.name === name)) fail(`context ${name} not found`);
+  if (action === "update") {
+    const clientId = flag("--oauth-client-id") ?? configValue("oauth-client-id");
+    const apiKey = flag("--api-key") ?? configValue("api-key");
+    writeJson(
+      "contexts.json",
+      contexts.map((entry) =>
+        entry.name === name
+          ? { ...entry, server: flag("--server") ?? entry.server, clientId: clientId ?? entry.clientId, apiKey: apiKey ?? entry.apiKey }
+          : entry,
+      ),
+    );
+    return writeContextsYaml(readJson("contexts.json", []));
+  }
   if (action === "rm") {
     writeJson("contexts.json", contexts.filter((entry) => entry.name !== name));
     return writeContextsYaml(readJson("contexts.json", []));

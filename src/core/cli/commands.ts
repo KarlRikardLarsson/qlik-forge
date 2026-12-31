@@ -22,78 +22,14 @@ export function contextRemoveArgs(name: string): string[] {
   return ["context", "rm", name];
 }
 
-export function contextUpdateApiKeyArgs(name: string, server: string, apiKey: string): string[] {
-  return [
-    "context",
-    "update",
-    name,
-    "--server",
-    server,
-    "--server-type",
-    "cloud",
-    "--api-key",
-    apiKey,
-  ];
+/** Creates a context. Secrets stay in `configPath`, not on argv. */
+export function contextCreateArgs(name: string, server: string, configPath: string): string[] {
+  return ["context", "create", name, "--server", server, "--server-type", "cloud", "--config", configPath];
 }
 
-export function contextUpdateOauthArgs(
-  name: string,
-  server: string,
-  clientId: string,
-  clientSecret: string,
-): string[] {
-  return [
-    "context",
-    "update",
-    name,
-    "--server",
-    server,
-    "--server-type",
-    "cloud",
-    "--oauth-client-id",
-    clientId,
-    "--oauth-client-secret",
-    clientSecret,
-  ];
-}
-
-export function contextCreateApiKeyArgs(
-  name: string,
-  server: string,
-  apiKey: string,
-): string[] {
-  return [
-    "context",
-    "create",
-    name,
-    "--server",
-    server,
-    "--server-type",
-    "cloud",
-    "--api-key",
-    apiKey,
-  ];
-}
-
-export function contextCreateOauthArgs(
-  name: string,
-  server: string,
-  clientId: string,
-  clientSecret: string,
-): string[] {
-  return [
-    "context",
-    "create",
-    name,
-    "--server",
-    server,
-    "--server-type",
-    "cloud",
-    "--oauth-client-id",
-    clientId,
-    "--oauth-client-secret",
-    clientSecret,
-  ];
+/** Updates a context. Secrets stay in `configPath`, not on argv. */
+export function contextUpdateArgs(name: string, server: string, configPath: string): string[] {
+  return ["context", "update", name, "--server", server, "--server-type", "cloud", "--config", configPath];
 }
 
 export function spaceListArgs(): string[] {
