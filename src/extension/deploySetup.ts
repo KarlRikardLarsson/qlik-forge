@@ -34,7 +34,7 @@ import { initVerifyConfig } from "../core/verify/init";
 import { findAdminContexts } from "../core/context/adminContext";
 import { askForRightFolder, WITHOUT_GITHUB, type AsAdmin } from "./adminContext";
 import { withGitHub } from "./gitHubAccess";
-import { bullets, plainGitHubMessage, withProgress } from "./progress";
+import { bullets, plainGitHubFailure, plainGitHubMessage, withProgress } from "./progress";
 import type { Session } from "./session";
 
 const MANUAL = "Set Up by Hand";
@@ -203,7 +203,7 @@ async function runAndShow(
       session.log(errorMessage(error));
       const again = await vscode.window.showErrorMessage(
         "GitHub is not connected yet.",
-        { modal: true, detail: [...before, plainGitHubMessage(errorMessage(error))].join("\n\n") },
+        { modal: true, detail: [...before, plainGitHubFailure(errorMessage(error))].join("\n\n") },
         TRY_AGAIN,
       );
       if (!again) {

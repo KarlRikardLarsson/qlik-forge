@@ -17,11 +17,27 @@ export function withProgress<T>(
 export function plainGitHubMessage(message: string): string {
   return message
     .replace(/\s*\(HTTP \d+\)/gi, "")
-    .replace(/\bHTTP \d+\b/gi, "the tenant refused the request")
+    .replace(/\bHTTP \d+\b/gi, "the request failed")
     .replace(/\bOAuth client type\b/gi, "GitHub client")
     .replace(/\bOAuth client\b/gi, "GitHub client")
     .replace(/\bteam-client\b/gi, "GitHub client")
     .replace(/Administration > OAuth/gi, "the tenant admin pages");
+}
+
+/** A short failure the person can act on. The raw error stays in the log. */
+export function plainGitHubFailure(message: string): string {
+  const plain = plainGitHubMessage(message);
+  const created = /Already created: ([^.]+)\./.exec(plain)?.[1];
+  const failed = /could not sign in/i.test(plain)
+    ? "GitHub could not sign in to the tenant."
+    : /did not save|GitHub/i.test(plain)
+      ? "GitHub could not save the deploy credentials."
+      : "GitHub setup stopped before it finished.";
+  return [
+    failed,
+    created ? `Already created: ${created}.` : "Nothing was changed.",
+    "Try GitHub Again continues from here.",
+  ].join(" ");
 }
 
 export function bullets(lines: string[]): string {

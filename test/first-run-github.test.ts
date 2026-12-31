@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { plainGitHubMessage } from "../src/extension/progress";
+import { plainGitHubFailure, plainGitHubMessage } from "../src/extension/progress";
 
 vi.mock("vscode", () => ({
   ProgressLocation: { Notification: 15 },
@@ -15,6 +15,13 @@ describe("GitHub setup wording", () => {
     );
     expect(shown).not.toMatch(/HTTP|OAuth client type|team-client|Administration > OAuth/);
     expect(shown).toContain("GitHub client");
+    const failure = plainGitHubFailure(
+      'GitHub setup stopped: GitHub did not save QLIK_OAUTH_CLIENT_SECRET: HTTP 502 Already created: created the GitHub client "Hypersmith". Try GitHub Again continues with the same GitHub client.',
+    );
+    expect(failure).toContain("GitHub could not save the deploy credentials.");
+    expect(failure).toContain('Already created: created the GitHub client "Hypersmith".');
+    expect(failure).toContain("Try GitHub Again");
+    expect(failure).not.toMatch(/HTTP|OAuth client type|QLIK_OAUTH/);
   });
 
   it("asks one sentence before GitHub setup and offers Details", async () => {

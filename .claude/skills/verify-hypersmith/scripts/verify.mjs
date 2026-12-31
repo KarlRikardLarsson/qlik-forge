@@ -664,8 +664,9 @@ async function setup(t) {
   await t.dialog(["Let GitHub deploy this repository to the tenant?", "Nothing deploys until you merge the pull request."], "Set Up");
   await dialog.filter({ hasText: "GitHub is not connected yet." }).waitFor();
   const failureText = await dialog.innerText();
-  assert.doesNotMatch(failureText, /HTTP|OAuth client type|team-client|Administration > OAuth/);
-  assert.match(failureText, /Already created|Nothing was changed|Try GitHub Again/);
+  assert.doesNotMatch(failureText, /HTTP|OAuth client type|team-client|Administration > OAuth|QLIK_OAUTH/);
+  assert.match(failureText, /Already created|Nothing was changed/);
+  assert.match(failureText, /Try GitHub Again/);
   await t.shot("github-failed");
   await writeFile(join(t.sim, "github.json"), JSON.stringify({ ...(await github()), refuseSecrets: false }));
   await t.dialog("GitHub is not connected yet.", "Try GitHub Again");
