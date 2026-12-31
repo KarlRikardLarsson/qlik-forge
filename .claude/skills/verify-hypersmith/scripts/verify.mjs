@@ -1068,11 +1068,11 @@ async function firstRun(t) {
 
   await t.command("Hypersmith: Create Context");
   step(false);
-  await t.page.getByRole("button", { name: "Install qlik-cli" }).waitFor({ timeout: 5_000 });
-  await t.page.keyboard.press("Escape");
-  const refused = await t.page
-    .locator(".notifications-toasts .notification-list-item-message, .monaco-dialog-box")
-    .filter({ hasText: /qlik-cli was not found/ })
+  // The welcome view already has Install qlik-cli, so wait for the command prompt itself.
+  const missingCliPrompt = t.page
+    .locator(".notifications-toasts .notification-list-item, .monaco-dialog-box")
+    .filter({ hasText: /qlik-cli was not found/ });
+  const refused = await missingCliPrompt
     .first()
     .waitFor({ timeout: 5_000 })
     .then(() => true, () => false);
@@ -1084,7 +1084,9 @@ async function firstRun(t) {
     t.step("Create Context asked for a tenant even though qlik-cli is missing");
   } else {
     assert.ok(refused, "Create Context must say that qlik-cli is missing");
+    await missingCliPrompt.getByRole("button", { name: "Install qlik-cli" }).waitFor({ timeout: 5_000 });
     t.step("Create Context refused to start without qlik-cli");
+    await t.page.keyboard.press("Escape");
   }
   await t.shot("connect-without-cli");
 
