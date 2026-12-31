@@ -1,9 +1,12 @@
+import { execFile } from "node:child_process";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
-import {
-  contextCreateApiKeyArgs,
-  contextCreateOauthArgs,
-  contextRemoveArgs,
-} from "../src/core/cli/commands";
+
+const execFileAsync = promisify(execFile);
+import { contextCreateArgs, contextRemoveArgs } from "../src/core/cli/commands";
 import {
   formatRedactedCliInvocation,
   redactCliArgs,
@@ -36,8 +39,25 @@ describe("tenant URL normalization", () => {
 });
 
 describe("context creation commands", () => {
-  it("builds API key and OAuth create commands with documented v4 flags", () => {
-    expect(contextCreateApiKeyArgs("my-tenant", "https://my-tenant.eu.qlikcloud.com", "secret-key")).toEqual([
+  it("builds a create command that points at a config file instead of a secret flag", () => {
+    expect(contextCreateArgs("my-tenant", "https://my-tenant.eu.qlikcloud.com", "/tmp/qlik-config.yml")).toEqual([
+      "context",
+      "create",
+      "my-tenant",
+      "--server",
+      "https://my-tenant.eu.qlikcloud.com",
+      "--server-type",
+      "cloud",
+      "--config",
+      "/tmp/qlik-config.yml",
+    ]);
+    expect(contextRemoveArgs("my-tenant")).toEqual(["context", "rm", "my-tenant"]);
+  });
+});
+
+describe("secret redaction", () => {
+  it("redacts secret args in logged commands and error text", () => {
+    const args = [
       "context",
       "create",
       "my-tenant",
@@ -46,39 +66,8 @@ describe("context creation commands", () => {
       "--server-type",
       "cloud",
       "--api-key",
-      "secret-key",
-    ]);
-    expect(
-      contextCreateOauthArgs(
-        "my-tenant",
-        "https://my-tenant.eu.qlikcloud.com",
-        "client-id",
-        "client-secret",
-      ),
-    ).toEqual([
-      "context",
-      "create",
-      "my-tenant",
-      "--server",
-      "https://my-tenant.eu.qlikcloud.com",
-      "--server-type",
-      "cloud",
-      "--oauth-client-id",
-      "client-id",
-      "--oauth-client-secret",
-      "client-secret",
-    ]);
-    expect(contextRemoveArgs("my-tenant")).toEqual(["context", "rm", "my-tenant"]);
-  });
-});
-
-describe("secret redaction", () => {
-  it("redacts secret args in logged commands and error text", () => {
-    const args = contextCreateApiKeyArgs(
-      "my-tenant",
-      "https://my-tenant.eu.qlikcloud.com",
       "super-secret-key",
-    );
+    ];
     expect(redactCliArgs(args)).toContain("***");
     expect(redactCliArgs(args)).not.toContain("super-secret-key");
     expect(formatRedactedCliInvocation(args)).not.toContain("super-secret-key");
@@ -118,11 +107,35 @@ describe("connect tenant", () => {
       tenantUrl: "https://my-tenant.eu.qlikcloud.com",
       user: { id: "user-1", name: "Ada Lovelace", subject: "directory\\ada" },
     });
-    expect(cli.invocations()).toEqual([
-      "context create my-tenant --server https://my-tenant.eu.qlikcloud.com --server-type cloud --api-key super-secret-key",
-      "context use my-tenant",
-      "user me --json",
-    ]);
+    expect(cli.invocations().some((line) => line.includes("super-secret-key"))).toBe(false);
+    expect(cli.invocations().some((line) => line.includes("--api-key"))).toBe(false);
+    expect(cli.calls[0]?.args).toContain("--config");
+  });
+
+  it("passes the API key through a config file and deletes that file afterwards", async () => {
+    let configText = "";
+    let configPath = "";
+    const cli = new FakeCli(async (args) => {
+      if (args[0] === "context" && args[1] === "create") {
+        configPath = args[args.indexOf("--config") + 1] ?? "";
+        configText = await readFile(configPath, "utf8");
+        expect(args.join(" ")).not.toContain("super-secret-key");
+      }
+      if (args[0] === "user" && args[1] === "me") {
+        return { stdout: JSON.stringify({ id: "user-1", name: "Ada Lovelace", subject: "directory\\ada" }) };
+      }
+      return { stdout: "ok" };
+    });
+
+    await connectTenant(cli, {
+      name: "my-tenant",
+      tenantUrl: "https://my-tenant.eu.qlikcloud.com",
+      authMethod: "api-key",
+      apiKey: "super-secret-key",
+    });
+
+    expect(configText).toContain("super-secret-key");
+    await expect(readFile(configPath, "utf8")).rejects.toThrow();
   });
 
   it("creates an OAuth context and verifies the connected user", async () => {
@@ -148,11 +161,8 @@ describe("connect tenant", () => {
     });
 
     expect(result.user.subject).toBe("qlikbot\\oauth-client");
-    expect(cli.invocations()).toEqual([
-      "context create my-tenant --server https://my-tenant.eu.qlikcloud.com --server-type cloud --oauth-client-id client-id --oauth-client-secret super-secret-oauth",
-      "context use my-tenant",
-      "user me --json",
-    ]);
+    expect(cli.invocations().some((line) => line.includes("super-secret-oauth"))).toBe(false);
+    expect(cli.invocations().some((line) => line.includes("--oauth-client-secret"))).toBe(false);
   });
 
   it("redacts secrets from connection errors", async () => {
@@ -188,23 +198,23 @@ describe("connect tenant", () => {
     const contexts = new Map<string, { apiKey: string; current: boolean }>([
       ["my-tenant", { apiKey: "good-key", current: true }],
     ]);
-    const cli = new FakeCli((args) => {
-      if (args[0] === "context" && args[1] === "create") {
+    const cli = new FakeCli(async (args) => {
+      if (args[0] === "context" && (args[1] === "create" || args[1] === "update")) {
         const name = args[2] ?? "";
-        if (contexts.has(name)) {
-          return { exitCode: 1, stderr: `Context '${name}' already exists` };
+        const apiKey = await apiKeyFromConfig(args);
+        expect(args.join(" ")).not.toContain(apiKey);
+        if (args[1] === "create") {
+          if (contexts.has(name)) {
+            return { exitCode: 1, stderr: `Context '${name}' already exists` };
+          }
+          contexts.set(name, { apiKey, current: false });
+          return { stdout: "created" };
         }
-        const keyIndex = args.indexOf("--api-key");
-        contexts.set(name, { apiKey: args[keyIndex + 1] ?? "", current: false });
-        return { stdout: "created" };
-      }
-      if (args[0] === "context" && args[1] === "update") {
-        const current = contexts.get(args[2] ?? "");
+        const current = contexts.get(name);
         if (!current) {
           return { exitCode: 1, stderr: "context not found" };
         }
-        const keyIndex = args.indexOf("--api-key");
-        current.apiKey = args[keyIndex + 1] ?? current.apiKey;
+        current.apiKey = apiKey || current.apiKey;
         return { stdout: "updated" };
       }
       if (args[0] === "context" && args[1] === "rm") {
@@ -257,20 +267,20 @@ describe("connect tenant", () => {
     const contexts = new Map<string, { apiKey: string; current: boolean }>([
       ["my-tenant", { apiKey: "good-key", current: true }],
     ]);
-    const cli = new FakeCli((args) => {
-      if (args[0] === "context" && args[1] === "create") {
+    const cli = new FakeCli(async (args) => {
+      if (args[0] === "context" && (args[1] === "create" || args[1] === "update")) {
         const name = args[2] ?? "";
-        const keyIndex = args.indexOf("--api-key");
-        contexts.set(name, { apiKey: args[keyIndex + 1] ?? "", current: false });
-        return { stdout: "created" };
-      }
-      if (args[0] === "context" && args[1] === "update") {
-        const current = contexts.get(args[2] ?? "");
+        const apiKey = await apiKeyFromConfig(args);
+        expect(args.join(" ")).not.toContain(apiKey);
+        if (args[1] === "create") {
+          contexts.set(name, { apiKey, current: false });
+          return { stdout: "created" };
+        }
+        const current = contexts.get(name);
         if (!current) {
           return { exitCode: 1, stderr: "context not found" };
         }
-        const keyIndex = args.indexOf("--api-key");
-        current.apiKey = args[keyIndex + 1] ?? current.apiKey;
+        current.apiKey = apiKey || current.apiKey;
         return { stdout: "updated" };
       }
       if (args[0] === "context" && args[1] === "rm") {
@@ -311,6 +321,9 @@ describe("connect tenant", () => {
     expect(result.user.name).toBe("Ada");
     expect(contexts.get("my-tenant")).toEqual({ apiKey: "newer-key", current: true });
     expect(contexts.has("my-tenant-renew")).toBe(false);
+    expect(cli.invocations()).not.toContain("context rm my-tenant");
+    expect(cli.invocations().some((line) => line.includes("newer-key"))).toBe(false);
+    expect(cli.invocations().some((line) => line.includes("--config"))).toBe(true);
   });
 
   it("validates required credentials, tenant URLs, and context names", async () => {
@@ -354,5 +367,42 @@ describe("connect tenant", () => {
     expect(formatConnectedUser({ id: "u1", name: "Ada", subject: "" })).toBe("Ada");
     expect(formatConnectedUser({ id: "u1", subject: "dir\\ada" })).toBe("dir\\ada");
     expect(formatConnectedUser({ id: "u1", subject: "" })).toBe("u1");
+  });
+});
+
+async function apiKeyFromConfig(args: string[]): Promise<string> {
+  const configPath = args[args.indexOf("--config") + 1] ?? "";
+  const text = await readFile(configPath, "utf8");
+  const match = /^api-key:\s*(.*)$/m.exec(text);
+  if (!match) {
+    return "";
+  }
+  return JSON.parse(match[1]!.trim()) as string;
+}
+
+describe("simulated qlik call log", () => {
+  it("does not write an API key into calls.log", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "hypersmith-qlik-log-"));
+    try {
+      await execFileAsync(
+        process.execPath,
+        [
+          join(process.cwd(), ".claude/skills/verify-hypersmith/scripts/qlik"),
+          "context",
+          "create",
+          "demo",
+          "--server",
+          "https://demo.example",
+          "--api-key",
+          "super-secret-key",
+        ],
+        { env: { ...process.env, QLIK_SIM_DIR: dir, HOME: dir } },
+      );
+      const log = await readFile(join(dir, "calls.log"), "utf8");
+      expect(log).not.toContain("super-secret-key");
+      expect(log).toContain("***");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

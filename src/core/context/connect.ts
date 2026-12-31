@@ -1,14 +1,7 @@
-import {
-  contextCreateApiKeyArgs,
-  contextCreateOauthArgs,
-  contextRemoveArgs,
-  contextUpdateApiKeyArgs,
-  contextUpdateOauthArgs,
-  contextUseArgs,
-  userMeArgs,
-} from "../cli/commands";
-import { redactSecretsInText, secretValuesFromArgs } from "../cli/redact";
+import { contextCreateArgs, contextRemoveArgs, contextUpdateArgs, contextUseArgs, userMeArgs } from "../cli/commands";
+import { redactSecretsInText } from "../cli/redact";
 import { combinedOutput, runChecked } from "../cli/runner";
+import { withQlikSecretConfig } from "../cli/secretConfig";
 import { CliCommandError } from "../errors";
 import { parseUserMe } from "../parsers/user";
 import type { CliExecutor, QlikUser } from "../types";
@@ -40,10 +33,12 @@ export async function connectTenant(
 ): Promise<ConnectTenantResult> {
   const name = normalizeContextName(request.name);
   const tenantUrl = normalizeTenantUrl(request.tenantUrl);
+  const secrets = credentialSecrets(request);
+
   if (request.replace) {
-    return replaceTenant(cli, { ...request, name, tenantUrl });
+    return replaceTenant(cli, { ...request, name, tenantUrl }, secrets);
   }
-  return createAndVerify(cli, { ...request, name, tenantUrl });
+  return createAndVerify(cli, { ...request, name, tenantUrl }, secrets);
 }
 
 export async function removeContext(cli: CliExecutor, name: string): Promise<void> {
@@ -61,10 +56,11 @@ export function formatConnectedUser(user: QlikUser): string {
 async function createAndVerify(
   cli: CliExecutor,
   request: ConnectTenantRequest,
+  secrets: string[],
 ): Promise<ConnectTenantResult> {
-  const createArgs = buildCreateArgs(request.name, request.tenantUrl, request);
-  const secrets = secretValuesFromArgs(createArgs);
-  const created = await cli.run(createArgs, { timeoutMs: 30_000 });
+  const created = await withQlikSecretConfig(credentialFields(request), (configPath) =>
+    cli.run(contextCreateArgs(request.name, request.tenantUrl, configPath), { timeoutMs: 30_000 }),
+  );
   if (created.exitCode !== 0) {
     throw new CliCommandError(
       "qlik context create",
@@ -81,41 +77,41 @@ async function createAndVerify(
 async function replaceTenant(
   cli: CliExecutor,
   request: ConnectTenantRequest,
+  secrets: string[],
 ): Promise<ConnectTenantResult> {
   const previousKey = request.authMethod === "api-key" ? await readStoredApiKey(request.name) : undefined;
+  const allSecrets = previousKey ? [...secrets, previousKey] : secrets;
   const probe = probeContextName(request.name);
   await cli.run(contextRemoveArgs(probe), { timeoutMs: 15_000 }).catch(() => undefined);
-  const createArgs = buildCreateArgs(probe, request.tenantUrl, request);
-  const secrets = [
-    ...secretValuesFromArgs(createArgs),
-    ...(previousKey ? [previousKey] : []),
-  ];
 
-  const created = await cli.run(createArgs, { timeoutMs: 30_000 });
+  const created = await withQlikSecretConfig(credentialFields(request), (configPath) =>
+    cli.run(contextCreateArgs(probe, request.tenantUrl, configPath), { timeoutMs: 30_000 }),
+  );
   if (created.exitCode !== 0) {
     throw new CliCommandError(
       "qlik context create",
-      redactSecretsInText(combinedOutput(created) || `exit ${created.exitCode}`, secrets),
+      redactSecretsInText(combinedOutput(created) || `exit ${created.exitCode}`, allSecrets),
     );
   }
 
   try {
-    await verifyContext(cli, probe, secrets);
-    const updateArgs = buildUpdateArgs(request.name, request.tenantUrl, request);
-    const updated = await cli.run(updateArgs, { timeoutMs: 30_000 });
+    await verifyContext(cli, probe, allSecrets);
+    const updated = await withQlikSecretConfig(credentialFields(request), (configPath) =>
+      cli.run(contextUpdateArgs(request.name, request.tenantUrl, configPath), { timeoutMs: 30_000 }),
+    );
     if (updated.exitCode !== 0) {
       throw new CliCommandError(
         "qlik context update",
-        redactSecretsInText(combinedOutput(updated) || `exit ${updated.exitCode}`, secrets),
+        redactSecretsInText(combinedOutput(updated) || `exit ${updated.exitCode}`, allSecrets),
       );
     }
     try {
-      return await activateAndVerify(cli, request.name, request.tenantUrl, secrets);
+      return await activateAndVerify(cli, request.name, request.tenantUrl, allSecrets);
     } catch (error) {
       if (previousKey) {
-        await cli
-          .run(contextUpdateApiKeyArgs(request.name, request.tenantUrl, previousKey), { timeoutMs: 30_000 })
-          .catch(() => undefined);
+        await withQlikSecretConfig({ "api-key": previousKey }, (configPath) =>
+          cli.run(contextUpdateArgs(request.name, request.tenantUrl, configPath), { timeoutMs: 30_000 }),
+        ).catch(() => undefined);
         await cli.run(contextUseArgs(request.name), { timeoutMs: 15_000 }).catch(() => undefined);
       }
       throw error;
@@ -165,44 +161,28 @@ function probeContextName(name: string): string {
   return `${name}-renew`;
 }
 
-function buildCreateArgs(
-  name: string,
-  tenantUrl: string,
-  request: ConnectTenantRequest,
-): string[] {
+function credentialSecrets(request: ConnectTenantRequest): string[] {
   if (request.authMethod === "api-key") {
     const apiKey = request.apiKey?.trim() ?? "";
     if (!apiKey) {
       throw new Error("API key is required.");
     }
-    return contextCreateApiKeyArgs(name, tenantUrl, apiKey);
+    return [apiKey];
   }
-
   const clientId = request.clientId?.trim() ?? "";
   const clientSecret = request.clientSecret?.trim() ?? "";
   if (!clientId || !clientSecret) {
     throw new Error("OAuth client ID and client secret are required.");
   }
-  return contextCreateOauthArgs(name, tenantUrl, clientId, clientSecret);
+  return [clientSecret];
 }
 
-function buildUpdateArgs(
-  name: string,
-  tenantUrl: string,
-  request: ConnectTenantRequest,
-): string[] {
+function credentialFields(request: ConnectTenantRequest): Record<string, string> {
   if (request.authMethod === "api-key") {
-    const apiKey = request.apiKey?.trim() ?? "";
-    if (!apiKey) {
-      throw new Error("API key is required.");
-    }
-    return contextUpdateApiKeyArgs(name, tenantUrl, apiKey);
+    return { "api-key": request.apiKey?.trim() ?? "" };
   }
-
-  const clientId = request.clientId?.trim() ?? "";
-  const clientSecret = request.clientSecret?.trim() ?? "";
-  if (!clientId || !clientSecret) {
-    throw new Error("OAuth client ID and client secret are required.");
-  }
-  return contextUpdateOauthArgs(name, tenantUrl, clientId, clientSecret);
+  return {
+    "oauth-client-id": request.clientId?.trim() ?? "",
+    "oauth-client-secret": request.clientSecret?.trim() ?? "",
+  };
 }

@@ -771,10 +771,10 @@ function renderAuthStep(
     (authMode === "oauth"
       ? "Authenticate qlik-cli with OAuth M2M secrets"
       : "Authenticate qlik-cli with API key secret");
-  const credentialFlags =
+  const writeConfig =
     authMode === "oauth"
-      ? `--oauth-client-id "$QLIK_OAUTH_CLIENT_ID" \\\n            --oauth-client-secret "$QLIK_OAUTH_CLIENT_SECRET"`
-      : `--api-key "$QLIK_API_KEY"`;
+      ? `python3 -c 'import json,os,sys; open(sys.argv[1],"w").write("oauth-client-id: "+json.dumps(os.environ["QLIK_OAUTH_CLIENT_ID"])+"\\noauth-client-secret: "+json.dumps(os.environ["QLIK_OAUTH_CLIENT_SECRET"])+"\\n")' "$cfg"`
+      : `python3 -c 'import json,os,sys; open(sys.argv[1],"w").write("api-key: "+json.dumps(os.environ["QLIK_API_KEY"])+"\\n")' "$cfg"`;
   return `      - name: ${stepName}
         if: ${condition}
         run: |
@@ -785,11 +785,15 @@ function renderAuthStep(
             *) server="https://$server" ;;
           esac
           server="\${server%/}"
+          cfg="$(mktemp)"
+          trap 'rm -f "$cfg"' EXIT
+          ${writeConfig}
+          chmod 600 "$cfg"
           ./qlik context rm hypersmith-ci </dev/null >/dev/null 2>&1 || true
           ./qlik context create hypersmith-ci \\
             --server "$server" \\
             --server-type cloud \\
-            ${credentialFlags} </dev/null
+            --config "$cfg" </dev/null
           ./qlik context use hypersmith-ci </dev/null
           ./qlik user me --json </dev/null >/dev/null
 `;

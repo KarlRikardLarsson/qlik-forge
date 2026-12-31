@@ -115,8 +115,11 @@ async function runJourney(name, vsix) {
     await t?.shot("failure").catch(() => undefined);
   } finally {
     if (t) {
-      await writeFile(join(t.evidence, "steps.txt"), `${steps.join("\n")}\n`).catch(() => undefined);
-      await writeFile(join(t.evidence, "qlik-calls.log"), await readFile(join(t.sim, "calls.log"), "utf8").catch(() => "")).catch(() => undefined);
+      await writeFile(join(t.evidence, "steps.txt"), `${redactEvidence(steps.join("\n"))}\n`).catch(() => undefined);
+      await writeFile(
+        join(t.evidence, "qlik-calls.log"),
+        redactEvidence(await readFile(join(t.sim, "calls.log"), "utf8").catch(() => "")),
+      ).catch(() => undefined);
       await t.close();
     }
   }
@@ -346,12 +349,14 @@ function drive(t, page) {
   };
   t.submitApiKey = async (key) => {
     await t.dismissOpenExternal();
-    await t.type(key);
+    t.step("type API key");
+    await page.locator(".quick-input-widget .quick-input-box input").fill(key);
+    await page.keyboard.press("Enter");
     const prompt = page.getByText("Paste an API key");
     if (await prompt.isVisible().catch(() => false)) {
       await t.dismissOpenExternal();
       if (await prompt.isVisible().catch(() => false)) {
-        t.step(`type ${key}`);
+        t.step("type API key");
         await page.locator(".quick-input-widget .quick-input-box input").fill(key);
         await page.keyboard.press("Enter");
       }
@@ -1199,6 +1204,13 @@ async function firstRun(t) {
   assert.ok(metrics.promptsAfterCli <= gate.maxPromptsAfterCli, `prompts after qlik-cli ${metrics.promptsAfterCli} > ${gate.maxPromptsAfterCli}`);
   assert.ok(metrics.deadEnds.length <= gate.maxDeadEnds, `deadEnds ${metrics.deadEnds.length} > ${gate.maxDeadEnds}: ${metrics.deadEnds.join(", ")}`);
   assert.ok(metrics.msToFirstBuild <= gate.maxMsToFirstBuild, `msToFirstBuild ${metrics.msToFirstBuild} > ${gate.maxMsToFirstBuild}`);
+}
+
+function redactEvidence(text) {
+  return text
+    .replace(/--api-key(?:\s+|",\s*")\S+/g, (match) => match.replace(/\S+$/, "***"))
+    .replace(/--oauth-client-secret(?:\s+|",\s*")\S+/g, (match) => match.replace(/\S+$/, "***"))
+    .replace(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, "***");
 }
 
 function fakeApiKey(days) {

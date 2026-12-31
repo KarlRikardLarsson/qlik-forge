@@ -31,8 +31,8 @@ describe("GitHub deploy workflow generator", () => {
     expect(yaml).toContain("vars.QLIK_OAUTH_CLIENT_ID || secrets.QLIK_OAUTH_CLIENT_ID");
     expect(yaml).toContain("QLIK_OAUTH_CLIENT_ID");
     expect(yaml).toContain("QLIK_OAUTH_CLIENT_SECRET");
-    expect(yaml).toContain("--oauth-client-id");
-    expect(yaml).toContain("--oauth-client-secret");
+    expect(yaml).toContain("--config");
+    expect(yaml).not.toContain("--oauth-client-secret");
     expect(yaml).not.toContain("--api-key");
     expect(yaml).not.toContain("QLIK_API_KEY");
     assertSafeBuildWorkflow(yaml);
@@ -44,7 +44,8 @@ describe("GitHub deploy workflow generator", () => {
     const yaml = generateGitHubDeployWorkflow("api-key", "1.2.3");
     expect(requiredGitHubSecrets("api-key")).toEqual(["QLIK_TENANT_URL", "QLIK_API_KEY"]);
     expect(yaml).toContain("QLIK_API_KEY");
-    expect(yaml).toContain("--api-key");
+    expect(yaml).toContain("--config");
+    expect(yaml).not.toContain("--api-key");
     expect(yaml).not.toContain("--oauth-client-id");
     expect(yaml).not.toContain("QLIK_OAUTH_CLIENT_SECRET");
     assertSafeBuildWorkflow(yaml);
@@ -90,7 +91,7 @@ function assertSafeBuildWorkflow(yaml: string): void {
   expect(yaml).toContain('if ! STRAY_OUT="$(./qlik app ls --name "$APP_ID" --json --limit 100 </dev/null 2>&1)"');
   expect(yaml).toContain("aborting stray-app check");
   expect(yaml).toContain("Access Denied");
-  expect(yaml).not.toContain("--config");
+  expect(yaml).not.toMatch(/app build[^\n]*--config/);
   expect(yaml).not.toContain("--script");
   expect(yaml).not.toContain("--variables");
   expect(yaml).not.toContain("--connections");
@@ -98,6 +99,7 @@ function assertSafeBuildWorkflow(yaml: string): void {
   expect(yaml).not.toContain("--no-data");
   expect(yaml).not.toContain("sandboxAppId");
   expect(yaml).not.toMatch(/echo\s+"?\$QLIK_(API_KEY|OAUTH_CLIENT_SECRET)/);
+  expect(yaml).not.toMatch(/qlik context create[^\n]*--(api-key|oauth-client-secret)/);
 }
 
 function assertVerifyDataWorkflow(yaml: string): void {
