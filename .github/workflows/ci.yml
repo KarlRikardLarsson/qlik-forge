@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       journeys:
-        description: "Space-separated E2E journeys to run (leave empty for all 9)."
+        description: "Space-separated E2E journeys to run (leave empty for all 10)."
         required: false
         type: string
         default: ""
@@ -84,7 +84,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   eval-e2e:
-    name: e2e eval (9 journeys)
+    name: e2e eval (10 journeys)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

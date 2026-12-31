@@ -36,7 +36,9 @@ Every line must say `ok`. A run does this check first and stops if a line says `
 .claude/skills/verify-hypersmith/scripts/verify.mjs run download build --vsix hypersmith-0.14.0.vsix
 ```
 
-The journeys are `cli`, `browse`, `setup`, `connected`, `yourself`, `download`, `build`, `sandbox`, and `verify-data`. Each one maps to a file in [features](features/README.md). The exit code is 0 only when every journey passes.
+The journeys are `cli`, `browse`, `setup`, `connected`, `yourself`, `download`, `build`, `sandbox`, `verify-data`, and `first-run`. Each one maps to a file in [features](features/README.md). The exit code is 0 only when every journey passes.
+
+`first-run` starts with an empty home and no `qlik` on `PATH`. It records `stepsAfterCli`, `promptsAfterCli`, `msToFirstBuild`, and `deadEnds` in `results.json` and `first-run/first-run.json`, and fails when a count is worse than [first-run-baseline.json](first-run-baseline.json).
 
 If a journey fails, look at its `failure.png` and the end of `steps.txt` before you change anything. Fix the product when the product is wrong. Change the journey only when what the user sees was meant to change. Never remove a check to make a journey pass.
 

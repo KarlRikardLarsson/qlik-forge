@@ -3,6 +3,12 @@ export interface E2EJourneyResult {
   passed: boolean;
   seconds: number;
   timings?: Record<string, number>;
+  firstRun?: {
+    stepsAfterCli?: number;
+    promptsAfterCli?: number;
+    msToFirstBuild?: number;
+    deadEnds?: readonly string[];
+  };
   error?: string;
 }
 

@@ -37,12 +37,12 @@ Use Node.js 20 or newer.
 
 ## Simulated E2E eval suite
 
-CI runs all 9 simulated E2E journeys (`cli`, `browse`, `setup`, `connected`, `yourself`, `download`, `build`, `sandbox`, `verify-data`) against a packaged `.vsix` in `code-server` + Playwright. To run them locally:
+CI runs all 10 simulated E2E journeys (`cli`, `browse`, `setup`, `connected`, `yourself`, `download`, `build`, `sandbox`, `verify-data`, `first-run`) against a packaged `.vsix` in `code-server` + Playwright. To run them locally:
 
 ```bash
 npm run eval:e2e:setup    # installs pinned code-server + Playwright Chromium into ~/.cache/hypersmith-e2e
 npm run eval:e2e:doctor   # verifies node, code-server, and Playwright Chromium
-npm run eval:e2e          # packages the extension and runs all 9 journeys
+npm run eval:e2e          # packages the extension and runs all 10 journeys
 npm run eval:e2e -- cli browse --concurrency 2  # run a subset
 ```
 

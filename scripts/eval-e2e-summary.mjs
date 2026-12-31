@@ -8,6 +8,7 @@ export const EXPECTED_JOURNEYS = [
   "build",
   "sandbox",
   "verify-data",
+  "first-run",
 ];
 
 function escapeCell(value) {
@@ -35,6 +36,17 @@ function formatTimings(timings) {
   return entries
     .map(([label, ms]) => `${escapeCell(label)}: ${(ms / 1000).toFixed(1)}s`)
     .join("; ");
+}
+
+function firstRunNotes(entry) {
+  const metrics = entry?.firstRun;
+  if (!metrics) {
+    return "—";
+  }
+  const deadEnds = Array.isArray(metrics.deadEnds) ? metrics.deadEnds.length : 0;
+  return escapeCell(
+    `stepsAfterCli ${metrics.stepsAfterCli}, promptsAfterCli ${metrics.promptsAfterCli}, ${metrics.msToFirstBuild} ms, ${deadEnds} dead ends`,
+  );
 }
 
 function firstErrorLine(error) {
@@ -86,7 +98,7 @@ export function formatScorecard(results, options = {}) {
     const status = entry.passed ? "PASS" : "FAIL";
     const duration = formatDuration(entry.seconds);
     const timings = formatTimings(entry.timings);
-    const notes = entry.passed ? "—" : firstErrorLine(entry.error);
+    const notes = entry.passed ? firstRunNotes(entry) : firstErrorLine(entry.error);
     lines.push(`| ${name} | ${status} | ${duration} | ${timings} | ${notes} |`);
   }
 

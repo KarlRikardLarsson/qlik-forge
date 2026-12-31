@@ -11,3 +11,4 @@
 | [Test in a sandbox and reload](sandbox-and-reload.md) | `sandbox` |
 | [Command line](command-line.md) | `cli` |
 | [Verify data](verify-data.md) | `verify-data` |
+| [First run](first-run.md) | `first-run` |

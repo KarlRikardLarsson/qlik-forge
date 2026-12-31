@@ -28,7 +28,7 @@ const { values: options, positionals } = parseArgs({
 const codeServer = process.env.CODE_SERVER ?? "code-server";
 const evidence = resolve(options.evidence);
 
-const journeys = { cli, browse, setup, connected, yourself, download, build, sandbox, "verify-data": verifyData };
+const journeys = { cli, browse, setup, connected, yourself, download, build, sandbox, "verify-data": verifyData, "first-run": firstRun };
 const [action = "run", ...names] = positionals;
 if (action === "doctor") {
   doctor();
@@ -120,7 +120,7 @@ async function runJourney(name, vsix) {
       await t.close();
     }
   }
-  return { name, passed: !error, seconds: (Date.now() - started) / 1000, timings, error };
+  return { name, passed: !error, seconds: (Date.now() - started) / 1000, timings, firstRun: t?.firstRun, error };
 }
 
 /** A temporary home, workspace, and tenant, with the package installed the way a user installs it. */
@@ -131,22 +131,29 @@ async function open(name, vsix, steps, timings) {
     sim: join(root, "tenant"),
     workspace: join(root, "work"),
     evidence: join(evidence, name),
+    timings,
   };
   await mkdir(t.workspace, { recursive: true });
   await mkdir(t.evidence, { recursive: true });
   await seed(t.sim);
+  const simulatedPath = `${scripts}${delimiter}${process.env.PATH}`;
   const env = {
     ...process.env,
     HOME: join(root, "home"),
     QLIK_SIM_DIR: t.sim,
     QLIK_SIM_LATENCY: options.latency,
-    PATH: `${scripts}${delimiter}${process.env.PATH}`,
+    PATH: name === "first-run" ? pathWithoutQlik(process.env.PATH) : simulatedPath,
     GIT_CONFIG_NOSYSTEM: "1",
     GIT_CONFIG_COUNT: "2",
     GIT_CONFIG_KEY_0: "user.name",
     GIT_CONFIG_VALUE_0: "verify",
     GIT_CONFIG_KEY_1: "user.email",
     GIT_CONFIG_VALUE_1: "verify@example.com",
+  };
+  t.env = env;
+  t.useSimulatedCli = () => {
+    env.PATH = simulatedPath;
+    t.step("put simulated qlik-cli on PATH");
   };
   await mkdir(env.HOME, { recursive: true });
   const git = (...args) => execFileSync("git", args, { cwd: t.workspace, env, encoding: "utf8" });
@@ -217,8 +224,9 @@ async function open(name, vsix, steps, timings) {
   t.shot = async () => undefined;
   let server;
   let browser;
-  t.close = async () => {
+  t.stopEditor = async () => {
     await browser?.close().catch(() => undefined);
+    browser = undefined;
     if (server) {
       try {
         process.kill(-server.pid, "SIGTERM");
@@ -226,7 +234,11 @@ async function open(name, vsix, steps, timings) {
         // Server already exited.
       }
       await new Promise((done) => (server.exitCode === null && server.signalCode === null ? server.once("exit", done) : done()));
+      server = undefined;
     }
+  };
+  t.close = async () => {
+    await t.stopEditor();
     if (!options.keep) {
       await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     }
@@ -234,13 +246,16 @@ async function open(name, vsix, steps, timings) {
 
   /** Starts the editor on the workspace and opens the Hypersmith view. */
   t.launch = async () => {
+    if (server) {
+      await t.stopEditor();
+    }
     const port = await freePort();
     server = spawn(
       codeServer,
       [...serverArgs, "--auth", "none", "--bind-addr", `127.0.0.1:${port}`, "--disable-telemetry", "--disable-update-check", "--disable-workspace-trust", t.workspace],
       { env, detached: true, stdio: ["ignore", "pipe", "pipe"] },
     );
-    const log = createWriteStream(join(t.evidence, "server.log"));
+    const log = createWriteStream(join(t.evidence, "server.log"), { flags: "a" });
     server.stdout.pipe(log);
     server.stderr.pipe(log);
     await waitFor("the editor server", () => fetch(`http://127.0.0.1:${port}/healthz`).then((response) => response.ok, () => false));
@@ -974,6 +989,166 @@ async function sandbox(t) {
   await t.page.getByRole("button", { name: "Show Log" }).click();
   await t.page.getByText("FAIL_RELOAD is not a statement").first().waitFor();
   await t.shot("failed-reload-log");
+}
+
+/**
+ * A new colleague: empty home, no qlik-cli, packaged vsix. Records how many
+ * actions and prompts it takes to reach the first Safe Build, and which dead ends remain.
+ */
+async function firstRun(t) {
+  const baseline = JSON.parse(await readFile(join(scripts, "../first-run-baseline.json"), "utf8"));
+  const deadEnds = [];
+  const metrics = { steps: 0, prompts: 0, stepsAfterCli: 0, promptsAfterCli: 0, msToFirstBuild: 0, deadEnds };
+  t.firstRun = metrics;
+  const step = (afterCli) => {
+    metrics.steps += 1;
+    if (afterCli) {
+      metrics.stepsAfterCli += 1;
+    }
+  };
+  const prompt = (afterCli) => {
+    metrics.prompts += 1;
+    if (afterCli) {
+      metrics.promptsAfterCli += 1;
+    }
+  };
+
+  await writeFile(join(t.sim, "contexts.json"), "[]");
+  await t.launch();
+  step(false);
+  await t.page.getByText("qlik-cli was not found on PATH").waitFor();
+  await t.shot("missing-cli");
+  assert.equal(await cliOnPath(t.env.PATH), false, "first-run must start with no qlik-cli on PATH");
+
+  await t.command("Hypersmith: Create Context");
+  step(false);
+  const authPicker = t.page.locator(".quick-input-list").getByText("Personal API Key");
+  const askedWithoutCli = await authPicker.waitFor({ timeout: 5_000 }).then(() => true, () => false);
+  if (askedWithoutCli) {
+    prompt(false);
+    deadEnds.push("connect-asks-for-key-without-cli");
+    await t.page.keyboard.press("Escape");
+    t.step("Create Context asked how to sign in even though qlik-cli is missing");
+  } else {
+    t.step("Create Context refused to start without qlik-cli");
+  }
+  await t.shot("connect-without-cli");
+
+  t.useSimulatedCli();
+  await t.launch();
+  const afterCliStarted = Date.now();
+  step(true);
+  await t.page.locator(".welcome-view").getByRole("button", { name: "Create Context", exact: true }).waitFor();
+  await t.shot("empty-view");
+
+  await t.page.locator(".welcome-view").getByRole("button", { name: "Create Context", exact: true }).click();
+  step(true);
+  t.step("button Create Context");
+  const methodVisible = await t.page.locator(".quick-input-list").getByText("Personal API Key").waitFor({ timeout: 5_000 }).then(() => true, () => false);
+  if (methodVisible) {
+    prompt(true);
+    await t.pick("Personal API Key");
+    step(true);
+  }
+  await t.page.getByText("Tenant URL").waitFor();
+  prompt(true);
+  await t.type(`https://${DEMO}`);
+  step(true);
+  await t.page.getByText("To create one, open the tenant").waitFor();
+  prompt(true);
+  await t.type("admin-key");
+  step(true);
+  await t.notice("Connected demo as");
+  await t.page.getByText("Tenant: demo").waitFor();
+  await t.shot("connected");
+
+  const development = t.row("Development");
+  const expanded = (await development.getAttribute("aria-expanded")) === "true";
+  if (!expanded) {
+    deadEnds.push("spaces-stay-collapsed-after-connect");
+    await t.expand("Development");
+    step(true);
+  }
+  await t.row("Stock").waitFor();
+  const downloadVisible = await t.row("Stock").getByRole("button", { name: "Download App" }).isVisible().catch(() => false);
+  if (!downloadVisible) {
+    deadEnds.push("download-hidden-until-hover");
+  }
+  await t.button("Stock", "Download App");
+  step(true);
+  await t.notice(/Downloaded Stock to/);
+  await waitFor("the row to say local", async () => (await t.row("Stock").innerText()).includes("local"));
+  await t.shot("downloaded");
+
+  const measures = "apps/Stock/src/measures.json";
+  const opened = await t.page.getByRole("tab", { name: /measures\.json/ }).count();
+  if (opened === 0) {
+    deadEnds.push("download-does-not-open-files");
+    await t.page.keyboard.press("Control+P");
+    prompt(true);
+    await t.page.locator(".quick-input-widget .quick-input-box input").fill(measures);
+    const fileHit = t.page.locator(".quick-input-list [role=option]").filter({ hasText: "measures.json" }).first();
+    await fileHit.waitFor();
+    await fileHit.click();
+    step(true);
+    t.step(`open ${measures}`);
+    await t.page.getByRole("tab", { name: /measures\.json/ }).waitFor();
+  }
+
+  await t.button("Stock", "Safe Build");
+  t.step("probe Safe Build with no edits");
+  const noEdits = t.page.locator(".notifications-toasts .notification-list-item-message").filter({ hasText: "Nothing to build for Stock" });
+  const noEditsShown = await noEdits.first().waitFor({ timeout: 8_000 }).then(() => true, () => false);
+  if (noEditsShown) {
+    const openFiles = await t.page.getByRole("button", { name: "Open Files" }).count();
+    if (openFiles === 0) {
+      deadEnds.push("safe-build-no-edits-no-open-files");
+    }
+    t.step("Safe Build with no edits");
+    await t.shot("no-edits");
+  } else if (await t.page.locator(".monaco-dialog-box").count()) {
+    await t.page.locator(".monaco-dialog-box").getByRole("button", { name: "Cancel", exact: true }).click();
+  }
+
+  await t.edit(measures, "Sum(Amount)", "Sum(Amount) * 2");
+  step(true);
+  await t.page.waitForTimeout(1000);
+  await t.button("Stock", "Safe Build");
+  step(true);
+  prompt(true);
+  await t.dialog("Safe Build Stock to demo?", "Build");
+  step(true);
+  await t.notice("Built Stock in demo");
+  metrics.msToFirstBuild = Date.now() - afterCliStarted;
+  t.timings.msToFirstBuild = metrics.msToFirstBuild;
+  await t.shot("built");
+  assert.match(JSON.stringify(await t.cloud("app-stock")), /Sum\(Amount\) \* 2/);
+
+  const verifyMissing = await t.cli("verify-data", "--json");
+  if (verifyMissing.code !== 0 && !/verify-data init|Set Up Data Checks/i.test(`${verifyMissing.stdout}${verifyMissing.stderr}`)) {
+    deadEnds.push("verify-data-missing-config-no-next-action");
+  }
+
+  metrics.deadEnds = deadEnds;
+  t.step(`first-run metrics: ${JSON.stringify(metrics)}`);
+  await writeFile(join(t.evidence, "first-run.json"), `${JSON.stringify({ metrics, baseline }, null, 2)}\n`);
+
+  const gate = baseline.gate;
+  assert.ok(metrics.stepsAfterCli <= gate.maxStepsAfterCli, `steps after qlik-cli ${metrics.stepsAfterCli} > ${gate.maxStepsAfterCli}`);
+  assert.ok(metrics.promptsAfterCli <= gate.maxPromptsAfterCli, `prompts after qlik-cli ${metrics.promptsAfterCli} > ${gate.maxPromptsAfterCli}`);
+  assert.ok(metrics.deadEnds.length <= gate.maxDeadEnds, `deadEnds ${metrics.deadEnds.length} > ${gate.maxDeadEnds}: ${metrics.deadEnds.join(", ")}`);
+  assert.ok(metrics.msToFirstBuild <= gate.maxMsToFirstBuild, `msToFirstBuild ${metrics.msToFirstBuild} > ${gate.maxMsToFirstBuild}`);
+}
+
+function pathWithoutQlik(pathValue) {
+  return (pathValue ?? "")
+    .split(delimiter)
+    .filter((directory) => directory && !existsSync(join(directory, "qlik")) && !existsSync(join(directory, "qlik.exe")) && !existsSync(join(directory, "qlik.cmd")))
+    .join(delimiter);
+}
+
+async function cliOnPath(pathValue) {
+  return pathValue.split(delimiter).some((directory) => directory && (existsSync(join(directory, "qlik")) || existsSync(join(directory, "qlik.exe"))));
 }
 
 async function waitFor(what, test, timeout = 30_000) {
