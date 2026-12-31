@@ -842,7 +842,7 @@ describe("command entry points for Create Context, Create Both, and Create GitHu
     );
   });
 
-  it("does not ask for a tenant when qlik-cli is missing", async () => {
+  it("offers to install qlik-cli when Create Context runs without it", async () => {
     const { session } = createSession({ contexts: [], cliAvailable: false });
     register(session);
     mocks.errorQueue.push(undefined);
@@ -851,6 +851,22 @@ describe("command entry points for Create Context, Create Both, and Create GitHu
 
     expect(mocks.showErrorMessage).toHaveBeenCalledWith(
       expect.stringContaining("qlik-cli was not found"),
+      "Install qlik-cli",
+      "Set CLI Path",
+    );
+    expect(mocks.createInputBox).not.toHaveBeenCalled();
+  });
+
+  it("offers the same install prompt from Get started", async () => {
+    const { session } = createSession({ contexts: [], cliAvailable: false });
+    register(session);
+    mocks.errorQueue.push(undefined);
+
+    await mocks.registered.get("hypersmith.getStarted")!();
+
+    expect(mocks.showErrorMessage).toHaveBeenCalledWith(
+      expect.stringContaining("qlik-cli was not found"),
+      "Install qlik-cli",
       "Set CLI Path",
     );
     expect(mocks.createInputBox).not.toHaveBeenCalled();
