@@ -27,7 +27,7 @@ export function plainGitHubMessage(message: string): string {
 /** A short failure the person can act on. The raw error stays in the log. */
 export function plainGitHubFailure(message: string): string {
   const plain = plainGitHubMessage(message);
-  const created = /Already created: ([^.]+)\./.exec(plain)?.[1];
+  const created = /created the GitHub client "[^"]+"/.exec(plain)?.[0];
   const failed = /could not sign in/i.test(plain)
     ? "GitHub could not sign in to the tenant."
     : /did not save|GitHub/i.test(plain)

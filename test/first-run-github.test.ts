@@ -20,6 +20,7 @@ describe("GitHub setup wording", () => {
     );
     expect(failure).toContain("GitHub could not save the deploy credentials.");
     expect(failure).toContain('Already created: created the GitHub client "Hypersmith".');
+    expect(failure).not.toContain("QLIK_");
     expect(failure).toContain("Try GitHub Again");
     expect(failure).not.toMatch(/HTTP|OAuth client type|QLIK_OAUTH/);
   });
