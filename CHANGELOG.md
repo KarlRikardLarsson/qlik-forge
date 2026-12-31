@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.27.0
+
+- Renew checks a replacement API key on a temporary context before it updates the existing one. A rejected key leaves the previous context and key in place. ([#10](https://github.com/KarlRikardLarsson/qlik-forge/pull/10))
+- Create and update a Qlik context from a short-lived config file, so the API key and OAuth client secret stay off process arguments and logs. ([#11](https://github.com/KarlRikardLarsson/qlik-forge/pull/11))
+- Clipboard pickup and paste accept only a JWT with an expiry whose audience, when present, is the tenant being connected. ([#12](https://github.com/KarlRikardLarsson/qlik-forge/pull/12))
+- Create Context, Create Both, and Get started share one missing-CLI prompt with **Install qlik-cli** and **Set CLI Path**. ([#13](https://github.com/KarlRikardLarsson/qlik-forge/pull/13))
+
 ## 0.26.0
 
 - Open the tenant API keys page after the tenant URL, pick up a copied Qlik API key from the clipboard, validate it, and warn when it expires in less than 90 days. Remind when the current key expires within 7 days, and renew into the same context. **Switch Tenant** lists host and expiry. ([#7](https://github.com/KarlRikardLarsson/qlik-forge/pull/7))
