@@ -70,7 +70,7 @@ describe("E2E eval scorecard", () => {
     expect(markdown).toContain("No `results.json` entries were produced");
   });
 
-  it("stays aligned with the 9 journeys declared in verify.mjs", async () => {
+  it("stays aligned with the 10 journeys declared in verify.mjs", async () => {
     const { EXPECTED_JOURNEYS } = await loadSummary();
     const verifySource = await readFile(
       join(process.cwd(), ".claude/skills/verify-hypersmith/scripts/verify.mjs"),
@@ -91,6 +91,20 @@ describe("E2E eval scorecard", () => {
       });
 
     expect(declared).toEqual([...EXPECTED_JOURNEYS]);
-    expect(declared).toHaveLength(9);
+    expect(declared).toHaveLength(10);
+  });
+
+  it("shows first-run step counts on the scorecard", async () => {
+    const { formatScorecard } = await loadSummary();
+    const markdown = formatScorecard([
+      {
+        name: "first-run",
+        passed: true,
+        seconds: 17,
+        timings: { msToFirstBuild: 8886 },
+        firstRun: { stepsAfterCli: 11, promptsAfterCli: 5, msToFirstBuild: 8886, deadEnds: ["a", "b"] },
+      },
+    ]);
+    expect(markdown).toContain("stepsAfterCli 11, promptsAfterCli 5, 8886 ms, 2 dead ends");
   });
 });

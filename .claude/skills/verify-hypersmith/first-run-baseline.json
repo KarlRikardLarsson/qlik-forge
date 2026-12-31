@@ -1,0 +1,26 @@
+{
+  "recordedAt": "2026-12-31",
+  "hypersmith": "0.24.0",
+  "note": "Measured on 0.24.0 before the first-run UX changes. Later PRs lower these numbers. The gate fails if a count gets worse.",
+  "measured": {
+    "steps": 13,
+    "prompts": 6,
+    "stepsAfterCli": 11,
+    "promptsAfterCli": 5,
+    "msToFirstBuild": 9148,
+    "deadEnds": [
+      "connect-asks-for-key-without-cli",
+      "spaces-stay-collapsed-after-connect",
+      "download-hidden-until-hover",
+      "download-does-not-open-files",
+      "safe-build-no-edits-no-open-files",
+      "verify-data-missing-config-no-next-action"
+    ]
+  },
+  "gate": {
+    "maxStepsAfterCli": 11,
+    "maxPromptsAfterCli": 5,
+    "maxDeadEnds": 6,
+    "maxMsToFirstBuild": 45000
+  }
+}
