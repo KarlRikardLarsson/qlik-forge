@@ -628,7 +628,7 @@ async function setup(t) {
   await t.page.getByText("Tenant URL").waitFor();
   await t.type(tenant);
   await t.page.getByText("Paste an API key").waitFor();
-  await t.submitApiKey("admin-key");
+  await t.submitApiKey(fakeApiKey(180));
   await t.notice(/Connected as /);
   await t.page.getByText("Tenant: 127").waitFor();
 
@@ -693,7 +693,7 @@ async function setup(t) {
   await writeFile(join(t.sim, "contexts.json"), "[]");
   await t.command("Hypersmith: Create Both");
   await connect();
-  await t.submitApiKey("admin-key");
+  await t.submitApiKey(fakeApiKey(180));
   await dialog.waitFor();
   await t.shot("signed-out");
   await t.dialog(["GitHub is not ready yet", "The GitHub CLI is not signed in"], "Continue Without GitHub");
@@ -708,7 +708,7 @@ async function setup(t) {
   await t.shot("sign-in-choices");
   await t.type(tenant);
   await t.page.getByText("Paste an API key").waitFor();
-  await t.submitApiKey("admin-key");
+  await t.submitApiKey(fakeApiKey(180));
   await t.notice("Connected as Demo User");
   assert.equal(await dialog.count(), 0);
 }
@@ -840,7 +840,7 @@ async function yourself(t) {
   await t.shot("connect-as-yourself");
   await t.dialog(["nobody can open it", "your personal space"], "Connect as Yourself");
   await t.page.getByText("Paste an API key").waitFor();
-  await t.submitApiKey("my-key");
+  await t.submitApiKey(fakeApiKey(180));
   await t.notice("Sandbox [Sandbox] Stock reloaded (SUCCEEDED)");
   await t.page.getByText("Tenant: 127 ·").waitFor();
   await t.shot("own-sandbox");

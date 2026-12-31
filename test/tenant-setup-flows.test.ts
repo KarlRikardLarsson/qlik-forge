@@ -260,6 +260,11 @@ import type { Session } from "../src/extension/session";
 
 const TENANT_URL = "https://acme.eu.qlikcloud.com";
 const TENANT_HOST = "acme.eu.qlikcloud.com";
+const API_KEY = (() => {
+  const header = Buffer.from(JSON.stringify({ alg: "none", typ: "JWT" })).toString("base64url");
+  const payload = Buffer.from(JSON.stringify({ exp: 2_000_000_000, sub: "user-1" })).toString("base64url");
+  return `${header}.${payload}.sig`;
+})();
 const temps: string[] = [];
 
 function createSession(options: {
@@ -350,13 +355,13 @@ describe("connect and create prompts", () => {
   });
 
   it("connects with a personal API key by default, and Client ID and Secret from Advanced", async () => {
-    mocks.createInputBoxValues.push(TENANT_URL, "fresh-key");
+    mocks.createInputBoxValues.push(TENANT_URL, API_KEY);
     const apiKeyResult = await promptConnectTenant([], "Create Context", false, async () => true);
     expect(apiKeyResult).toEqual({
       name: "acme",
       tenantUrl: TENANT_URL,
       authMethod: "api-key",
-      apiKey: "fresh-key",
+      apiKey: API_KEY,
     });
     expect(mocks.showQuickPick).not.toHaveBeenCalled();
 
@@ -383,7 +388,7 @@ describe("connect and create prompts", () => {
 
   it("asks for a custom context name only when the default name is taken", async () => {
     mocks.inputBoxQueue.push("acme.eu.qlikcloud.com", "acme-admin");
-    mocks.createInputBoxValues.push("my-api-key");
+    mocks.createInputBoxValues.push(API_KEY);
     const result = await promptConnectTenant(
       [{ name: "acme", current: true, server: TENANT_URL }],
       "Create Both",
@@ -394,7 +399,7 @@ describe("connect and create prompts", () => {
       name: "acme-admin",
       tenantUrl: TENANT_URL,
       authMethod: "api-key",
-      apiKey: "my-api-key",
+      apiKey: API_KEY,
     });
   });
 
@@ -457,7 +462,7 @@ describe("asAdmin and connectAsYourself flows", () => {
       isClient: true,
     });
     mocks.quickPickQueue.push(0); // Use an API Key
-    mocks.createInputBoxValues.push("temp-admin-key");
+    mocks.createInputBoxValues.push(API_KEY);
 
     const ranWith: string[] = [];
     const refreshAll = vi.fn(async () => undefined);
@@ -747,7 +752,7 @@ describe("command entry points for Create Context, Create Both, and Create GitHu
     mocks.workspaceFolders.push({ name: "apps", uri: { fsPath: root } });
     mocks.readGitHubRepository.mockRejectedValue(new GitHubAccessError("signed-out", "The GitHub CLI is not signed in."));
     mocks.inputBoxQueue.push(TENANT_URL);
-    mocks.createInputBoxValues.push("admin-api-key");
+    mocks.createInputBoxValues.push(API_KEY);
     mocks.warningQueue.push(undefined); // user cancels GitHub fix dialog
 
     const cli = new FakeCli((args) => {
@@ -809,7 +814,7 @@ describe("command entry points for Create Context, Create Both, and Create GitHu
     });
 
     mocks.inputBoxQueue.push(TENANT_URL);
-    mocks.createInputBoxValues.push("admin-api-key");
+    mocks.createInputBoxValues.push(API_KEY);
     mocks.warningQueue.push("Set Up");
     mocks.infoQueue.push(undefined);
 

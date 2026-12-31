@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { apiKeyFromText, apiKeysPageUrl } from "../core/context/apiKey";
+import { apiKeysPageUrl, plausibleQlikApiKey } from "../core/context/apiKey";
 
 const USE_COPIED = "Use copied key";
 const POLL_MS = 400;
@@ -40,7 +40,10 @@ export function askApiKey(title: string, tenantUrl: string): Promise<string | un
       } catch {
         return;
       }
-      const key = apiKeyFromText(text);
+      if (settled) {
+        return;
+      }
+      const key = plausibleQlikApiKey(text, tenantUrl);
       if (!key || key === offered) {
         return;
       }
@@ -66,9 +69,13 @@ export function askApiKey(title: string, tenantUrl: string): Promise<string | un
     input.onDidTriggerButton(() => void vscode.env.openExternal(vscode.Uri.parse(page)));
     input.onDidChangeValue(() => (input.validationMessage = undefined));
     input.onDidAccept(() => {
-      const key = input.value.trim();
-      if (!key) {
+      if (!input.value.trim()) {
         input.validationMessage = "API key is required.";
+        return;
+      }
+      const key = plausibleQlikApiKey(input.value, tenantUrl);
+      if (!key) {
+        input.validationMessage = "Paste a Qlik API key for this tenant.";
         return;
       }
       finish(key);
