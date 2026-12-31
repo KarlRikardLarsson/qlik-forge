@@ -114,7 +114,7 @@ export function registerCommands(
     const request = await promptConnectTenant(session.contexts(), CREATE_CONTEXT, false, () => Promise.resolve(true));
     const message = request && (await connect(request));
     if (message && !(await warnWithoutSpaces(request.authMethod === "oauth", message))) {
-      inform(`${message}. Expand a space and click Download on an app.`);
+      void vscode.window.setStatusBarMessage(`${message}. Click Download on an app.`, 8_000);
     }
   };
 
@@ -307,9 +307,6 @@ export function registerCommands(
             ? `Downloaded the published copy of ${app.name} to ${directory}. To change the app, edit the development app and publish it again.`
             : [`Downloaded ${app.name}. Edit a measure, then Safe Build`, leftOut].filter(Boolean).join(". "),
         );
-        if (!managed) {
-          void offerGitHubAfterDownload();
-        }
       } catch (error) {
         if (!(error instanceof DirtyGitError)) {
           throw error;
@@ -326,14 +323,20 @@ export function registerCommands(
     });
   };
 
-  const offerGitHubAfterDownload = async (): Promise<void> => {
+  const markBuilt = async (): Promise<void> => {
+    await context.globalState.update("hypersmith.hasBuilt", true);
+    await vscode.commands.executeCommand("setContext", "hypersmith.hasBuilt", true);
+  };
+
+  const offerGitHubAfterBuild = async (): Promise<void> => {
     const root = workspaceRoot();
-    if (!root || (await downloadedApps()).size !== 1) {
+    if (!root || context.globalState.get("hypersmith.offeredGitHub") === true) {
       return;
     }
     if (await fileExists(join(root, ".github", "workflows", "qlik-deploy.yml"))) {
       return;
     }
+    await context.globalState.update("hypersmith.offeredGitHub", true);
     const choice = await vscode.window.showInformationMessage(
       "A tenant admin can let GitHub deploy this repository when you merge to main.",
       "Create GitHub Integration",
@@ -421,7 +424,6 @@ export function registerCommands(
       }
       await vscode.workspace.getConfiguration("hypersmith").update("cliPath", installed, vscode.ConfigurationTarget.Global);
       await refreshAll();
-      inform(`Installed qlik-cli at ${installed}.`);
     },
     connectTenant: createContext,
     createContextAndGitHub: async () => {
@@ -517,8 +519,9 @@ export function registerCommands(
     },
     safeBuild: async (source?: AppSource) => {
       const target = await pushTarget("Safe Build", source);
-      if (target && (await confirmTenant(target.app.id))) {
-        await confirmAndBuild(session, target);
+      if (target && (await confirmTenant(target.app.id)) && (await confirmAndBuild(session, target))) {
+        await markBuilt();
+        void offerGitHubAfterBuild();
       }
     },
     pushScript: async (source?: AppSource) => {

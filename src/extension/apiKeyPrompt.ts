@@ -12,10 +12,18 @@ export function askApiKey(title: string, tenantUrl: string): Promise<string | un
   const page = apiKeysPageUrl(tenantUrl);
   const input = vscode.window.createInputBox();
   input.title = title;
-  input.prompt = "Paste an API key, or copy one from the page that opened and choose Use copied key.";
+  input.prompt = "Paste an API key, or copy one from the page that opened.";
   input.password = true;
   input.ignoreFocusOut = true;
-  input.buttons = [{ iconPath: new vscode.ThemeIcon("link-external"), tooltip: "Open API keys" }];
+  const openPage: vscode.QuickInputButton = {
+    iconPath: new vscode.ThemeIcon("link-external"),
+    tooltip: "Open API keys",
+  };
+  const copiedButton: vscode.QuickInputButton = {
+    iconPath: new vscode.ThemeIcon("clippy"),
+    tooltip: USE_COPIED,
+  };
+  input.buttons = [openPage];
 
   return new Promise((resolve) => {
     let settled = false;
@@ -48,14 +56,9 @@ export function askApiKey(title: string, tenantUrl: string): Promise<string | un
         return;
       }
       offered = key;
-      const choice = await vscode.window.showInformationMessage(
-        "A Qlik API key is on the clipboard.",
-        USE_COPIED,
-      );
-      if (choice === USE_COPIED && !settled) {
-        finish(key);
-        input.hide();
-      }
+      input.validationMessage = undefined;
+      input.prompt = "A Qlik API key is on the clipboard. Choose Use copied key.";
+      input.buttons = [copiedButton, openPage];
     };
 
     const timer = setInterval(() => void offerCopied(), POLL_MS);
@@ -66,7 +69,14 @@ export function askApiKey(title: string, tenantUrl: string): Promise<string | un
     });
     void offerCopied();
 
-    input.onDidTriggerButton(() => void vscode.env.openExternal(vscode.Uri.parse(page)));
+    input.onDidTriggerButton((button) => {
+      if (button === copiedButton && offered && !settled) {
+        finish(offered);
+        input.hide();
+        return;
+      }
+      void vscode.env.openExternal(vscode.Uri.parse(page));
+    });
     input.onDidChangeValue(() => (input.validationMessage = undefined));
     input.onDidAccept(() => {
       if (!input.value.trim()) {
@@ -88,8 +98,5 @@ export function askApiKey(title: string, tenantUrl: string): Promise<string | un
     input.show();
     // Open the page after the key box is up, so a browser confirmation cannot swallow the first keystroke.
     void vscode.env.openExternal(vscode.Uri.parse(page));
-    void vscode.window.showInformationMessage(
-      "Generate a key, choose the longest expiry (at least 90 days), and copy it.",
-    );
   });
 }

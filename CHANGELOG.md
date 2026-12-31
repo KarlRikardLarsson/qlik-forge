@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep the first run to one hint at a time: Install qlik-cli is the missing-CLI action, the Spaces menu stays short until the first Safe Build, a copied API key is used from the key prompt, and GitHub setup waits until after that first build.
+
 ## 0.27.0
 
 - Renew checks a replacement API key on a temporary context before it updates the existing one. A rejected key leaves the previous context and key in place. ([#10](https://github.com/KarlRikardLarsson/qlik-forge/pull/10))
