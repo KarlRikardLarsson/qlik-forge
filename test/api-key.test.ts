@@ -10,12 +10,13 @@ import {
   isUnauthorizedError,
   jwtExpiry,
   looksLikeQlikApiKey,
+  plausibleQlikApiKey,
   readStoredApiKey,
 } from "../src/core/context/apiKey";
 
-function jwt(exp: number): string {
+function jwt(exp: number, aud?: string): string {
   const header = Buffer.from(JSON.stringify({ alg: "none", typ: "JWT" })).toString("base64url");
-  const payload = Buffer.from(JSON.stringify({ exp, sub: "user-1" })).toString("base64url");
+  const payload = Buffer.from(JSON.stringify({ exp, sub: "user-1", ...(aud ? { aud } : {}) })).toString("base64url");
   return `${header}.${payload}.sig`;
 }
 
@@ -30,6 +31,18 @@ describe("Qlik API keys", () => {
     expect(apiKeyFromText(`  ${key}  `)).toBe(key);
     expect(looksLikeQlikApiKey("admin-key")).toBe(false);
     expect(apiKeyFromText("not a key")).toBeUndefined();
+  });
+
+  it("accepts a tenant API key and rejects other clipboard text", () => {
+    const tenant = "https://tenant.example";
+    const key = jwt(2_000_000_000);
+    const otherTenant = jwt(2_000_000_000, "https://other.example");
+    const matching = jwt(2_000_000_000, "https://tenant.example/api");
+    expect(plausibleQlikApiKey(`  ${key}  `, tenant)).toBe(key);
+    expect(plausibleQlikApiKey(matching, tenant)).toBe(matching);
+    expect(plausibleQlikApiKey(otherTenant, tenant)).toBeUndefined();
+    expect(plausibleQlikApiKey("admin-key", tenant)).toBeUndefined();
+    expect(plausibleQlikApiKey("eyJhbGciOiJub25lIn0.e30.sig", tenant)).toBeUndefined();
   });
 
   it("reads the expiry from the JWT without verifying it", () => {

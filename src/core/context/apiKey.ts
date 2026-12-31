@@ -23,6 +23,55 @@ export function looksLikeQlikApiKey(text: string): boolean {
   return apiKeyFromText(text) !== undefined;
 }
 
+/**
+ * A pasted or copied value that can be a Qlik API key for `tenantUrl`.
+ * The token must be a JWT with an `exp` claim. When it also names an audience,
+ * that audience must be this tenant.
+ */
+export function plausibleQlikApiKey(text: string, tenantUrl: string): string | undefined {
+  const key = apiKeyFromText(text);
+  if (!key || !jwtExpiry(key)) {
+    return undefined;
+  }
+  const audience = jwtAudience(key);
+  if (audience !== undefined && !audienceMatchesTenant(audience, tenantUrl)) {
+    return undefined;
+  }
+  return key;
+}
+
+function jwtAudience(token: string): unknown {
+  const payload = token.split(".")[1];
+  if (!payload) {
+    return undefined;
+  }
+  try {
+    return (JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { aud?: unknown }).aud;
+  } catch {
+    return undefined;
+  }
+}
+
+function audienceMatchesTenant(audience: unknown, tenantUrl: string): boolean {
+  let host: string;
+  try {
+    host = new URL(tenantUrl).host.toLowerCase();
+  } catch {
+    return false;
+  }
+  const values = Array.isArray(audience) ? audience : [audience];
+  return values.some((value) => {
+    if (typeof value !== "string" || !value.trim()) {
+      return false;
+    }
+    try {
+      return new URL(value).host.toLowerCase() === host;
+    } catch {
+      return value.trim().toLowerCase() === host;
+    }
+  });
+}
+
 /** The JWT `exp` claim, without verifying the signature. */
 export function jwtExpiry(token: string): Date | undefined {
   const payload = token.split(".")[1];
