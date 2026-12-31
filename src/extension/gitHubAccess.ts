@@ -92,12 +92,12 @@ function remedy(problem: unknown): { help?: string; actions: string[] } {
       return { help: "Open the folder for this tenant's apps, and run the command again.", actions: [OPEN_FOLDER] };
     case "no-cli":
       return {
-        help: "Hypersmith uses it to save the secrets. Install it, and choose Check Again. If it is still not found, restart VS Code.",
+        help: "Hypersmith uses it to save the GitHub credentials. Install it, and choose Check Again. If it is still not found, restart VS Code.",
         actions: [GET_GITHUB_CLI, CHECK_AGAIN],
       };
     case "signed-out":
       return {
-        help: "Hypersmith opens a terminal. Press Enter there, sign in in the browser, and Hypersmith continues by itself.",
+        help: "Run gh auth login in a terminal, then choose Check Again.",
         actions: [SIGN_IN],
       };
     case "no-access":

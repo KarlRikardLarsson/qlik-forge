@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   generateGitHubDeployWorkflow,
   requiredGitHubSecrets,
+  requiredGitHubVariables,
 } from "../src/core/gitops/workflow";
 import { WorkflowExistsError, writeGitHubDeployWorkflow } from "../src/core/gitops/write";
 import { FORBIDDEN_SRC_FILES } from "../src/core/layout/paths";
@@ -24,11 +25,10 @@ async function tempWorkspace(): Promise<string> {
 describe("GitHub deploy workflow generator", () => {
   it("generates an OAuth M2M workflow with CI secrets and safe build flags", () => {
     const yaml = generateGitHubDeployWorkflow("oauth", "1.2.3");
-    expect(requiredGitHubSecrets("oauth")).toEqual([
-      "QLIK_TENANT_URL",
-      "QLIK_OAUTH_CLIENT_ID",
-      "QLIK_OAUTH_CLIENT_SECRET",
-    ]);
+    expect(requiredGitHubVariables("oauth")).toEqual(["QLIK_TENANT_URL", "QLIK_OAUTH_CLIENT_ID"]);
+    expect(requiredGitHubSecrets("oauth")).toEqual(["QLIK_OAUTH_CLIENT_SECRET"]);
+    expect(yaml).toContain("vars.QLIK_TENANT_URL || secrets.QLIK_TENANT_URL");
+    expect(yaml).toContain("vars.QLIK_OAUTH_CLIENT_ID || secrets.QLIK_OAUTH_CLIENT_ID");
     expect(yaml).toContain("QLIK_OAUTH_CLIENT_ID");
     expect(yaml).toContain("QLIK_OAUTH_CLIENT_SECRET");
     expect(yaml).toContain("--oauth-client-id");

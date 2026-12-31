@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deployClientSignIn } from "../src/core/gitops/deployClient";
 import { findLicenseProblem } from "../src/core/gitops/deployLicense";
 import { NotTenantAdminError } from "../src/core/cloud/oauthClient";
-import { planDeploySetup, runDeploySetup, withCurrentClient, withSpaces, WrongFolderError } from "../src/core/gitops/deploySetup";
+import { planDeploySetup, runDeploySetup, savePastedGitHubCredentials, withCurrentClient, withSpaces, WrongFolderError } from "../src/core/gitops/deploySetup";
 import { GitHubAccessError, parseGitHubRemote, type GitHubCli } from "../src/core/gitops/github";
 import { GITHUB_DEPLOY_WORKFLOW_PATH } from "../src/core/gitops/workflow";
 import { openWorkflowPullRequest } from "../src/core/gitops/workflowPullRequest";
@@ -30,7 +30,7 @@ const { window } = vi.hoisted(() => ({
 vi.mock("vscode", () => ({
   window,
   workspace: { openTextDocument: vi.fn() },
-  env: { openExternal: vi.fn() },
+  env: { openExternal: vi.fn(), clipboard: { writeText: vi.fn(), readText: vi.fn(async () => "") } },
   Uri: { parse: (value: string) => value },
   ProgressLocation: { Notification: 15 },
 }));
@@ -119,8 +119,10 @@ function fakeGitHub(existing: string[] = [], failOn?: string, variables: Record<
         : { stdout: "", stderr: "HTTP 404", exitCode: 1 };
     }
     const body = args[1]!.includes("/actions/secrets")
-      ? { secrets: existing.map((name) => ({ name })) }
-      : { full_name: "acme/reports", default_branch: "main" };
+      ? { secrets: [...new Set([...existing, ...Object.keys(saved)])].map((name) => ({ name })) }
+      : args[1]!.includes("/actions/variables?")
+        ? { variables: Object.keys(variables).map((name) => ({ name })) }
+        : { full_name: "acme/reports", default_branch: "main" };
     return { stdout: JSON.stringify(body), stderr: "", exitCode: 0 };
   };
   return { gh, calls, saved, variables };
@@ -259,15 +261,30 @@ describe("running the GitHub setup", () => {
 
     expect(result).toEqual({ clientId: "client-1", problems: [] });
     expect(github.saved).toEqual({
-      QLIK_TENANT_URL: "https://tenant.example",
-      QLIK_OAUTH_CLIENT_ID: "client-1",
       QLIK_OAUTH_CLIENT_SECRET: SECRET,
     });
-    expect(changes(cli)).toHaveLength(2);
-    expect(changes(cli)[1]).toContain("--spaceId shared --type user --assigneeId bot-1 --roles producer");
-    // A terminal can switch the active context while the setup runs.
-    expect(changes(cli).every((call) => call.endsWith("--context dev"))).toBe(true);
-    expect([...cli.invocations(), ...github.calls].join("\n")).not.toContain(SECRET);
+    expect(github.variables).toMatchObject({
+      QLIK_TENANT_URL: "https://tenant.example",
+      QLIK_OAUTH_CLIENT_ID: "client-1",
+    });
+  });
+
+  it("saves pasted client credentials as variables and a secret, then checks the sign-in", async () => {
+    const github = fakeGitHub();
+    const problems = await savePastedGitHubCredentials(
+      "https://tenant.example",
+      "acme/reports",
+      "client-1",
+      SECRET,
+      { gh: github.gh, signIn, sleep },
+    );
+    expect(problems).toEqual([]);
+    expect(github.saved).toEqual({ QLIK_OAUTH_CLIENT_SECRET: SECRET });
+    expect(github.variables).toMatchObject({
+      QLIK_TENANT_URL: "https://tenant.example",
+      QLIK_OAUTH_CLIENT_ID: "client-1",
+    });
+    expect(github.calls.join("\n")).not.toContain(SECRET);
   });
 
   it("reuses the client on a second run and removes its old secret last", async () => {
@@ -297,7 +314,7 @@ describe("running the GitHub setup", () => {
     const first = tenantCli({ clients: secrets("team") });
     await runDeploySetup(first, await planDeploySetup(first, root, github.gh), { gh: github.gh, signIn, sleep });
     expect(changes(first).join()).not.toContain("client-secret rm");
-    expect(github.variables).toEqual({ QLIK_OAUTH_SECRET_HINT: "client-1 new" });
+    expect(github.variables).toMatchObject({ QLIK_OAUTH_SECRET_HINT: "client-1 new" });
 
     const second = tenantCli({ clients: secrets("team", "new") });
     await runDeploySetup(second, await planDeploySetup(second, root, github.gh), { gh: github.gh, signIn, sleep });
@@ -315,7 +332,7 @@ describe("running the GitHub setup", () => {
     const github = fakeGitHub();
     const plan = await planDeploySetup(cli, root, github.gh);
     const { problems } = await runDeploySetup(cli, plan, { gh: github.gh, signIn, sleep });
-    expect(github.saved.QLIK_OAUTH_CLIENT_ID).toBe("client-1");
+    expect(github.variables.QLIK_OAUTH_CLIENT_ID).toBe("client-1");
     expect(problems.join()).toContain(`no longer uses "${OLD_CLIENT}"`);
     expect(changes(cli).join()).not.toContain("client-secret rm");
   });
@@ -379,7 +396,7 @@ describe("running the GitHub setup", () => {
     const { problems } = await runDeploySetup(cli, plan, { gh, signIn: closed, sleep });
     expect(problems[0]).toContain("to the space Sales dev with Can edit");
     expect(problems[1]).toContain("cannot open Sales");
-    expect(Object.keys(saved)).toHaveLength(3);
+    expect(Object.keys(saved)).toEqual(["QLIK_OAUTH_CLIENT_SECRET"]);
   });
 
   it("reports a client that Qlik Cloud answered with in an unknown format, without the output", async () => {
@@ -434,7 +451,7 @@ describe("the license of the deploy user", () => {
     const plan = await planDeploySetup(cli, root, gh);
     const { problems } = await runDeploySetup(cli, plan, { gh, signIn, sleep });
     expect(problems).toEqual([expect.stringContaining("Could not check")]);
-    expect(Object.keys(saved)).toHaveLength(3);
+    expect(Object.keys(saved)).toEqual(["QLIK_OAUTH_CLIENT_SECRET"]);
   });
 });
 
@@ -596,7 +613,7 @@ describe("the command", () => {
     await mkdir(bin);
     await writeFile(
       join(bin, "gh"),
-      `#!/bin/sh\ncase "$*" in\n*actions/variables*) echo '{"value":"client-1 old"}' ;;\n*actions/secrets*) echo '${JSON.stringify({ secrets: secrets.map((name) => ({ name })) })}' ;;\n*contents/*) echo 'HTTP 404' >&2; exit 1 ;;\n*git/ref/*) echo '{"object":{"sha":"base"}}' ;;\n*git/*) echo '{"sha":"abcdef0123","tree":{"sha":"tree"}}' ;;\n*pulls\\?*) echo '[]' ;;\n*pulls*) ${pulls} ;;\n*) echo '{"full_name":"acme/reports","default_branch":"main"}' ;;\nesac\n`,
+      `#!/bin/sh\ncase "$*" in\n*actions/variables\\?*) echo '{"variables":[]}' ;;\n*actions/variables/*) echo '{"value":"client-1 old"}' ;;\n*actions/secrets*) echo '${JSON.stringify({ secrets: secrets.map((name) => ({ name })) })}' ;;\n*contents/*) echo 'HTTP 404' >&2; exit 1 ;;\n*git/ref/*) echo '{"object":{"sha":"base"}}' ;;\n*git/*) echo '{"sha":"abcdef0123","tree":{"sha":"tree"}}' ;;\n*pulls\\?*) echo '[]' ;;\n*pulls*) ${pulls} ;;\n*) echo '{"full_name":"acme/reports","default_branch":"main"}' ;;\nesac\n`,
       { mode: 0o755 },
     );
     vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);

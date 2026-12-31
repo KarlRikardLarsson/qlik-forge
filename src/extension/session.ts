@@ -65,7 +65,22 @@ export class Session {
     this.output.appendLine(message);
   }
 
+  /** Set by the extension so a 401 starts the Renew flow instead of a raw error. */
+  renewOnUnauthorized?: (error: unknown) => Promise<boolean>;
+
   showError(error: unknown): void {
+    if (this.renewOnUnauthorized) {
+      void this.renewOnUnauthorized(error).then((handled) => {
+        if (!handled) {
+          this.showErrorNow(error);
+        }
+      });
+      return;
+    }
+    this.showErrorNow(error);
+  }
+
+  private showErrorNow(error: unknown): void {
     if (error instanceof ReloadFailedError) {
       this.output.appendLine([error.summary, ...error.logLines].join("\n"));
       void vscode.window.showErrorMessage(error.summary, "Show Log").then((choice) => {

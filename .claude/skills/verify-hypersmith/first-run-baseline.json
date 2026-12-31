@@ -1,18 +1,18 @@
 {
   "recordedAt": "2026-12-31",
   "hypersmith": "0.24.0",
-  "note": "Updated after Set Up Data Checks. stepsAfterCli stays at the target of 8. The gate fails if a count gets worse.",
+  "note": "Updated after clipboard pickup of the API key. stepsAfterCli stays at 8. promptsAfterCli fell from 3 to 2. The gate fails if a count gets worse.",
   "measured": {
     "steps": 10,
-    "prompts": 3,
+    "prompts": 2,
     "stepsAfterCli": 8,
-    "promptsAfterCli": 3,
-    "msToFirstBuild": 9799,
+    "promptsAfterCli": 2,
+    "msToFirstBuild": 11910,
     "deadEnds": []
   },
   "gate": {
     "maxStepsAfterCli": 8,
-    "maxPromptsAfterCli": 3,
+    "maxPromptsAfterCli": 2,
     "maxDeadEnds": 0,
     "maxMsToFirstBuild": 45000
   }

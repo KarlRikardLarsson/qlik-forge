@@ -5,12 +5,12 @@ After the first download, a tenant admin can run **Hypersmith: Create GitHub Int
 1. Creates a trusted machine-to-machine OAuth client named `Hypersmith` in the active tenant. If another repository already created it, this repository gets a secret of its own for it. The client is only for GitHub: your own login on your computer stays as it is.
 2. Signs in as the client. Qlik Cloud creates the client's bot user at that point.
 3. Adds the bot user to the spaces that the downloaded apps need, or to the ones you choose when no apps are downloaded yet, and checks that it can open the apps and has, or can automatically get, a Professional license.
-4. Saves the three OAuth secrets below in the GitHub repository.
+4. Saves `QLIK_TENANT_URL` and `QLIK_OAUTH_CLIENT_ID` as repository variables, and `QLIK_OAUTH_CLIENT_SECRET` as a secret. Then it signs in with the client credentials grant and checks that those names exist.
 5. Opens a pull request that adds only `.github/workflows/qlik-deploy.yml`. Merge it to turn deployment on. Merging it deploys nothing by itself. Your branch, your files, and your other changes stay as they are.
 
 You need:
 
-- the Tenant Admin role in the tenant. If your login is not an admin's, the command offers one that is on this computer, or asks for a key
+- the Tenant Admin role in the tenant. If your login is not an admin's, the command copies a request for your admin and offers **Paste client ID and secret**. It still offers an admin login that is already on this computer
 - the [GitHub CLI](https://cli.github.com), signed in to an account that can manage secrets in the repository. The command opens the sign-in if you need it
 - a repository on github.com as the `origin` remote, with its top folder open. If the folder has no remote, the command can publish it to a new private repository, after you confirm the name and what is uploaded
 
@@ -18,7 +18,7 @@ If GitHub refuses the pull request, the command writes the workflow file to the 
 
 The command stops before it creates anything when the folder or its repository seems to belong to another tenant: the apps were downloaded from another one, none of them are in this one, or the repository already has Qlik secrets that Hypersmith did not create for this tenant. Open the right folder. To move a repository to another tenant on purpose, or to replace secrets that you added by hand, first delete its secrets that start with `QLIK_` on GitHub.
 
-If something else is missing, the command says what, and offers **Set Up by Hand**. That writes the workflow for **OAuth M2M Secrets** or an **API Key Secret**, and names the GitHub secrets to add.
+If something else is missing, the command says what, and offers one next action: sign in to the GitHub CLI, refresh the `workflow` scope, ask a tenant admin, or assign a Professional license. **Set Up by Hand** writes the workflow for **OAuth M2M Secrets** or an **API Key Secret**, and names the GitHub credentials to add.
 
 | Space | Role for the client |
 | --- | --- |
@@ -48,10 +48,12 @@ To send an app again in full, open **Actions > Qlik Deploy > Run workflow** on G
 
 ## Secrets
 
-| Auth style | GitHub secrets |
-| --- | --- |
-| OAuth M2M (recommended) | `QLIK_TENANT_URL`, `QLIK_OAUTH_CLIENT_ID`, `QLIK_OAUTH_CLIENT_SECRET` |
-| API key | `QLIK_TENANT_URL`, `QLIK_API_KEY` |
+| Auth style | GitHub variables | GitHub secrets |
+| --- | --- | --- |
+| OAuth M2M (recommended) | `QLIK_TENANT_URL`, `QLIK_OAUTH_CLIENT_ID` | `QLIK_OAUTH_CLIENT_SECRET` |
+| API key | | `QLIK_TENANT_URL`, `QLIK_API_KEY` |
+
+The workflow still reads the tenant URL and client ID from secrets when an earlier setup saved them there.
 
 ## What the workflow does
 

@@ -6,7 +6,7 @@ Get started connects a tenant. After the first download, a tenant admin can crea
 
 - The three commands as buttons in the empty view, and at the top of its `...` menu
 - Create Both, offered by Create GitHub Integration when there is no context
-- A button that opens the tenant to create the key
+- Opens the tenant API keys page, and picks up a copied key from the clipboard
 - Signing in to the GitHub CLI, and publishing the folder to a new private repository
 - Choosing the spaces, because no apps are downloaded yet
 - One confirmation, and one result for both parts, with **View Pull Request** and **View GitHub Secrets**

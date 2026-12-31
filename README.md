@@ -54,7 +54,7 @@ Everything you have keeps working:
 You need an API key of your own for your Qlik Cloud tenant. Hypersmith can install [qlik-cli](https://qlik.dev/toolkits/qlik-cli/) for you.
 
 1. Open a folder, preferably a git repository, and click the **Hypersmith** icon in the activity bar.
-2. Click **Get started**. If qlik-cli is missing, install it. Then enter the tenant URL and paste your API key. See [Create a context](#create-a-context).
+2. Click **Get started**. If qlik-cli is missing, install it. Then enter the tenant URL. Hypersmith opens the tenant's API keys page. Generate a key, choose the longest expiry (at least 90 days), copy it, and choose **Use copied key**. See [Create a context](#create-a-context).
 3. Click **Download** on an app, edit the opened `measures.json`, then click **Safe Build**. You see your changes and confirm them before anything is sent.
 
 A tenant admin can set up GitHub deploy after the first download. See [Deploy with GitHub Actions](docs/deploy.md). To check data on pull requests, run **Set Up Data Checks**. If you changed the load script, right-click the app and choose **Push Load Script**, then **Reload App**. The **Get started with Hypersmith** walkthrough lists the same three steps.
@@ -71,9 +71,9 @@ A context is a connected Qlik Cloud tenant. qlik-cli stores it on your computer.
 
 You work as **yourself**, so your sandboxes land in your own personal space, and Qlik Cloud shows your changes as yours. Everyone on the team connects with a key of their own.
 
-Paste the key when Hypersmith asks for it. The button above the box opens the tenant, where you [create the key](https://help.qlik.com/en-US/cloud-services/Subsystems/Hub/Content/Sense_Hub/Admin/mc-generate-api-keys.htm). If your profile has no API keys, ask a tenant admin to let you create them.
+After the tenant URL, Hypersmith opens `https://<tenant>/settings/api-keys`. Generate a key with the longest expiry, copy it, and choose **Use copied key**. You can still paste the key. If the key lasts less than 90 days, Hypersmith warns once; an admin can raise the maximum under **Administration > Settings > Security > API keys**. If the key expires within 7 days, **Renew** repeats the same flow. **Switch Tenant** lists each context with its host and expiry, and **Add tenant...** connects another. Switching never asks for a key again. If your profile has no API keys, ask a tenant admin to let you create them. See [create the key](https://help.qlik.com/en-US/cloud-services/Subsystems/Hub/Content/Sense_Hub/Admin/mc-generate-api-keys.htm).
 
-**GitHub** uses an OAuth client of its own, named `Hypersmith`, that only lives in GitHub Secrets. A tenant admin sets it up once for each repository:
+**GitHub** uses an OAuth client of its own, named `Hypersmith`. The tenant URL and client ID are repository variables; the client secret is a GitHub secret. A tenant admin sets it up once for each repository. If you are not an admin, Hypersmith copies a request for your admin, and you can paste the client ID and secret they send:
 
 1. Open the folder for this tenant's apps.
 2. Run **Create Both**, or **Create GitHub Integration** if you are connected already. It needs the [GitHub CLI](https://cli.github.com). It helps you sign in, and publishes the folder to a private repository if it is not on GitHub yet.

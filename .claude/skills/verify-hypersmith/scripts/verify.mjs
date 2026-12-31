@@ -260,7 +260,9 @@ async function open(name, vsix, steps, timings) {
     server.stderr.pipe(log);
     await waitFor("the editor server", () => fetch(`http://127.0.0.1:${port}/healthz`).then((response) => response.ok, () => false));
     browser = await playwright().chromium.launch();
-    const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+    const context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    const page = await context.newPage();
     page.setDefaultTimeout(30_000);
     await page.goto(`http://127.0.0.1:${port}/?folder=${encodeURIComponent(t.workspace)}`, { timeout: 60_000 });
     drive(t, page);
@@ -332,6 +334,14 @@ function drive(t, page) {
   t.notice = async (text) => {
     await page.locator(".notifications-toasts .notification-list-item-message").filter({ hasText: text }).first().waitFor();
     t.step(`notification: ${text}`);
+  };
+  t.dismissOpenExternal = async () => {
+    const dialog = page.locator(".monaco-dialog-box").filter({ hasText: "open the external website" });
+    if (await dialog.isVisible().catch(() => false)) {
+      t.step("dismiss the open-website dialog");
+      await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+      await dialog.waitFor({ state: "hidden" });
+    }
   };
 }
 
@@ -576,7 +586,9 @@ async function setup(t) {
   const connect = async () => {
     await t.page.getByText("You need to be a tenant admin").waitFor();
     await t.type(tenant);
-    await t.page.getByText("To create one, open the tenant").waitFor();
+    await t.page.getByText("Paste an API key").waitFor();
+  await t.dismissOpenExternal();
+    await t.dismissOpenExternal();
   };
 
   // Without a context, the view has one way to start. GitHub stays in the menu for later.
@@ -598,9 +610,10 @@ async function setup(t) {
   await t.page.locator(".welcome-view").getByRole("button", { name: "Get started", exact: true }).click();
   await t.page.getByText("Tenant URL").waitFor();
   await t.type(tenant);
-  await t.page.getByText("To create one, open the tenant").waitFor();
+  await t.page.getByText("Paste an API key").waitFor();
+  await t.dismissOpenExternal();
   await t.type("admin-key");
-  await t.notice(/Connected /);
+  await t.notice(/Connected as /);
   await t.page.getByText("Tenant: 127").waitFor();
 
   await writeFile(t.path("notes.txt"), "notes");
@@ -653,7 +666,9 @@ async function setup(t) {
   const [client] = JSON.parse(await readFile(join(tenantFolder(t, tenant), "clients.json"), "utf8"));
   assert.equal(client.clientSecrets.length, 1, "the secret of the failed attempt is gone");
   const saved = await github();
-  assert.deepEqual(Object.keys(saved.secrets), ["QLIK_TENANT_URL", "QLIK_OAUTH_CLIENT_ID", "QLIK_OAUTH_CLIENT_SECRET"]);
+  assert.deepEqual(Object.keys(saved.secrets), ["QLIK_OAUTH_CLIENT_SECRET"]);
+  assert.equal(saved.variables.QLIK_OAUTH_CLIENT_ID, "team-client");
+  assert.ok(saved.variables.QLIK_TENANT_URL);
   assert.match(saved.variables.QLIK_OAUTH_SECRET_HINT, /^team-client s/);
   assert.equal(saved.pulls.length, 1);
 
@@ -676,9 +691,10 @@ async function setup(t) {
   await t.page.getByText("Tenant URL").waitFor();
   await t.shot("sign-in-choices");
   await t.type(tenant);
-  await t.page.getByText("To create one, open the tenant").waitFor();
+  await t.page.getByText("Paste an API key").waitFor();
+  await t.dismissOpenExternal();
   await t.type("admin-key");
-  await t.notice("Connected 127 as Demo User");
+  await t.notice("Connected as Demo User");
   assert.equal(await dialog.count(), 0);
 }
 
@@ -724,14 +740,28 @@ async function connected(t) {
   await t.pick("Update Workflow Only");
   await waitFor("the second pull request", async () => (await github()).pulls.length === 2);
 
-  // Without one, a key is used for the setup only.
+  // Without an admin login, paste the client ID and secret the admin sent.
   await writeFile(contexts, JSON.stringify(JSON.parse(await readFile(contexts, "utf8")).filter(({ name }) => name !== "demo")));
   await t.command("Hypersmith: Create GitHub Integration");
-  await t.pick("Use an API Key");
-  await t.page.getByText("To create one, open the tenant").waitFor();
-  await t.type("admin-key");
-  await t.dialog("This repository is already set up", "Cancel");
-  await waitFor("the first login to be active again", async () => JSON.parse(await readFile(contexts, "utf8")).find(({ current }) => current)?.name === "127-team");
+  await dialog.filter({ hasText: "Copied a request for your tenant admin" }).waitFor();
+  await t.shot("paste-credentials");
+  await t.dialog("Copied a request for your tenant admin", "Paste client ID and secret");
+  await t.page.getByText("OAuth client ID").waitFor();
+  await t.type("team-client");
+  await t.page.getByText("OAuth client secret").waitFor();
+  await t.type("secret-s1");
+  const verifyPick = t.page.locator(".quick-input-list").getByText("Skip");
+  if (await verifyPick.waitFor({ timeout: 3_000 }).then(() => true, () => false)) {
+    await t.pick("Skip");
+  }
+  await t.notice(/is connected to/);
+  await writeFile(
+    contexts,
+    JSON.stringify([
+      ...JSON.parse(await readFile(contexts, "utf8")),
+      { name: "127", server: tenant, current: false },
+    ]),
+  );
 
   // The repository has the secrets of another tenant's client.
   await writeFile(join(t.sim, "github.json"), JSON.stringify({ ...(await github()), variables: { QLIK_OAUTH_SECRET_HINT: "elsewhere s1" } }));
@@ -794,7 +824,8 @@ async function yourself(t) {
   await t.page.locator(".monaco-dialog-box").waitFor();
   await t.shot("connect-as-yourself");
   await t.dialog(["nobody can open it", "your personal space"], "Connect as Yourself");
-  await t.page.getByText("To create one, open the tenant").waitFor();
+  await t.page.getByText("Paste an API key").waitFor();
+  await t.dismissOpenExternal();
   await t.type("my-key");
   await t.notice("Sandbox [Sandbox] Stock reloaded (SUCCEEDED)");
   await t.page.getByText("Tenant: 127 ·").waitFor();
@@ -1060,11 +1091,14 @@ async function firstRun(t) {
   prompt(true);
   await t.type(`https://${DEMO}`);
   step(true);
-  await t.page.getByText("To create one, open the tenant").waitFor();
-  prompt(true);
-  await t.type("admin-key");
+  await t.page.getByText("Paste an API key").waitFor();
+  await t.dismissOpenExternal();
+  await t.dismissOpenExternal();
+  await t.page.evaluate((key) => navigator.clipboard.writeText(key), fakeApiKey(180));
+  t.step("copy a Qlik API key");
+  await t.page.getByRole("button", { name: "Use copied key" }).click();
   step(true);
-  await t.notice(/Connected demo as/);
+  await t.notice(/Connected as /);
   await t.page.getByText("Tenant: demo").waitFor();
   await t.shot("connected");
 
@@ -1156,6 +1190,14 @@ async function firstRun(t) {
   assert.ok(metrics.promptsAfterCli <= gate.maxPromptsAfterCli, `prompts after qlik-cli ${metrics.promptsAfterCli} > ${gate.maxPromptsAfterCli}`);
   assert.ok(metrics.deadEnds.length <= gate.maxDeadEnds, `deadEnds ${metrics.deadEnds.length} > ${gate.maxDeadEnds}: ${metrics.deadEnds.join(", ")}`);
   assert.ok(metrics.msToFirstBuild <= gate.maxMsToFirstBuild, `msToFirstBuild ${metrics.msToFirstBuild} > ${gate.maxMsToFirstBuild}`);
+}
+
+function fakeApiKey(days) {
+  const header = Buffer.from(JSON.stringify({ alg: "none", typ: "JWT" })).toString("base64url");
+  const payload = Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + days * 86_400, sub: "user-1" })).toString(
+    "base64url",
+  );
+  return `${header}.${payload}.sig`;
 }
 
 function pathWithoutQlik(pathValue) {
