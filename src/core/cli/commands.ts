@@ -22,6 +22,41 @@ export function contextRemoveArgs(name: string): string[] {
   return ["context", "rm", name];
 }
 
+export function contextUpdateApiKeyArgs(name: string, server: string, apiKey: string): string[] {
+  return [
+    "context",
+    "update",
+    name,
+    "--server",
+    server,
+    "--server-type",
+    "cloud",
+    "--api-key",
+    apiKey,
+  ];
+}
+
+export function contextUpdateOauthArgs(
+  name: string,
+  server: string,
+  clientId: string,
+  clientSecret: string,
+): string[] {
+  return [
+    "context",
+    "update",
+    name,
+    "--server",
+    server,
+    "--server-type",
+    "cloud",
+    "--oauth-client-id",
+    clientId,
+    "--oauth-client-secret",
+    clientSecret,
+  ];
+}
+
 export function contextCreateApiKeyArgs(
   name: string,
   server: string,
@@ -384,8 +419,8 @@ export function appBuildArgs(appId: string, files: AppBuildFiles = {}): string[]
   return args;
 }
 
-export function userMeArgs(): string[] {
-  return ["user", "me", "--json"];
+export function userMeArgs(context?: string): string[] {
+  return context ? ["user", "me", "--json", "--context", context] : ["user", "me", "--json"];
 }
 
 export function automationListArgs(cursor?: string): string[] {
