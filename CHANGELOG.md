@@ -2,10 +2,12 @@
 
 ## Unreleased
 
-- Keep the first run to one hint at a time: Install qlik-cli is the missing-CLI action, the Spaces menu stays short until the first Safe Build, a copied API key is used from the key prompt, and GitHub setup waits until after that first build.
-- Name the connect command **Connect Tenant**, put Client ID and Secret behind **Advanced**, make **Build** the Safe Build primary action, open the Get started walkthrough from **Open Get Started**, and show a short id when two apps share a name.
-- After **Set Up Data Checks**, offer **Run data checks** so the first check does not need a terminal command.
-- GitHub setup shows one sentence before it starts, with **Details** for the full list. Progress can be cancelled. A failure says what was already created and offers **Try GitHub Again**, without HTTP codes or internal client type names.
+## 0.28.0
+
+- Keep the first run to one hint at a time: **Install qlik-cli** is the missing-CLI action, the Spaces menu stays short until the first Safe Build, a copied API key is used from the key prompt, and GitHub setup waits until after that first build. ([#15](https://github.com/KarlRikardLarsson/qlik-forge/pull/15))
+- Name the connect command **Connect Tenant**, put Client ID and Secret behind **Advanced**, make **Build** the Safe Build primary action, open the Get started walkthrough from **Open Get Started**, and show a short id when two apps share a name. ([#16](https://github.com/KarlRikardLarsson/qlik-forge/pull/16))
+- After **Set Up Data Checks**, offer **Run data checks** so the first check does not need a terminal command. ([#17](https://github.com/KarlRikardLarsson/qlik-forge/pull/17))
+- GitHub setup shows one sentence before it starts, with **Details** for the full list. Progress can be cancelled. A failure says what was already created and offers **Try GitHub Again**, without HTTP codes or internal client type names. ([#18](https://github.com/KarlRikardLarsson/qlik-forge/pull/18))
 
 ## 0.27.0
 
