@@ -184,28 +184,133 @@ describe("connect tenant", () => {
     expect(cli.invocations()).toEqual(["context rm my-tenant"]);
   });
 
-  it("removes an existing context first when replace is true", async () => {
+  it("keeps the working context when a replacement key is rejected", async () => {
+    const contexts = new Map<string, { apiKey: string; current: boolean }>([
+      ["my-tenant", { apiKey: "good-key", current: true }],
+    ]);
     const cli = new FakeCli((args) => {
+      if (args[0] === "context" && args[1] === "create") {
+        const name = args[2] ?? "";
+        if (contexts.has(name)) {
+          return { exitCode: 1, stderr: `Context '${name}' already exists` };
+        }
+        const keyIndex = args.indexOf("--api-key");
+        contexts.set(name, { apiKey: args[keyIndex + 1] ?? "", current: false });
+        return { stdout: "created" };
+      }
+      if (args[0] === "context" && args[1] === "update") {
+        const current = contexts.get(args[2] ?? "");
+        if (!current) {
+          return { exitCode: 1, stderr: "context not found" };
+        }
+        const keyIndex = args.indexOf("--api-key");
+        current.apiKey = args[keyIndex + 1] ?? current.apiKey;
+        return { stdout: "updated" };
+      }
+      if (args[0] === "context" && args[1] === "rm") {
+        contexts.delete(args[2] ?? "");
+        return { stdout: "removed" };
+      }
+      if (args[0] === "context" && args[1] === "use") {
+        for (const entry of contexts.values()) {
+          entry.current = false;
+        }
+        const next = contexts.get(args[2] ?? "");
+        if (!next) {
+          return { exitCode: 1, stderr: "context not found" };
+        }
+        next.current = true;
+        return { stdout: "ok" };
+      }
       if (args[0] === "user" && args[1] === "me") {
+        const named = args.includes("--context") ? args[args.indexOf("--context") + 1] : undefined;
+        const active = named
+          ? contexts.get(named)
+          : [...contexts.values()].find((entry) => entry.current);
+        if (!active || active.apiKey !== "good-key") {
+          return { exitCode: 1, stderr: "401 Unauthorized" };
+        }
         return { stdout: JSON.stringify({ id: "u1", name: "Ada" }) };
       }
       return { stdout: "ok" };
     });
 
-    await connectTenant(cli, {
+    await expect(
+      connectTenant(cli, {
+        name: "my-tenant",
+        tenantUrl: "https://my-tenant.eu.qlikcloud.com",
+        authMethod: "api-key",
+        apiKey: "bad-key",
+        replace: true,
+      }),
+    ).rejects.toThrow(/401|Unauthorized/);
+
+    expect(contexts.get("my-tenant")).toEqual({ apiKey: "good-key", current: true });
+    expect(contexts.has("my-tenant-renew")).toBe(false);
+
+    const stillWorks = await cli.run(["user", "me", "--json"]);
+    expect(stillWorks.exitCode).toBe(0);
+    expect(JSON.parse(stillWorks.stdout)).toMatchObject({ name: "Ada" });
+  });
+
+  it("switches the stored key only after the replacement key is accepted", async () => {
+    const contexts = new Map<string, { apiKey: string; current: boolean }>([
+      ["my-tenant", { apiKey: "good-key", current: true }],
+    ]);
+    const cli = new FakeCli((args) => {
+      if (args[0] === "context" && args[1] === "create") {
+        const name = args[2] ?? "";
+        const keyIndex = args.indexOf("--api-key");
+        contexts.set(name, { apiKey: args[keyIndex + 1] ?? "", current: false });
+        return { stdout: "created" };
+      }
+      if (args[0] === "context" && args[1] === "update") {
+        const current = contexts.get(args[2] ?? "");
+        if (!current) {
+          return { exitCode: 1, stderr: "context not found" };
+        }
+        const keyIndex = args.indexOf("--api-key");
+        current.apiKey = args[keyIndex + 1] ?? current.apiKey;
+        return { stdout: "updated" };
+      }
+      if (args[0] === "context" && args[1] === "rm") {
+        contexts.delete(args[2] ?? "");
+        return { stdout: "removed" };
+      }
+      if (args[0] === "context" && args[1] === "use") {
+        for (const entry of contexts.values()) {
+          entry.current = false;
+        }
+        const next = contexts.get(args[2] ?? "");
+        if (next) {
+          next.current = true;
+        }
+        return { stdout: "ok" };
+      }
+      if (args[0] === "user" && args[1] === "me") {
+        const named = args.includes("--context") ? args[args.indexOf("--context") + 1] : undefined;
+        const active = named
+          ? contexts.get(named)
+          : [...contexts.values()].find((entry) => entry.current);
+        if (!active || (active.apiKey !== "good-key" && active.apiKey !== "newer-key")) {
+          return { exitCode: 1, stderr: "401 Unauthorized" };
+        }
+        return { stdout: JSON.stringify({ id: "u1", name: "Ada" }) };
+      }
+      return { stdout: "ok" };
+    });
+
+    const result = await connectTenant(cli, {
       name: "my-tenant",
       tenantUrl: "https://my-tenant.eu.qlikcloud.com",
       authMethod: "api-key",
-      apiKey: "key-1",
+      apiKey: "newer-key",
       replace: true,
     });
 
-    expect(cli.invocations()).toEqual([
-      "context rm my-tenant",
-      "context create my-tenant --server https://my-tenant.eu.qlikcloud.com --server-type cloud --api-key key-1",
-      "context use my-tenant",
-      "user me --json",
-    ]);
+    expect(result.user.name).toBe("Ada");
+    expect(contexts.get("my-tenant")).toEqual({ apiKey: "newer-key", current: true });
+    expect(contexts.has("my-tenant-renew")).toBe(false);
   });
 
   it("validates required credentials, tenant URLs, and context names", async () => {
