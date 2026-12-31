@@ -148,8 +148,8 @@ const mocks = vi.hoisted(() => {
       };
       return box;
     }),
-    withProgress: vi.fn(async (_opts: unknown, task: (progress: { report: (v: unknown) => void }) => Promise<unknown>) =>
-      task({ report: () => undefined }),
+    withProgress: vi.fn(async (_opts: unknown, task: (progress: { report: (v: unknown) => void }, token: { isCancellationRequested: boolean }) => Promise<unknown>) =>
+      task({ report: () => undefined }, { isCancellationRequested: false }),
     ),
   };
 });
@@ -533,9 +533,9 @@ describe("connectRepository and deploySetup flows", () => {
     expect(mocks.runDeploySetup).toHaveBeenCalledTimes(1);
     const confirmCall = mocks.showWarningMessage.mock.calls[0] as unknown[];
     const confirmOpts = confirmCall[1] as { detail: string };
-    expect(confirmOpts.detail).toContain(`Create the trusted OAuth client "${SHARED_CLIENT_NAME}"`);
-    expect(confirmOpts.detail).toContain("This replaces QLIK_TENANT_URL.");
-    expect(confirmOpts.detail).toContain("the default branch is develop");
+    expect(confirmCall[0]).toBe("Let GitHub deploy this repository to the tenant?");
+    expect(confirmOpts.detail).toContain("Nothing deploys until you merge the pull request.");
+    expect(confirmOpts.detail).not.toMatch(/HTTP|OAuth client type/);
     expect(mocks.openedExternals).toEqual([
       "https://github.com/acme/qlik-apps/pull/1",
       "https://github.com/acme/qlik-apps/settings/secrets/actions",

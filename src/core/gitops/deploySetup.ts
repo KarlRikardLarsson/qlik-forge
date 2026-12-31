@@ -68,6 +68,7 @@ export interface DeploySetupDeps {
   signIn?: SignInDeployClient;
   sleep?: Sleep;
   onProgress?: (message: string) => void;
+  cancelled?: () => boolean;
 }
 
 /** The setup stopped after it had changed something. */
@@ -76,14 +77,14 @@ class DeploySetupError extends HypersmithError {
     super(
       "DEPLOY_SETUP_INCOMPLETE",
       [
-        `The GitHub setup stopped: ${cause}`,
-        done.length > 0 ? `Done so far: ${done.join(", ")}.` : "Nothing was changed.",
-        "Run the command again to continue with the same OAuth client.",
+        `GitHub setup stopped: ${cause}`,
+        done.length > 0 ? `Already created: ${done.join(", ")}.` : "Nothing was changed.",
+        "Try GitHub Again continues with the same GitHub client.",
         // An earlier client can already be in use, so do not suggest deleting it.
         ...(plan.existingClient
           ? []
           : [
-              `To undo it instead, delete "${plan.clientName}" (${clientId}) in Qlik Cloud under Administration > OAuth.`,
+              `To undo it instead, ask a tenant admin to delete "${plan.clientName}" (${clientId}).`,
             ]),
       ].join(" "),
     );
@@ -219,16 +220,24 @@ export async function runDeploySetup(
   const signIn = deps.signIn ?? deployClientSignIn();
   const sleep = deps.sleep ?? defaultSleep;
   const progress = deps.onProgress ?? (() => undefined);
+  const stopIfCancelled = (): void => {
+    if (deps.cancelled?.()) {
+      throw new HypersmithError("DEPLOY_SETUP_CANCELLED", "GitHub setup was cancelled.");
+    }
+  };
 
-  progress(plan.existingClient ? "Creating a new secret for the OAuth client" : "Creating the OAuth client");
+  stopIfCancelled();
+  progress(plan.existingClient ? "Creating a new secret for the GitHub client" : "Creating the GitHub client");
   const client = await issueSecret(pinned, plan.tenantHost, plan.clientName, plan.existingClient);
-  const done = plan.existingClient ? [] : [`created the OAuth client "${plan.clientName}"`];
+  const done = plan.existingClient ? [] : [`created the GitHub client "${plan.clientName}"`];
 
   try {
+    stopIfCancelled();
     progress("Checking that the client can sign in");
     // A new client can take a few seconds to work.
     const session = await retry(sleep, () => signIn(plan.tenantUrl, client.clientId, client.secret));
 
+    stopIfCancelled();
     progress("Giving the client access to spaces");
     const problems: string[] = [];
     for (const space of plan.spaces) {
@@ -243,6 +252,7 @@ export async function runDeploySetup(
     }
     problems.push(...(await findClosedApps(session, plan, sleep)));
 
+    stopIfCancelled();
     progress("Checking the client's license");
     const license = await findLicenseProblem(pinned, session.subject, plan.clientName);
     if (license) {
@@ -264,6 +274,7 @@ export async function runDeploySetup(
       }
     }
 
+    stopIfCancelled();
     progress(`Saving credentials in ${plan.repository.name}`);
     const variables = [plan.tenantUrl, client.clientId];
     for (const [index, name] of requiredGitHubVariables("oauth").entries()) {
@@ -276,6 +287,7 @@ export async function runDeploySetup(
     await setGitHubSecret(gh, plan.repository.name, requiredGitHubSecrets("oauth")[0]!, client.secret);
     done.push(`saved ${requiredGitHubSecrets("oauth")[0]}`);
 
+    stopIfCancelled();
     progress("Checking that GitHub can sign in with the client");
     await retry(sleep, () => signIn(plan.tenantUrl, client.clientId, client.secret));
     problems.push(...(await missingGitHubCredentials(gh, plan.repository.name)));

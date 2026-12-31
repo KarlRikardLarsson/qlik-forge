@@ -23,8 +23,8 @@ const { window } = vi.hoisted(() => ({
     showInformationMessage: vi.fn(),
     showQuickPick: vi.fn(),
     showTextDocument: vi.fn(),
-    withProgress: (_options: unknown, task: (progress: unknown) => unknown) =>
-      task({ report: vi.fn() }),
+    withProgress: (_options: unknown, task: (progress: unknown, token: unknown) => unknown) =>
+      task({ report: vi.fn() }, { isCancellationRequested: false }),
   },
 }));
 vi.mock("vscode", () => ({
@@ -365,8 +365,9 @@ describe("running the GitHub setup", () => {
     const error = await runDeploySetup(cli, plan, { gh, signIn, sleep }).catch((cause: Error) => cause);
     expect(error).toMatchObject({ code: "DEPLOY_SETUP_INCOMPLETE" });
     const { message } = error as Error;
-    expect(message).toContain(`created the OAuth client "${CLIENT}"`);
-    expect(message).toContain("Run the command again");
+    expect(message).toContain(`created the GitHub client "${CLIENT}"`);
+    expect(message).toContain("Try GitHub Again");
+    expect(message).toContain("Already created:");
     expect(message).toContain("(client-1)");
     expect(message).not.toContain(SECRET);
   });
@@ -629,9 +630,12 @@ describe("the command", () => {
       string,
       { modal: boolean; detail: string },
     ];
-    expect(message).toBe("Let acme/reports deploy to tenant.example?");
+    expect(message).toBe("Let GitHub deploy this repository to the tenant?");
     expect(modal).toBe(true);
-    expect(detail).toContain("Give it access to Sales dev: Can edit.");
+    expect(detail).toBe(
+      "Hypersmith will create the GitHub access this repository needs. Nothing deploys until you merge the pull request.",
+    );
+    expect(detail).not.toMatch(/HTTP|OAuth client type/);
     expect(changes(cli)).toEqual([]);
     await expect(access(join(root, GITHUB_DEPLOY_WORKFLOW_PATH))).rejects.toThrow();
   });
@@ -649,7 +653,7 @@ describe("the command", () => {
     const cli = tenantCli(connected);
     await setUpGitHubDeploy(session(cli), root, "1.2.3", async () => true, withAdmin);
     const detail = (window.showWarningMessage.mock.calls[0] as [string, { detail: string }])[1].detail;
-    expect(detail).toContain(`Open a pull request that adds only ${GITHUB_DEPLOY_WORKFLOW_PATH}`);
+    expect(detail).toContain("Nothing deploys until you merge the pull request.");
     expect(window.showWarningMessage).toHaveBeenCalledTimes(1);
     expect(window.showInformationMessage).toHaveBeenCalledWith(
       expect.stringContaining("Opened a pull request"),

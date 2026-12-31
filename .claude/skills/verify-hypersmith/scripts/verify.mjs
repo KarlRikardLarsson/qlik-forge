@@ -661,11 +661,14 @@ async function setup(t) {
 
   // GitHub fails after the client was created. Trying again uses the same client.
   await writeFile(join(t.sim, "github.json"), JSON.stringify({ ...(await github()), refuseSecrets: true }));
-  await t.dialog(["Let acme/reports deploy", "Create the trusted OAuth client", "for GitHub", "Development: Can edit", "Your own login on this computer stays"], "Set Up");
+  await t.dialog(["Let GitHub deploy this repository to the tenant?", "Nothing deploys until you merge the pull request."], "Set Up");
   await dialog.filter({ hasText: "GitHub is not connected yet." }).waitFor();
+  const failureText = await dialog.innerText();
+  assert.doesNotMatch(failureText, /HTTP|OAuth client type|team-client|Administration > OAuth/);
+  assert.match(failureText, /Already created|Nothing was changed|Try GitHub Again/);
   await t.shot("github-failed");
   await writeFile(join(t.sim, "github.json"), JSON.stringify({ ...(await github()), refuseSecrets: false }));
-  await t.dialog("HTTP 502", "Try GitHub Again");
+  await t.dialog("GitHub is not connected yet.", "Try GitHub Again");
   await t.pick("Skip");
   await dialog.filter({ hasText: "is connected to" }).waitFor();
   await t.shot("done");
@@ -733,7 +736,7 @@ async function connected(t) {
   await t.pick("Use the Connected Tenant (demo)");
   await list.getByText("Development").click();
   await t.page.keyboard.press("Enter");
-  await t.dialog("Create the trusted OAuth client", "Set Up");
+  await t.dialog(["Let GitHub deploy this repository to the tenant?", "Nothing deploys until you merge the pull request."], "Set Up");
   await t.pick("Yes, generate hypersmith.verify.json");
   await t.dialog(["with demo", "acme/reports is connected", "hypersmith.verify.json"], "Cancel");
   await t.page.getByText("Tenant: demo").waitFor();
@@ -747,7 +750,7 @@ async function connected(t) {
   await list.getByText("Use demo").waitFor();
   await t.shot("not-an-admin");
   await t.pick("Use demo");
-  await t.dialog("This repository is already set up", "Cancel");
+  await t.dialog(["Let GitHub deploy this repository to the tenant?", "Nothing deploys until you merge the pull request."], "Cancel");
   await t.page.getByText("Tenant: 127-team").waitFor();
 
   // The latest workflow needs no admin.
