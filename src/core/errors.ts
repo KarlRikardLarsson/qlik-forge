@@ -18,7 +18,7 @@ export class CliNotFoundError extends HypersmithError {
   constructor(cliPath: string) {
     super(
       "CLI_NOT_FOUND",
-      `qlik-cli was not found at "${cliPath}". Install qlik-cli or set hypersmith.cliPath.`,
+      `qlik-cli was not found at "${cliPath}". Install qlik-cli, then reload this window, or set hypersmith.cliPath.`,
     );
     this.name = "CliNotFoundError";
   }

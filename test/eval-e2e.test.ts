@@ -102,9 +102,9 @@ describe("E2E eval scorecard", () => {
         passed: true,
         seconds: 17,
         timings: { msToFirstBuild: 8886 },
-        firstRun: { stepsAfterCli: 11, promptsAfterCli: 5, msToFirstBuild: 8886, deadEnds: ["a", "b"] },
+        firstRun: { stepsAfterCli: 8, promptsAfterCli: 3, msToFirstBuild: 9799, deadEnds: ["a"] },
       },
     ]);
-    expect(markdown).toContain("stepsAfterCli 11, promptsAfterCli 5, 8886 ms, 2 dead ends");
+    expect(markdown).toContain("stepsAfterCli 8, promptsAfterCli 3, 9799 ms, 1 dead ends");
   });
 });

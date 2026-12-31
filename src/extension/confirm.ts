@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import * as vscode from "vscode";
 import { useContext } from "../core/catalog";
 import {
@@ -38,13 +39,22 @@ export async function confirmAndBuild(session: Session, target: PushTarget): Pro
   const files = filesToPush(comparison.changes);
   if (files.length === 0) {
     await comparison.dispose();
-    void vscode.window.showInformationMessage(
-      `Nothing to build for ${app.name}. ${
-        comparison.changes.length > 0
-          ? "The only differences are ones Safe Build does not push. Use Compare with Cloud to see them, or Push Load Script for the script."
-          : "It matches the cloud app."
-      }`,
-    );
+    const openFiles = "Open Files";
+    const message =
+      comparison.changes.length > 0
+        ? `Nothing to build for ${app.name}. The only differences are ones Safe Build does not push. Use Compare with Cloud to see them, or Push Load Script for the script.`
+        : `Nothing to build for ${app.name}. Edit a file, then Safe Build.`;
+    void vscode.window.showInformationMessage(message, openFiles).then(async (choice) => {
+      if (choice !== openFiles) {
+        return;
+      }
+      const measures = join(request.srcDir, "measures.json");
+      try {
+        await vscode.window.showTextDocument(vscode.Uri.file(measures));
+      } catch {
+        await vscode.commands.executeCommand("revealInExplorer", vscode.Uri.file(request.srcDir));
+      }
+    });
     return;
   }
 

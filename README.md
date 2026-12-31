@@ -55,7 +55,7 @@ You need [qlik-cli](https://qlik.dev/toolkits/qlik-cli/) and an API key of your 
 
 1. Open a folder, preferably a git repository, and click the **Hypersmith** icon in the activity bar.
 2. Click **Create Context**. Enter the tenant's URL and paste your API key. See [Create a context](#create-a-context).
-3. Expand a space and click **Download App** on an app.
+3. Click **Download** on an app. Hypersmith opens `measures.json`.
 4. Edit the files, then click **Safe Build** on the app. You see your changes and confirm them before anything is sent.
 5. If you changed the load script, right-click the app and choose **Push Load Script**, then **Reload App**.
 
@@ -65,7 +65,7 @@ A context is a connected Qlik Cloud tenant. qlik-cli stores it on your computer.
 
 | Command | What it does |
 | --- | --- |
-| **Create Context** | Connects a tenant as yourself, with your API key |
+| **Create Context** | Connects a tenant as yourself, with your API key. Client ID and Secret is the Advanced button on the URL box. |
 | **Create GitHub Integration** | Lets the open folder's GitHub repository deploy its apps when you merge to `main`. See [Deploy with GitHub Actions](docs/deploy.md). |
 | **Create Both** | Both in one go, with one API key, for a tenant admin |
 

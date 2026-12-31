@@ -22,7 +22,7 @@ Preconditions: Sales is downloaded and committed. Stock is not downloaded.
 .claude/skills/verify-hypersmith/scripts/verify.mjs run download
 ```
 
-- **Click Download App on Stock.** A notification says where it went and names the private sheet that was left out, the row says `local`, and the object files exist. See `downloaded.png`.
+- **Click Download on Stock.** A notification says to edit a measure and then Safe Build, names the private sheet that was left out, the row says `local`, `measures.json` opens, and the object files exist. See `downloaded.png`.
 - **Right-click Stock, Open Inspector.** The Inspector lists the measure Revenue. See `inspector.png`.
 - **Edit a measure, then Download App again.** A notification says that there are uncommitted changes, and the edit is still in the file.
 - **Break a JSON file in Sales.** Its row says `1 error`. See `app-check.png`.

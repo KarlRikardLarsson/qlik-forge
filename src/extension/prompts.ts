@@ -170,15 +170,22 @@ export async function promptConnectTenant(
     }
   };
 
-  const method = adminOnly ? "api-key" : await askAuthMethod(title);
-  if (!method) {
-    return undefined;
+  let method: "api-key" | "oauth" = "api-key";
+  let url: string | undefined;
+  if (adminOnly) {
+    url = await ask(
+      "You need to be a tenant admin, and to paste an API key in the next step. Tenant URL, for example https://my-tenant.eu.qlikcloud.com",
+      normalizeTenantUrl,
+      { placeHolder: "https://my-tenant.eu.qlikcloud.com" },
+    );
+  } else {
+    const asked = await askTenantUrl(title);
+    if (!asked) {
+      return undefined;
+    }
+    url = asked.url;
+    method = asked.method;
   }
-
-  const url = await ask(
-    `${adminOnly ? "You need to be a tenant admin, and to paste an API key in the next step. " : ""}Tenant URL, for example https://my-tenant.eu.qlikcloud.com`, normalizeTenantUrl, {
-    placeHolder: "https://my-tenant.eu.qlikcloud.com",
-  });
   if (!url) {
     return undefined;
   }
@@ -215,24 +222,32 @@ export async function promptConnectTenant(
   return clientSecret ? { name, tenantUrl, authMethod: "oauth", clientId, clientSecret } : undefined;
 }
 
-async function askAuthMethod(title: string): Promise<"api-key" | "oauth" | undefined> {
-  const auth = await vscode.window.showQuickPick(
-    [
-      {
-        label: "Personal API Key",
-        description: "Recommended",
-        detail: "Connects as yourself, so your sandboxes land in your own personal space",
-        method: "api-key" as const,
-      },
-      {
-        label: "Client ID and Secret",
-        detail: "For a computer that nobody works on. Connects as the bot user of an OAuth client (M2M).",
-        method: "oauth" as const,
-      },
-    ],
-    { title, placeHolder: "Choose how to sign in", ignoreFocusOut: true },
-  );
-  return auth?.method;
+/** Asks for the tenant URL. Personal API key is the default; Client ID and Secret is the Advanced button. */
+function askTenantUrl(title: string): Promise<{ url: string; method: "api-key" | "oauth" } | undefined> {
+  const input = vscode.window.createInputBox();
+  input.title = title;
+  input.prompt = "Tenant URL, for example https://my-tenant.eu.qlikcloud.com";
+  input.placeholder = "https://my-tenant.eu.qlikcloud.com";
+  input.ignoreFocusOut = true;
+  input.buttons = [{ iconPath: new vscode.ThemeIcon("settings-gear"), tooltip: "Client ID and Secret" }];
+  return new Promise((resolve) => {
+    const finish = (method: "api-key" | "oauth") => {
+      try {
+        resolve({ url: normalizeTenantUrl(input.value), method });
+        input.hide();
+      } catch (error) {
+        input.validationMessage = errorMessage(error);
+      }
+    };
+    input.onDidTriggerButton(() => finish("oauth"));
+    input.onDidChangeValue(() => (input.validationMessage = undefined));
+    input.onDidAccept(() => finish("api-key"));
+    input.onDidHide(() => {
+      resolve(undefined);
+      input.dispose();
+    });
+    input.show();
+  });
 }
 
 /** A name for a new context, after the tenant. */

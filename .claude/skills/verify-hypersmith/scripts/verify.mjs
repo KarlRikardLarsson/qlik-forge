@@ -674,9 +674,8 @@ async function setup(t) {
   // Create Context only connects.
   await writeFile(join(t.sim, "contexts.json"), "[]");
   await t.command("Hypersmith: Create Context");
-  await list.getByText("Personal API Key").waitFor();
+  await t.page.getByText("Tenant URL").waitFor();
   await t.shot("sign-in-choices");
-  await t.pick("Personal API Key");
   await t.type(tenant);
   await t.page.getByText("To create one, open the tenant").waitFor();
   await t.type("admin-key");
@@ -819,8 +818,9 @@ async function yourself(t) {
   await writeFile(contexts, "[]");
   await writeFile(join(folder, "spaces.json"), "[]");
   await t.command("Hypersmith: Create Context");
-  await t.pick("Client ID and Secret");
-  await t.type(tenant);
+  await t.page.getByText("Tenant URL").waitFor();
+  await t.page.locator(".quick-input-widget .quick-input-box input").fill(tenant);
+  await t.page.getByRole("button", { name: "Client ID and Secret" }).click();
   await t.page.getByText("OAuth client ID").waitFor();
   await t.type("team-client");
   await t.page.getByText("OAuth client secret").waitFor();
@@ -879,7 +879,7 @@ async function download(t) {
   await t.expand("Development");
   await t.time("download one app", async () => {
     await t.button("Stock", "Download App");
-    await t.notice(/Downloaded Stock to .*Left out 1 private sheet: My scratch\./);
+    await t.notice(/Downloaded Stock\. Edit a measure, then Safe Build.*Left out 1 private sheet: My scratch\./);
   });
   await waitFor("the row to say local", async () => (await t.row("Stock").innerText()).includes("local"));
   await t.shot("downloaded");
@@ -1022,14 +1022,21 @@ async function firstRun(t) {
 
   await t.command("Hypersmith: Create Context");
   step(false);
-  const authPicker = t.page.locator(".quick-input-list").getByText("Personal API Key");
-  const askedWithoutCli = await authPicker.waitFor({ timeout: 5_000 }).then(() => true, () => false);
+  await t.page.keyboard.press("Escape");
+  const refused = await t.page
+    .locator(".notifications-toasts .notification-list-item-message, .monaco-dialog-box")
+    .filter({ hasText: /qlik-cli was not found/ })
+    .first()
+    .waitFor({ timeout: 5_000 })
+    .then(() => true, () => false);
+  const askedWithoutCli = !refused && (await t.page.getByText("Tenant URL").count()) > 0;
   if (askedWithoutCli) {
     prompt(false);
     deadEnds.push("connect-asks-for-key-without-cli");
     await t.page.keyboard.press("Escape");
-    t.step("Create Context asked how to sign in even though qlik-cli is missing");
+    t.step("Create Context asked for a tenant even though qlik-cli is missing");
   } else {
+    assert.ok(refused, "Create Context must say that qlik-cli is missing");
     t.step("Create Context refused to start without qlik-cli");
   }
   await t.shot("connect-without-cli");
@@ -1044,7 +1051,7 @@ async function firstRun(t) {
   await t.page.locator(".welcome-view").getByRole("button", { name: "Create Context", exact: true }).click();
   step(true);
   t.step("button Create Context");
-  const methodVisible = await t.page.locator(".quick-input-list").getByText("Personal API Key").waitFor({ timeout: 5_000 }).then(() => true, () => false);
+  const methodVisible = await t.page.locator(".quick-input-list").getByText("Personal API Key").waitFor({ timeout: 2_000 }).then(() => true, () => false);
   if (methodVisible) {
     prompt(true);
     await t.pick("Personal API Key");
@@ -1058,10 +1065,11 @@ async function firstRun(t) {
   prompt(true);
   await t.type("admin-key");
   step(true);
-  await t.notice("Connected demo as");
+  await t.notice(/Connected demo as/);
   await t.page.getByText("Tenant: demo").waitFor();
   await t.shot("connected");
 
+  await waitFor("a space to expand after connect", async () => (await t.page.locator("[role=treeitem][aria-expanded=true]").count()) > 0, 8_000).catch(() => undefined);
   const development = t.row("Development");
   const expanded = (await development.getAttribute("aria-expanded")) === "true";
   if (!expanded) {
@@ -1070,13 +1078,19 @@ async function firstRun(t) {
     step(true);
   }
   await t.row("Stock").waitFor();
+  const downloadLabel = (await t.row("Stock").innerText()).includes("Download");
   const downloadVisible = await t.row("Stock").getByRole("button", { name: "Download App" }).isVisible().catch(() => false);
-  if (!downloadVisible) {
+  if (!downloadLabel && !downloadVisible) {
     deadEnds.push("download-hidden-until-hover");
   }
-  await t.button("Stock", "Download App");
+  if (downloadLabel) {
+    await t.row("Stock").click();
+    t.step("Stock: click the row to download");
+  } else {
+    await t.button("Stock", "Download App");
+  }
   step(true);
-  await t.notice(/Downloaded Stock to/);
+  await t.notice(/Downloaded Stock/);
   await waitFor("the row to say local", async () => (await t.row("Stock").innerText()).includes("local"));
   await t.shot("downloaded");
 
@@ -1103,6 +1117,8 @@ async function firstRun(t) {
     const openFiles = await t.page.getByRole("button", { name: "Open Files" }).count();
     if (openFiles === 0) {
       deadEnds.push("safe-build-no-edits-no-open-files");
+    } else {
+      await t.page.keyboard.press("Escape");
     }
     t.step("Safe Build with no edits");
     await t.shot("no-edits");
