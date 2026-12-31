@@ -1,3 +1,5 @@
+import { access } from "node:fs/promises";
+import { join } from "node:path";
 import * as vscode from "vscode";
 import { AGENTS_FILE, setUpAgents } from "../core/agents/setup";
 import { listAutomations } from "../core/automations/catalog";
@@ -11,7 +13,7 @@ import { connectTenant, formatConnectedUser, removeContext, type ConnectTenantRe
 import { findTenantMismatch, tenantHost } from "../core/context/mismatch";
 import { listDataProducts } from "../core/dataProducts/catalog";
 import { downloadAllDataProducts, downloadDataProduct } from "../core/dataProducts/download";
-import { DirtyGitError } from "../core/errors";
+import { CliNotFoundError, DirtyGitError } from "../core/errors";
 import { readGitHubRepository } from "../core/gitops/github";
 import { resolveDownloadPaths } from "../core/layout/manifest";
 import { testInPersonalSandbox } from "../core/sandbox/personal";
@@ -57,9 +59,13 @@ const CREATE_BOTH = "Create Both";
 export interface CommandHosts {
   session: Session;
   refreshAll: () => Promise<void>;
+  revealFirstSpace?: () => Promise<void>;
 }
 
-export function registerCommands(context: vscode.ExtensionContext, { session, refreshAll }: CommandHosts): void {
+export function registerCommands(
+  context: vscode.ExtensionContext,
+  { session, refreshAll, revealFirstSpace }: CommandHosts,
+): void {
   const { version: forgeVersion } = context.extension.packageJSON as { version: string };
   const inform = (message: string): void => void vscode.window.showInformationMessage(message);
   const withAdmin = asAdmin(session, refreshAll);
@@ -97,12 +103,29 @@ export function registerCommands(context: vscode.ExtensionContext, { session, re
 
   /** Connects a tenant. The person says how to sign in. */
   const createContext = async (): Promise<void> => {
+    if (!(await requireCli())) {
+      return;
+    }
     await session.loadContexts().catch(() => undefined);
     const request = await promptConnectTenant(session.contexts(), CREATE_CONTEXT, false, () => Promise.resolve(true));
     const message = request && (await connect(request));
     if (message && !(await warnWithoutSpaces(request.authMethod === "oauth", message))) {
-      inform(message);
+      inform(`${message}. Expand a space and click Download on an app.`);
     }
+  };
+
+  const requireCli = async (): Promise<boolean> => {
+    if (await session.isCliAvailable()) {
+      return true;
+    }
+    const choice = await vscode.window.showErrorMessage(
+      new CliNotFoundError("qlik").message,
+      "Set CLI Path",
+    );
+    if (choice === "Set CLI Path") {
+      await vscode.commands.executeCommand("hypersmith.setCliPath");
+    }
+    return false;
   };
 
   /** What to tell the person, or undefined after an error. */
@@ -114,6 +137,7 @@ export function registerCommands(context: vscode.ExtensionContext, { session, re
     await refreshAll();
     if (message) {
       session.log(message);
+      await revealFirstSpace?.();
     }
     return message;
   };
@@ -267,10 +291,14 @@ export function registerCommands(context: vscode.ExtensionContext, { session, re
         if (leftOut) {
           session.log(leftOut);
         }
+        const measuresFile = join(directory, "measures.json");
+        if (!managed && (await fileExists(measuresFile))) {
+          await vscode.window.showTextDocument(vscode.Uri.file(measuresFile));
+        }
         inform(
           managed
             ? `Downloaded the published copy of ${app.name} to ${directory}. To change the app, edit the development app and publish it again.`
-            : [`Downloaded ${app.name} to ${directory}`, leftOut].filter(Boolean).join(". "),
+            : [`Downloaded ${app.name}. Edit a measure, then Safe Build`, leftOut].filter(Boolean).join(". "),
         );
       } catch (error) {
         if (!(error instanceof DirtyGitError)) {
@@ -349,7 +377,12 @@ export function registerCommands(context: vscode.ExtensionContext, { session, re
       }
     },
     connectTenant: createContext,
-    createContextAndGitHub: createBoth,
+    createContextAndGitHub: async () => {
+      if (!(await requireCli())) {
+        return;
+      }
+      await createBoth();
+    },
     generateGitHubDeployWorkflow: async () => {
       const root = workspaceRoot();
       if (!root) {
@@ -559,5 +592,12 @@ export function registerCommands(context: vscode.ExtensionContext, { session, re
     ...Object.entries(commands).map(([name, command]) =>
       vscode.commands.registerCommand(`hypersmith.${name}`, command as (...args: unknown[]) => unknown),
     ),
+  );
+}
+
+async function fileExists(filePath: string): Promise<boolean> {
+  return access(filePath).then(
+    () => true,
+    () => false,
   );
 }

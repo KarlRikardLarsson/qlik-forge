@@ -89,7 +89,7 @@ describe("active tenant and folder", () => {
     expect((await statusFor([])).message).toBeUndefined();
     expect(item).toMatchObject({ command: "hypersmith.connectTenant" });
     await statusFor([{ ...prod, current: false }]);
-    expect(item.text).toContain("Choose Qlik Tenant");
+    expect(item.text).toContain("Choose tenant");
   });
 
   it("is hidden without qlik-cli", async () => {

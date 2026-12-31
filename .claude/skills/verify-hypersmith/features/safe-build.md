@@ -21,6 +21,7 @@ Preconditions: Sales is downloaded and committed.
 .claude/skills/verify-hypersmith/scripts/verify.mjs run build
 ```
 
+- **Safe Build with no edits.** The message says to edit a file, and **Open Files** opens `measures.json`.
 - **Edit Revenue, click Safe Build, then Cancel.** The dialog names Sales, demo, and Revenue. `qlik-calls.log` has no `app build` at that point.
 - **Click Safe Build, then Build.** A notification confirms it, and the simulated app has the new formula. See `built.png`.
 - **Change the same sheet in the cloud and locally, then Safe Build.** The dialog warns about the cloud change. After Cancel, the cloud version is still there.

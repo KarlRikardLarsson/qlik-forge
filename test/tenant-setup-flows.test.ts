@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => {
   const infoQueue: Array<string | undefined> = [];
   const errorQueue: Array<string | undefined> = [];
   const createInputBoxValues: Array<string | undefined> = [];
+  const createInputBoxActions: Array<"accept" | "advanced" | undefined> = [];
   const createQuickPickItems: Array<Array<{ label: string; name?: string; asYourself?: boolean }>> = [];
   const createQuickPickSelections: Array<number | undefined> = [];
   const openedExternals: string[] = [];
@@ -31,6 +32,7 @@ const mocks = vi.hoisted(() => {
     infoQueue,
     errorQueue,
     createInputBoxValues,
+    createInputBoxActions,
     createQuickPickItems,
     createQuickPickSelections,
     openedExternals,
@@ -106,6 +108,7 @@ const mocks = vi.hoisted(() => {
     createInputBox: vi.fn(() => {
       let acceptHandler: (() => void) | undefined;
       let hideHandler: (() => void) | undefined;
+      let buttonHandler: ((button: unknown) => void) | undefined;
       const box = {
         title: "",
         prompt: "",
@@ -114,7 +117,9 @@ const mocks = vi.hoisted(() => {
         buttons: [] as unknown[],
         value: "",
         validationMessage: undefined as string | undefined,
-        onDidTriggerButton: vi.fn(),
+        onDidTriggerButton: vi.fn((cb: (button: unknown) => void) => {
+          buttonHandler = cb;
+        }),
         onDidChangeValue: vi.fn(),
         onDidAccept: vi.fn((cb: () => void) => {
           acceptHandler = cb;
@@ -123,12 +128,19 @@ const mocks = vi.hoisted(() => {
           hideHandler = cb;
         }),
         show: vi.fn(() => {
+          const action = next(createInputBoxActions) ?? "accept";
           const val = next(createInputBoxValues);
-          if (val === undefined) {
+          if (val === undefined && action !== "advanced") {
             hideHandler?.();
           } else {
-            box.value = val;
-            acceptHandler?.();
+            if (val !== undefined) {
+              box.value = val;
+            }
+            if (action === "advanced") {
+              buttonHandler?.(box.buttons[0]);
+            } else {
+              acceptHandler?.();
+            }
           }
         }),
         hide: vi.fn(() => hideHandler?.()),
@@ -299,6 +311,7 @@ beforeEach(() => {
   mocks.infoQueue.length = 0;
   mocks.errorQueue.length = 0;
   mocks.createInputBoxValues.length = 0;
+  mocks.createInputBoxActions.length = 0;
   mocks.createQuickPickItems.length = 0;
   mocks.createQuickPickSelections.length = 0;
   mocks.openedExternals.length = 0;
@@ -331,10 +344,8 @@ describe("connect and create prompts", () => {
     expect(await pickTenantToSetUp("Create Both", active)).toBeUndefined();
   });
 
-  it("connects with Personal API Key or Client ID and Secret", async () => {
-    mocks.quickPickQueue.push(0); // Personal API Key
-    mocks.inputBoxQueue.push(TENANT_URL);
-    mocks.createInputBoxValues.push("fresh-key");
+  it("connects with a personal API key by default, and Client ID and Secret from Advanced", async () => {
+    mocks.createInputBoxValues.push(TENANT_URL, "fresh-key");
     const apiKeyResult = await promptConnectTenant([], "Create Context", false, async () => true);
     expect(apiKeyResult).toEqual({
       name: "acme",
@@ -342,9 +353,11 @@ describe("connect and create prompts", () => {
       authMethod: "api-key",
       apiKey: "fresh-key",
     });
+    expect(mocks.showQuickPick).not.toHaveBeenCalled();
 
-    mocks.quickPickQueue.push(1); // Client ID and Secret
-    mocks.inputBoxQueue.push(TENANT_URL, "client-1", "secret-1");
+    mocks.createInputBoxActions.push("advanced");
+    mocks.createInputBoxValues.push(TENANT_URL);
+    mocks.inputBoxQueue.push("client-1", "secret-1");
     const oauthResult = await promptConnectTenant([], "Create Context", false, async () => true);
     expect(oauthResult).toEqual({
       name: "acme",
@@ -810,6 +823,20 @@ describe("command entry points for Create Context, Create Both, and Create GitHu
     );
   });
 
+  it("does not ask for a tenant when qlik-cli is missing", async () => {
+    const { session } = createSession({ contexts: [], cliAvailable: false });
+    register(session);
+    mocks.errorQueue.push(undefined);
+
+    await mocks.registered.get("hypersmith.connectTenant")!();
+
+    expect(mocks.showErrorMessage).toHaveBeenCalledWith(
+      expect.stringContaining("qlik-cli was not found"),
+      "Set CLI Path",
+    );
+    expect(mocks.createInputBox).not.toHaveBeenCalled();
+  });
+
   it("warns after connecting an OAuth client that cannot see any spaces", async () => {
     const cli = new FakeCli((args) => {
       if (args[0] === "context" && args[1] === "ls") {
@@ -825,8 +852,9 @@ describe("command entry points for Create Context, Create Both, and Create GitHu
     });
     const { session } = createSession({ cli, contexts: [] });
     register(session);
-    mocks.quickPickQueue.push(1); // Client ID and Secret
-    mocks.inputBoxQueue.push(TENANT_URL, "c1", "secret-1");
+    mocks.createInputBoxActions.push("advanced");
+    mocks.createInputBoxValues.push(TENANT_URL);
+    mocks.inputBoxQueue.push("c1", "secret-1");
 
     await mocks.registered.get("hypersmith.connectTenant")!();
 

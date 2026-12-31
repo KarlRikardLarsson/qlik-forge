@@ -10,6 +10,7 @@ const options = {
   external: ["vscode"],
   minifySyntax: true,
   minifyWhitespace: true,
+  minifyIdentifiers: true,
   sourcemap: "linked",
   logLevel: "info",
 };

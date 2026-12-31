@@ -69,7 +69,14 @@ export class AppItem extends vscode.TreeItem {
         ].filter(Boolean)
       : [];
     // Warnings show on the row only when there are no errors, so that the row stays short.
-    this.description = [downloaded ? "local" : "", found[0]].filter(Boolean).join(" · ");
+    this.description = [downloaded ? "local" : "Download", found[0]].filter(Boolean).join(" · ");
+    if (!downloaded) {
+      this.command = {
+        command: this.managed ? "hypersmith.downloadPublishedApp" : "hypersmith.cleanUnbuild",
+        title: "Download App",
+        arguments: [this],
+      };
+    }
     this.tooltip = [
       app.name,
       app.id,
@@ -104,6 +111,11 @@ export class SpacesAppsProvider implements vscode.TreeDataProvider<SpacesNode> {
     this.emitter.fire(undefined);
   }
 
+  async spaces(): Promise<SpaceItem[]> {
+    const nodes = await this.getChildren();
+    return nodes.filter((node): node is SpaceItem => node instanceof SpaceItem);
+  }
+
   /** Updates which apps are marked as downloaded or have problems, without listing the cloud apps again. */
   refreshDownloaded(): void {
     if (this.groups) {
@@ -113,6 +125,13 @@ export class SpacesAppsProvider implements vscode.TreeDataProvider<SpacesNode> {
 
   getTreeItem(element: SpacesNode): vscode.TreeItem {
     return element;
+  }
+
+  getParent(element: SpacesNode): SpaceItem | undefined {
+    if (!(element instanceof AppItem)) {
+      return undefined;
+    }
+    return this.groups?.find((space) => space.apps.some((app) => app.id === element.app.id));
   }
 
   async getChildren(element?: SpacesNode): Promise<SpacesNode[]> {

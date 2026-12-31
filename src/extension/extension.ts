@@ -91,7 +91,23 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   checks.restart();
   void replaceQlikForge(session);
   void updates.checkInBackground();
-  registerCommands(context, { session, refreshAll });
+  registerCommands(context, {
+    session,
+    refreshAll,
+    revealFirstSpace: async () => {
+      const spaces = await spacesAppsProvider.spaces();
+      const first =
+        spaces.find((space) => space.apps.length > 0 && space.space.type.toLowerCase() === "shared") ??
+        spaces.find((space) => space.apps.length > 0) ??
+        spaces[0];
+      if (first) {
+        await spacesView.reveal(first, { expand: true, select: false, focus: false }).then(
+          () => undefined,
+          () => undefined,
+        );
+      }
+    },
+  });
   await vscode.commands.executeCommand("setContext", "hypersmith.hasDataProducts", false);
   await Promise.all([installCommandLine(context, session), refreshAll()]);
 }

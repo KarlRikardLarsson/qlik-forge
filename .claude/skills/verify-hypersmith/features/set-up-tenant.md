@@ -31,7 +31,7 @@ Preconditions: no context, no GitHub sign-in, and a folder that is not on GitHub
 - **GitHub fails.** The dialog says so, and that the person is connected (`github-failed.png`). Try GitHub Again finishes it with the same client.
 - **Finish.** `qlik-calls.log` has one `oauth-client create` and one `context create`. `127`, the person's own login, is active. See `done.png`.
 - **Create Both again without a GitHub sign-in.** It stops and says so (`signed-out.png`). After Continue Without GitHub, the result says that GitHub is not done. See `without-github.png`.
-- **Create Context.** It connects with an API key and asks nothing else. See `sign-in-choices.png`.
+- **Create Context.** It asks for the tenant URL, then an API key. Client ID and Secret is the Advanced button on the URL box. See `sign-in-choices.png`.
 
 ## Gotchas
 
