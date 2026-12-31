@@ -1066,6 +1066,7 @@ async function firstRun(t) {
 
   await t.command("Hypersmith: Create Context");
   step(false);
+  await t.page.getByRole("button", { name: "Install qlik-cli" }).waitFor({ timeout: 5_000 });
   await t.page.keyboard.press("Escape");
   const refused = await t.page
     .locator(".notifications-toasts .notification-list-item-message, .monaco-dialog-box")

@@ -118,19 +118,7 @@ export function registerCommands(
     }
   };
 
-  const requireCli = async (): Promise<boolean> => {
-    if (await session.isCliAvailable()) {
-      return true;
-    }
-    const choice = await vscode.window.showErrorMessage(
-      new CliNotFoundError("qlik").message,
-      "Set CLI Path",
-    );
-    if (choice === "Set CLI Path") {
-      await vscode.commands.executeCommand("hypersmith.setCliPath");
-    }
-    return false;
-  };
+  const requireCli = async (): Promise<boolean> => ensureCli(session);
 
   /** What to tell the person, or undefined after an error. */
   const connect = async (request: ConnectTenantRequest): Promise<string | undefined> => {
@@ -416,20 +404,8 @@ export function registerCommands(
       }
     },
     getStarted: async () => {
-      if (!(await session.isCliAvailable())) {
-        const choice = await vscode.window.showInformationMessage(
-          "Install qlik-cli to connect a tenant.",
-          "Install qlik-cli",
-          "Set CLI Path",
-        );
-        if (choice === "Install qlik-cli") {
-          await vscode.commands.executeCommand("hypersmith.installCli");
-        } else if (choice === "Set CLI Path") {
-          await vscode.commands.executeCommand("hypersmith.setCliPath");
-        }
-        if (!(await session.isCliAvailable())) {
-          return;
-        }
+      if (!(await ensureCli(session))) {
+        return;
       }
       if (session.contexts().length === 0) {
         await createContext();
@@ -689,6 +665,24 @@ export function registerCommands(
       }),
     ),
   );
+}
+
+/** One prompt when qlik-cli is missing: install it, or point at an existing copy. */
+export async function ensureCli(session: Session): Promise<boolean> {
+  if (await session.isCliAvailable()) {
+    return true;
+  }
+  const choice = await vscode.window.showErrorMessage(
+    new CliNotFoundError("qlik").message,
+    "Install qlik-cli",
+    "Set CLI Path",
+  );
+  if (choice === "Install qlik-cli") {
+    await vscode.commands.executeCommand("hypersmith.installCli");
+  } else if (choice === "Set CLI Path") {
+    await vscode.commands.executeCommand("hypersmith.setCliPath");
+  }
+  return session.isCliAvailable();
 }
 
 async function fileExists(filePath: string): Promise<boolean> {
