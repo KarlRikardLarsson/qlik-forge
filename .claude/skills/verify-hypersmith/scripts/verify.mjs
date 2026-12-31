@@ -1223,7 +1223,13 @@ async function firstRun(t) {
   }
   await t.command("Hypersmith: Set Up Data Checks");
   await t.page.getByRole("tab", { name: /verify\.json/ }).waitFor({ timeout: 20_000 });
-  t.step("Set Up Data Checks wrote hypersmith.verify.json");
+  await t.page.getByRole("button", { name: "Run data checks" }).waitFor({ timeout: 5_000 });
+  await t.page.getByRole("button", { name: "Run data checks" }).click();
+  t.step("Set Up Data Checks wrote hypersmith.verify.json and offered Run data checks");
+  const checksDone = await Promise.race([
+    t.page.locator(".notifications-toasts .notification-list-item-message").filter({ hasText: /Data checks (passed|failed)/ }).first().waitFor({ timeout: 60_000 }).then(() => true, () => false),
+  ]);
+  assert.ok(checksDone, "Run data checks must finish with a pass or fail message");
 
   metrics.deadEnds = deadEnds;
   t.step(`first-run metrics: ${JSON.stringify(metrics)}`);

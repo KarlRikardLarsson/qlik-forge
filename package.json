@@ -47,6 +47,7 @@
     "onCommand:hypersmith.testPersonalSandbox",
     "onCommand:hypersmith.setUpAgents",
     "onCommand:hypersmith.setUpDataChecks",
+    "onCommand:hypersmith.runDataChecks",
     "workspaceContains:**/config.yml",
     "workspaceContains:.hypersmith/manifest.json",
     "workspaceContains:.qlik-forge/manifest.json"
@@ -203,6 +204,11 @@
         "category": "Hypersmith"
       },
       {
+        "command": "hypersmith.runDataChecks",
+        "title": "Run Data Checks",
+        "category": "Hypersmith"
+      },
+      {
         "command": "hypersmith.downloadAutomation",
         "title": "Download Automation",
         "category": "Hypersmith",
@@ -338,9 +344,19 @@
           "group": "1_create@5"
         },
         {
+          "command": "hypersmith.setUpDataChecks",
+          "when": "view == hypersmith.spacesApps && hypersmith.hasBuilt",
+          "group": "2_agents@1"
+        },
+        {
+          "command": "hypersmith.runDataChecks",
+          "when": "view == hypersmith.spacesApps && hypersmith.hasBuilt",
+          "group": "2_agents@2"
+        },
+        {
           "command": "hypersmith.setUpAgents",
           "when": "view == hypersmith.spacesApps && hypersmith.hasBuilt",
-          "group": "2_agents"
+          "group": "2_agents@3"
         },
         {
           "command": "hypersmith.downloadAllAutomations",

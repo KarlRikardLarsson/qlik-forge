@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { access } from "node:fs/promises";
 import { join } from "node:path";
 import * as vscode from "vscode";
@@ -17,6 +18,7 @@ import { downloadAllDataProducts, downloadDataProduct } from "../core/dataProduc
 import { CliNotFoundError, DirtyGitError } from "../core/errors";
 import { readGitHubRepository } from "../core/gitops/github";
 import { resolveDownloadPaths } from "../core/layout/manifest";
+import { PACKAGE_ROOT } from "../core/packageRoot";
 import { initVerifyConfig } from "../core/verify/init";
 import { verifyConfigFile } from "../core/verify/config";
 import { testInPersonalSandbox } from "../core/sandbox/personal";
@@ -467,7 +469,40 @@ export function registerCommands(
       }
       const file = join(root, verifyConfigFile(root));
       await vscode.window.showTextDocument(vscode.Uri.file(file));
-      inform(`Wrote ${verifyConfigFile(root)}. Run hypersmith verify-data to check a temporary sandbox copy.`);
+      const choice = await vscode.window.showInformationMessage(
+        `Wrote ${verifyConfigFile(root)}.`,
+        "Run data checks",
+      );
+      if (choice === "Run data checks") {
+        await vscode.commands.executeCommand("hypersmith.runDataChecks");
+      }
+    },
+    runDataChecks: async () => {
+      const root = workspaceRoot();
+      if (!root) {
+        session.showError(new Error("Open a workspace folder before you run data checks."));
+        return;
+      }
+      if (!(await requireCli())) {
+        return;
+      }
+      if (!(await confirmTenant())) {
+        return;
+      }
+      const result = await run(session, "Running data checks", (progress) =>
+        runVerifyDataCli(root, (message) => {
+          progress(message);
+          session.log(message);
+        }),
+      );
+      if (!result) {
+        return;
+      }
+      if (result.code === 0) {
+        inform("Data checks passed.");
+      } else {
+        session.showError(new Error("Data checks failed. Open the Hypersmith log for the details."));
+      }
     },
     setUpAgents: async () => {
       const root = localRoot();
@@ -693,6 +728,29 @@ export async function ensureCli(session: Session): Promise<boolean> {
     await vscode.commands.executeCommand("hypersmith.setCliPath");
   }
   return session.isCliAvailable();
+}
+
+/** Runs the packaged verify-data command, so the editor bundle stays small. */
+function runVerifyDataCli(
+  root: string,
+  onProgress: (message: string) => void,
+): Promise<{ code: number }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [join(PACKAGE_ROOT, "dist", "cli.js"), "verify-data"], {
+      cwd: root,
+      env: process.env,
+    });
+    const take = (chunk: Buffer): void => {
+      const line = chunk.toString("utf8").trim().split(/\r?\n/).filter(Boolean).at(-1);
+      if (line) {
+        onProgress(line);
+      }
+    };
+    child.stdout.on("data", take);
+    child.stderr.on("data", take);
+    child.on("error", reject);
+    child.on("close", (code) => resolve({ code: code ?? 1 }));
+  });
 }
 
 async function fileExists(filePath: string): Promise<boolean> {
