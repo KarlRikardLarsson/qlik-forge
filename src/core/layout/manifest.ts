@@ -18,9 +18,16 @@ const DEFAULT_MANIFEST_DEFAULTS: ForgeManifestDefaults = {
   deployScript: true,
 };
 
+/** Folder tenant. The URL is authoritative. The context name is a local hint. Never a key. */
+export interface ManifestTenant {
+  url: string;
+  context: string;
+}
+
 export interface ForgeManifest {
   version: 1;
   defaults: ForgeManifestDefaults;
+  tenant?: ManifestTenant;
   apps: DownloadedApp[];
 }
 
@@ -36,12 +43,14 @@ export async function readForgeManifest(workspaceRoot: string): Promise<ForgeMan
     const apps = asArray(record?.apps)
       .map((entry) => downloadedAppFromUnknown(entry))
       .filter((item): item is DownloadedApp => Boolean(item));
+    const tenant = tenantFromUnknown(record?.tenant);
     return {
       version: 1,
       defaults: {
         autoPublish: readBoolean(defaultsRecord, ["autoPublish"]) ?? false,
         deployScript: readBoolean(defaultsRecord, ["deployScript"]) ?? true,
       },
+      ...(tenant ? { tenant } : {}),
       apps,
     };
   } catch {
@@ -73,6 +82,7 @@ async function updateManifest(workspaceRoot: string, app: DownloadedApp): Promis
   const next: ForgeManifest = {
     version: 1,
     defaults: manifest.defaults ?? { ...DEFAULT_MANIFEST_DEFAULTS },
+    ...(manifest.tenant ? { tenant: manifest.tenant } : {}),
     apps: nextApps,
   };
   await writeForgeManifest(workspaceRoot, next);
@@ -220,6 +230,15 @@ function mergeDownloadedApp(existing: DownloadedApp | undefined, incoming: Downl
   };
 }
 
+function tenantFromUnknown(value: unknown): ManifestTenant | undefined {
+  const record = asRecord(value);
+  const url = readString(record, ["url"]);
+  if (!url) {
+    return undefined;
+  }
+  return { url, context: readString(record, ["context"]) ?? "" };
+}
+
 function downloadedAppFromUnknown(entry: unknown): DownloadedApp | undefined {
   const record = asRecord(entry);
   const text = (key: keyof DownloadedApp): string | undefined => readString(record, [key]);
@@ -250,6 +269,9 @@ function downloadedAppFromUnknown(entry: unknown): DownloadedApp | undefined {
 const MANIFEST_KEYS = [
   "version",
   "defaults",
+  "tenant",
+  "url",
+  "context",
   "apps",
   "appId",
   "appName",

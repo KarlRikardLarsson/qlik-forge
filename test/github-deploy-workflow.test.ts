@@ -28,6 +28,8 @@ describe("GitHub deploy workflow generator", () => {
     expect(requiredGitHubVariables("oauth")).toEqual(["QLIK_TENANT_URL", "QLIK_OAUTH_CLIENT_ID"]);
     expect(requiredGitHubSecrets("oauth")).toEqual(["QLIK_OAUTH_CLIENT_SECRET"]);
     expect(yaml).toContain("vars.QLIK_TENANT_URL || secrets.QLIK_TENANT_URL");
+    expect(yaml).toContain('tenant.get("url")');
+    expect(yaml).toContain('os.environ.get("QLIK_TENANT_URL")');
     expect(yaml).toContain("vars.QLIK_OAUTH_CLIENT_ID || secrets.QLIK_OAUTH_CLIENT_ID");
     expect(yaml).toContain("QLIK_OAUTH_CLIENT_ID");
     expect(yaml).toContain("QLIK_OAUTH_CLIENT_SECRET");
