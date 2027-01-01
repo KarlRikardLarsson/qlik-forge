@@ -571,7 +571,11 @@ async function browse(t) {
   await t.time("open the view until the spaces show", () => t.row("Development").waitFor());
   const names = await t.page.getByRole("treeitem", { level: 1 }).evaluateAll((rows) => rows.map((row) => row.getAttribute("aria-label")));
   const position = (name) => names.findIndex((label) => label?.startsWith(name));
-  assert.equal(position("Personal"), 0, names.join(" | "));
+  await t.row("Qlik: demo").waitFor();
+  await t.row("GitHub: Not connected").waitFor();
+  await t.row("Personal").waitFor();
+  assert.ok(position("Qlik: demo") >= 0 && position("GitHub: Not connected") >= 0, names.join(" | "));
+  assert.ok(position("Qlik: demo") < position("Personal") && position("GitHub: Not connected") < position("Personal"), names.join(" | "));
   assert.ok(position("Development") < position("Raw Data") && position("Raw Data") < position("Production"), names.join(" | "));
   assert.ok(position("Team 2") < position("Team 10"), names.join(" | "));
   await t.expand("Development");
