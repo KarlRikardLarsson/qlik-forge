@@ -1,5 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { readFolderTenant } from "../context/binding";
 import { dataDir } from "../layout/paths";
 import { PACKAGE_ROOT } from "../packageRoot";
 import { asRecord } from "../parsers/json";
@@ -24,6 +25,13 @@ const MARKERS = [
 
 /** The skill in the package is the one source for the instructions. */
 const SKILL_DIR = join(PACKAGE_ROOT, "skills", "hypersmith");
+/** Tenant skill template. Swap this file to change what Set Up AI Agents installs. */
+export const TENANT_SKILL_TEMPLATE = join(PACKAGE_ROOT, "skills", "hypersmith-qlik-tenant", "SKILL.md");
+export const TENANT_SKILL_PATHS = [
+  ".claude/skills/hypersmith-qlik-tenant/SKILL.md",
+  ".agents/skills/hypersmith-qlik-tenant/SKILL.md",
+] as const;
+const BOUND_LINE = "This folder is bound to one Qlik Cloud tenant: {{tenantUrl}}";
 
 /** Claude Code asks the person before these commands, also in auto mode. */
 const ASK_FIRST = [
@@ -32,11 +40,23 @@ const ASK_FIRST = [
   "*hypersmith* contexts use *",
   "qlik app build *",
   "qlik app script set *",
-  "qlik context use *",
 ];
 export const CLAUDE_ASK_RULES = ["Bash", "PowerShell"].flatMap((tool) =>
   ASK_FIRST.map((command) => `${tool}(${command})`),
 );
+
+const ALLOW = ["hypersmith *", "qlik * --context *"];
+export const CLAUDE_ALLOW_RULES = ["Bash", "PowerShell"].flatMap((tool) =>
+  ALLOW.map((command) => `${tool}(${command})`),
+);
+
+/** Fill the tenant skill. An unknown URL becomes a pointer at the manifest. */
+export function fillTenantSkill(template: string, tenantUrl: string | undefined): string {
+  if (!tenantUrl) {
+    return template.replace(BOUND_LINE, "see .hypersmith/manifest.json");
+  }
+  return template.replaceAll("{{tenantUrl}}", tenantUrl);
+}
 
 /** Adds or refreshes what coding agents need to work in a repository of downloaded apps. */
 export async function setUpAgents(root: string): Promise<AgentFile[]> {
@@ -54,7 +74,24 @@ export async function setUpAgents(root: string): Promise<AgentFile[]> {
     }
   }
   files.push(await updateClaudeSettings(root));
+  const skill = fillTenantSkill(
+    await readFile(TENANT_SKILL_TEMPLATE, "utf8"),
+    (await readFolderTenant(root))?.tenantUrl,
+  );
+  for (const path of TENANT_SKILL_PATHS) {
+    files.push(await update(root, path, skill, (_, text) => text));
+  }
   return files;
+}
+
+/** Rewrite the installed skill after the folder tenant changes. Does nothing until agents are set up. */
+export async function refreshAgentsIfInstalled(root: string): Promise<void> {
+  const agents = await readOptional(join(root, AGENTS_FILE));
+  const installed = await readOptional(join(root, TENANT_SKILL_PATHS[0]));
+  if (!agents?.includes(START) && installed === undefined) {
+    return;
+  }
+  await setUpAgents(root);
 }
 
 async function instructionsBlock(): Promise<string> {
@@ -107,18 +144,28 @@ async function updateClaudeSettings(root: string): Promise<AgentFile> {
   }
   const permissions = settings?.permissions === undefined ? {} : asRecord(settings.permissions);
   const ask = permissions?.ask ?? [];
-  if (!settings || !permissions || !Array.isArray(ask)) {
+  const allow = permissions?.allow ?? [];
+  if (!settings || !permissions || !Array.isArray(ask) || !Array.isArray(allow)) {
     return {
       path: CLAUDE_SETTINGS_FILE,
       status: "skipped",
       reason: "The file could not be read as settings, so the rules that make Claude Code ask first were not added.",
     };
   }
-  const missing = CLAUDE_ASK_RULES.filter((rule) => !ask.includes(rule));
-  if (missing.length === 0) {
+  const missingAsk = CLAUDE_ASK_RULES.filter((rule) => !ask.includes(rule));
+  const missingAllow = CLAUDE_ALLOW_RULES.filter((rule) => !allow.includes(rule));
+  const keptAsk = (ask as unknown[]).filter((rule) => rule !== "Bash(qlik context use *)" && rule !== "PowerShell(qlik context use *)");
+  if (missingAsk.length === 0 && missingAllow.length === 0 && keptAsk.length === ask.length) {
     return { path: CLAUDE_SETTINGS_FILE, status: "unchanged" };
   }
-  const next = { ...settings, permissions: { ...permissions, ask: [...(ask as unknown[]), ...missing] } };
+  const next = {
+    ...settings,
+    permissions: {
+      ...permissions,
+      allow: [...(allow as unknown[]), ...missingAllow],
+      ask: [...keptAsk, ...missingAsk],
+    },
+  };
   return update(root, CLAUDE_SETTINGS_FILE, `${JSON.stringify(next, null, 2)}\n`, (_, json) => json);
 }
 

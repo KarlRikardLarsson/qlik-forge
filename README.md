@@ -168,7 +168,8 @@ Run **Hypersmith: Set Up AI Agents** from the Command Palette or the Spaces & Ap
 | --- | --- |
 | `AGENTS.md` | How to use `hypersmith`, and when to ask a person. Claude Code, Cursor, Copilot, and Codex read it. |
 | `.hypersmith/FORMAT.md` | How measures, dimensions, sheets, and load scripts are written |
-| `.claude/settings.json` | Makes Claude Code ask you before the commands below |
+| `.claude/skills/hypersmith-qlik-tenant/SKILL.md` | Which tenant this folder uses. Also written to `.agents/skills/` |
+| `.claude/settings.json` | Lets Claude Code run `hypersmith` and `qlik --context`, and asks before the commands below |
 | `CLAUDE.md` | Changed only if you already have one: imports `AGENTS.md`, which Claude Code otherwise ignores |
 
 Your own text and settings in these files are kept. Run the command again after an update to get the latest instructions.

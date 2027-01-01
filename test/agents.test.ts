@@ -7,7 +7,8 @@ import { EXIT } from "../src/cli/exitCodes";
 import { HELP_TEXT } from "../src/cli/help";
 import { runCli } from "../src/cli/run";
 import { launcherDirectory, windowsLauncher, writeLaunchers } from "../src/core/agents/launcher";
-import { CLAUDE_ASK_RULES, setUpAgents } from "../src/core/agents/setup";
+import { CLAUDE_ALLOW_RULES, CLAUDE_ASK_RULES, setUpAgents, TENANT_SKILL_PATHS } from "../src/core/agents/setup";
+import { writeFolderTenant } from "../src/core/context/binding";
 import { checkWorkspace } from "../src/core/check/workspace";
 import { cleanupUnbuiltApp } from "../src/core/unbuild/cleanup";
 
@@ -32,6 +33,8 @@ describe("setUpAgents", () => {
       "AGENTS.md": "created",
       ".hypersmith/FORMAT.md": "created",
       ".claude/settings.json": "created",
+      ".claude/skills/hypersmith-qlik-tenant/SKILL.md": "created",
+      ".agents/skills/hypersmith-qlik-tenant/SKILL.md": "created",
     });
     const agents = await read("AGENTS.md");
     expect(agents).toContain("## Qlik Cloud apps in this repository");
@@ -54,7 +57,7 @@ describe("setUpAgents", () => {
     expect(await read("CLAUDE.md")).toBe("Be brief.\n\n@AGENTS.md\n");
     expect(JSON.parse(await read(".claude/settings.json"))).toEqual({
       model: "x",
-      permissions: { allow: ["Read"], ask: ["Bash(rm *)", ...CLAUDE_ASK_RULES] },
+      permissions: { allow: ["Read", ...CLAUDE_ALLOW_RULES], ask: ["Bash(rm *)", ...CLAUDE_ASK_RULES] },
     });
   });
 
@@ -71,6 +74,40 @@ describe("setUpAgents", () => {
     await put(".claude/settings.json", "{ // comment\n}");
     expect(await statuses()).toMatchObject({ ".claude/settings.json": "skipped" });
     expect(await read(".claude/settings.json")).toBe("{ // comment\n}");
+  });
+});
+
+describe("tenant skill", () => {
+  it("installs the bound URL and the rule against qlik context use", async () => {
+    await writeFolderTenant(root, { tenantUrl: "https://acme.eu.qlikcloud.com", context: "acme" });
+    await setUpAgents(root);
+    for (const path of TENANT_SKILL_PATHS) {
+      const skill = await read(path);
+      expect(skill).toContain("https://acme.eu.qlikcloud.com");
+      expect(skill).toContain("Run `qlik context use`");
+      expect(skill).toContain("## Never");
+    }
+  });
+
+  it("points at the manifest when the tenant URL is unknown", async () => {
+    await setUpAgents(root);
+    const skill = await read(TENANT_SKILL_PATHS[0]);
+    expect(skill).toContain("see .hypersmith/manifest.json");
+    expect(skill).not.toContain("{{tenantUrl}}");
+  });
+
+  it("rewrites the installed skill when the binding changes", async () => {
+    await writeFolderTenant(root, { tenantUrl: "https://acme.eu.qlikcloud.com", context: "acme" });
+    await setUpAgents(root);
+    await writeFolderTenant(root, { tenantUrl: "https://other.eu.qlikcloud.com", context: "other" });
+    expect(await read(TENANT_SKILL_PATHS[0])).toContain("https://other.eu.qlikcloud.com");
+  });
+
+  it("does not pre-approve qlik context use", async () => {
+    await setUpAgents(root);
+    const settings = await read(".claude/settings.json");
+    expect(settings).not.toContain("qlik context use");
+    expect(JSON.parse(settings).permissions.allow).toEqual(expect.arrayContaining(CLAUDE_ALLOW_RULES));
   });
 });
 
