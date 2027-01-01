@@ -329,7 +329,7 @@ async function planAccess(
   const local = (await discoverDownloadedApps(root)).filter((app) => app.appId);
   if (local.length === 0) {
     const roles: Record<string, string[]> = {
-      shared: defaults.deployScript ? ["producer", "codeveloper"] : ["producer"],
+      shared: defaults.deployScript === false ? ["producer"] : ["producer", "codeveloper"],
       managed: ["publisher"],
     };
     return {
@@ -379,7 +379,7 @@ async function planAccess(
 
     apps.push({ id: app.appId, name: app.appName });
     grant(cloudApp.spaceId, "producer");
-    if (app.deployScript ?? defaults.deployScript) {
+    if ((app.deployScript ?? defaults.deployScript) !== false) {
       // "Can edit" does not cover the load script of an app that someone else owns.
       grant(cloudApp.spaceId, "codeveloper");
     }

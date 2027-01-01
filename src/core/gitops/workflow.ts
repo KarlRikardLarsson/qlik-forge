@@ -268,6 +268,7 @@ ${envBlock}
           set -euo pipefail
           python3 - <<'PY'
           import json
+          import os
           import pathlib
           import sys
           import unicodedata
@@ -278,7 +279,7 @@ ${envBlock}
           changed = json.loads(pathlib.Path("/tmp/qlik-changed-apps.json").read_text(encoding="utf-8"))
           manifest_apps = []
           manifest_defaults_auto_publish = False
-          manifest_defaults_deploy_script = False
+          manifest_defaults_deploy_script = True
           manifest_path = pathlib.Path(".hypersmith/manifest.json")
           if not manifest_path.exists():
               manifest_path = pathlib.Path(".qlik-forge/manifest.json")
@@ -288,7 +289,7 @@ ${envBlock}
               defaults = manifest.get("defaults") or {}
               if isinstance(defaults.get("autoPublish"), bool):
                   manifest_defaults_auto_publish = defaults.get("autoPublish")
-              manifest_defaults_deploy_script = defaults.get("deployScript") is True
+              manifest_defaults_deploy_script = defaults.get("deployScript") is not False
 
           bindings = []
           resource_map_path = pathlib.Path("resource-map.json")
@@ -296,7 +297,7 @@ ${envBlock}
               resource_map = json.loads(resource_map_path.read_text(encoding="utf-8"))
               bindings = resource_map.get("bindings") or []
 
-          # Load scripts are opt-in, because a script push replaces the whole script.
+          # Load scripts deploy unless the app or the defaults say deployScript false.
           script_by_app = {}
           for path in json.loads(pathlib.Path("/tmp/qlik-changed-scripts.json").read_text(encoding="utf-8")):
               entry = next((entry for entry in manifest_apps if same(entry.get("scriptPath"), path)), None)
@@ -307,7 +308,13 @@ ${envBlock}
                   print(f"Not deploying {path}: no app in {manifest_path} has this scriptPath.")
                   continue
               if not deploy_script:
-                  print(f"Not deploying {path}: deployScript is not true in {manifest_path}.")
+                  app_name = entry.get("appName") or path
+                  message = f'Not deploying the load script for {app_name}. deployScript is false for that app or in defaults.'
+                  print(f"::warning::{message}")
+                  summary = os.environ.get("GITHUB_STEP_SUMMARY")
+                  if summary:
+                      with open(summary, "a", encoding="utf-8") as handle:
+                          handle.write(message + "\\n")
                   continue
               script_by_app[entry["appId"]] = path
               source = entry.get("srcPath") or f"apps/{entry.get('appName')}/src"
@@ -485,6 +492,19 @@ ${authStep}
               if ! grep -q '[^[:space:]]' "$SCRIPT_PATH"; then
                 echo "Refusing to push an empty load script: $SCRIPT_PATH"
                 exit 1
+              fi
+              LAST_DEPLOY="$(cat /tmp/qlik-last-deploy.txt 2>/dev/null || true)"
+              if [ -n "$LAST_DEPLOY" ] && git cat-file -e "$LAST_DEPLOY:$SCRIPT_PATH" 2>/dev/null; then
+                if CLOUD_SCRIPT="$(./qlik app script get --app "$APP_ID" </dev/null 2>/dev/null)"; then
+                  LAST_SCRIPT="$(git show "$LAST_DEPLOY:$SCRIPT_PATH")"
+                  if [ "$(printf '%s' "$CLOUD_SCRIPT" | tr -d '\\r')" != "$(printf '%s' "$LAST_SCRIPT" | tr -d '\\r')" ]; then
+                    MESSAGE="The load script of \${APP_NAME} in Qlik Cloud was edited after the last deploy. Git replaced that edit."
+                    echo "::warning::$MESSAGE"
+                    if [ -n "\${GITHUB_STEP_SUMMARY:-}" ]; then
+                      printf '%s\\n' "$MESSAGE" >> "$GITHUB_STEP_SUMMARY"
+                    fi
+                  fi
+                fi
               fi
               echo "Pushing load script $SCRIPT_PATH. It takes effect at the next reload."
               ./qlik app script set "$SCRIPT_PATH" --app "$APP_ID" </dev/null

@@ -75,12 +75,20 @@ describe.skipIf(process.platform === "win32")("generated deploy workflow, execut
             deployScript: true,
           },
           { appId: "off-1", appName: "Off", srcPath: "apps/Off/src", scriptPath: "qlik cloud/Off.app.qvs" },
+          {
+            appId: "skip-1",
+            appName: "Skip",
+            srcPath: "apps/Skip/src",
+            scriptPath: "qlik cloud/Skip.app.qvs",
+            deployScript: false,
+          },
           { appId: "prod-1", appName: "Sales", srcPath: "apps/Sales (prod)/src" },
         ],
       }),
     );
     await write("qlik cloud/Lager.app.qvs", "LOAD 1;\n");
     await write("qlik cloud/Off.app.qvs", "LOAD 1;\n");
+    await write("qlik cloud/Skip.app.qvs", "LOAD 1;\n");
     await write("qlik", FAKE_QLIK);
     await chmod(join(repo, "qlik"), 0o755);
     git("init", "-q");
@@ -90,6 +98,7 @@ describe.skipIf(process.platform === "win32")("generated deploy workflow, execut
     await write("apps/Sales (prod)/src/measures.json", "[2]\n");
     await write("qlik cloud/Lager.app.qvs", "LOAD 2;\n");
     await write("qlik cloud/Off.app.qvs", "LOAD 2;\n");
+    await write("qlik cloud/Skip.app.qvs", "LOAD 2;\n");
     git("commit", "-qam", "two");
 
     const log = join(root, "qlik.log");
@@ -110,9 +119,130 @@ describe.skipIf(process.platform === "win32")("generated deploy workflow, execut
     expect(calls).toContain("app publish create app-f --spaceId space-9 --json");
     expect(calls).not.toContain("publish update");
     expect(calls).toContain("app script set qlik cloud/Lager.app.qvs --app script-1");
+    expect(calls).toContain("app script set qlik cloud/Off.app.qvs --app off-1");
     expect(calls).not.toContain("app build --app script-1");
-    expect(calls).not.toContain("off-1");
+    expect(calls).not.toContain("skip-1");
     expect(calls).not.toContain("reload create");
+  });
+
+  it("warns when a changed load script is skipped because deployScript is false", async () => {
+    const root = await mkdtemp(join(tmpdir(), "hypersmith-script-skip-"));
+    temps.push(root);
+    const tmp = join(root, "tmp");
+    const repo = join(root, "repo");
+    await mkdir(tmp);
+    const write = async (path: string, text: string): Promise<void> => {
+      await mkdir(join(repo, path, ".."), { recursive: true });
+      await writeFile(join(repo, path), text);
+    };
+    const git = (...args: string[]): void => {
+      execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: repo });
+    };
+    await write(
+      ".hypersmith/manifest.json",
+      JSON.stringify({
+        apps: [
+          {
+            appId: "off-1",
+            appName: "Off",
+            srcPath: "apps/Off/src",
+            scriptPath: "qlik cloud/Off.app.qvs",
+            deployScript: false,
+          },
+        ],
+      }),
+    );
+    await write("qlik cloud/Off.app.qvs", "LOAD 1;\n");
+    git("init", "-q");
+    git("add", "-A");
+    git("commit", "-qm", "one");
+    await write("qlik cloud/Off.app.qvs", "LOAD 2;\n");
+    git("commit", "-qam", "two");
+    const summary = join(root, "summary.md");
+    await writeFile(summary, "");
+    await writeFile(join(tmp, "qlik-last-deploy.txt"), "");
+    let output = "";
+    for (const name of ["Detect changed apps", "Resolve app ids"]) {
+      output += execFileSync("bash", ["-c", stepScript(name, tmp)], {
+        cwd: repo,
+        encoding: "utf8",
+        env: { ...process.env, GITHUB_STEP_SUMMARY: summary, GITHUB_OUTPUT: join(root, "out"), TMPDIR: tmp },
+      });
+    }
+    expect(output).toContain(
+      "::warning::Not deploying the load script for Off. deployScript is false for that app or in defaults.",
+    );
+    expect(await readFile(summary, "utf8")).toContain(
+      "Not deploying the load script for Off. deployScript is false for that app or in defaults.",
+    );
+  });
+
+  it("warns and still deploys when the cloud script changed since the last deploy", async () => {
+    const root = await mkdtemp(join(tmpdir(), "hypersmith-script-overwrite-"));
+    temps.push(root);
+    const tmp = join(root, "tmp");
+    const repo = join(root, "repo");
+    await mkdir(tmp);
+    const write = async (path: string, text: string): Promise<void> => {
+      await mkdir(join(repo, path, ".."), { recursive: true });
+      await writeFile(join(repo, path), text);
+    };
+    const git = (...args: string[]): string =>
+      execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
+        cwd: repo,
+        encoding: "utf8",
+      }).trim();
+    await write(
+      ".hypersmith/manifest.json",
+      JSON.stringify({
+        apps: [{ appId: "sales-1", appName: "Sales", srcPath: "apps/Sales/src", scriptPath: "qlik cloud/Sales.app.qvs" }],
+      }),
+    );
+    await write("qlik cloud/Sales.app.qvs", "LOAD 1;\n");
+    await write(
+      "qlik",
+      `#!/usr/bin/env bash
+echo "$*" >> "$QLIK_LOG"
+if [ "$1" = "app" ] && [ "$2" = "script" ] && [ "$3" = "get" ]; then
+  printf 'LOAD cloud;\\n'
+  exit 0
+fi
+echo '{"data":[]}'
+`,
+    );
+    await chmod(join(repo, "qlik"), 0o755);
+    git("init", "-q");
+    git("add", "-A");
+    git("commit", "-qm", "one");
+    const last = git("rev-parse", "HEAD");
+    await write("qlik cloud/Sales.app.qvs", "LOAD 2;\n");
+    git("commit", "-qam", "two");
+    await writeFile(join(tmp, "qlik-last-deploy.txt"), `${last}\n`);
+    const summary = join(root, "summary.md");
+    await writeFile(summary, "");
+    const log = join(root, "qlik.log");
+    let output = "";
+    for (const name of ["Detect changed apps", "Resolve app ids", "Safe Build changed apps"]) {
+      output += execFileSync("bash", ["-c", stepScript(name, tmp)], {
+        cwd: repo,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          PATH: `${repo}:${process.env.PATH}`,
+          QLIK_LOG: log,
+          GITHUB_OUTPUT: join(root, "out"),
+          GITHUB_STEP_SUMMARY: summary,
+          TMPDIR: tmp,
+        },
+      });
+    }
+    expect(output).toContain(
+      "::warning::The load script of Sales in Qlik Cloud was edited after the last deploy. Git replaced that edit.",
+    );
+    expect(await readFile(summary, "utf8")).toContain(
+      "The load script of Sales in Qlik Cloud was edited after the last deploy. Git replaced that edit.",
+    );
+    expect(await readFile(log, "utf8")).toContain("app script set qlik cloud/Sales.app.qvs --app sales-1");
   });
 
   async function runStep(name: string, files: Record<string, string>): Promise<string> {

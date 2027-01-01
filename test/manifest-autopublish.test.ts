@@ -2,10 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  readForgeManifest,
-  upsertDownloadedApp,
-} from "../src/core/layout/manifest";
+import { readForgeManifest, upsertDownloadedApp } from "../src/core/layout/manifest";
 
 const temps: string[] = [];
 
@@ -32,7 +29,7 @@ describe("manifest autoPublish", () => {
     const manifest = JSON.parse(
       await readFile(join(root, ".hypersmith", "manifest.json"), "utf8"),
     ) as { defaults: { autoPublish: boolean } };
-    expect(manifest.defaults).toEqual({ autoPublish: false });
+    expect(manifest.defaults).toEqual({ autoPublish: false, deployScript: true });
   });
 
   it("preserves autoPublish, publishedAppId, targetSpaceId, and defaults across updates", async () => {
@@ -69,7 +66,7 @@ describe("manifest autoPublish", () => {
     });
 
     const manifest = await readForgeManifest(root);
-    expect(manifest.defaults).toEqual({ autoPublish: true });
+    expect(manifest.defaults).toEqual({ autoPublish: true, deployScript: true });
     expect(manifest.apps[0]).toMatchObject({
       appId: "app-1",
       appName: "Sales",
@@ -79,5 +76,15 @@ describe("manifest autoPublish", () => {
       publishedAppId: "published-1",
       targetSpaceId: "managed-1",
     });
+  });
+
+  it("treats a missing deployScript key as deploy", async () => {
+    const root = await tempWorkspace();
+    await mkdir(join(root, ".hypersmith"), { recursive: true });
+    await writeFile(
+      join(root, ".hypersmith", "manifest.json"),
+      JSON.stringify({ version: 1, defaults: { autoPublish: false }, apps: [] }),
+    );
+    expect((await readForgeManifest(root)).defaults.deployScript).toBe(true);
   });
 });

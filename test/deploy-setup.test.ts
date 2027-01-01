@@ -172,22 +172,20 @@ describe("planning the GitHub setup", () => {
       existingClient: undefined,
       warnings: [],
       spaces: [
-        { name: "Sales dev", roles: ["producer"] },
+        { name: "Sales dev", roles: ["producer", "codeveloper"] },
         { name: "Sales prod", roles: ["publisher"] },
       ],
     });
     expect(changes(cli)).toEqual([]);
 
-    await addApps({ deployScript: true });
-    expect((await planDeploySetup(cli, root, fakeGitHub().gh)).spaces).toMatchObject([
-      { roles: ["producer", "codeveloper"] },
-    ]);
+    await addApps({ deployScript: false });
+    expect((await planDeploySetup(cli, root, fakeGitHub().gh)).spaces).toMatchObject([{ roles: ["producer"] }]);
   });
 
   it("lets the person choose spaces when no apps are downloaded yet", async () => {
     const plan = await planDeploySetup(tenantCli(), root, fakeGitHub().gh);
     expect(plan.choices).toEqual([
-      { id: "shared", name: "Sales dev", roles: ["producer"] },
+      { id: "shared", name: "Sales dev", roles: ["producer", "codeveloper"] },
       { id: "managed", name: "Sales prod", roles: ["publisher"] },
     ]);
     expect(plan.warnings).toHaveLength(1);
