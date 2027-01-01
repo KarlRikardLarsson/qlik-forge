@@ -51,6 +51,16 @@ export default tseslint.config(
     },
   },
   {
+    files: ["test/fixtures/**/*.cjs"],
+    languageOptions: {
+      sourceType: "commonjs",
+      globals: {
+        Buffer: "readonly",
+        module: "readonly",
+      },
+    },
+  },
+  {
     ignores: ["out/**", "dist/**", "node_modules/**", "*.vsix"],
   },
 );

@@ -13,12 +13,7 @@ import {
   plausibleQlikApiKey,
   readStoredApiKey,
 } from "../src/core/context/apiKey";
-
-function jwt(exp: number, aud?: string): string {
-  const header = Buffer.from(JSON.stringify({ alg: "none", typ: "JWT" })).toString("base64url");
-  const payload = Buffer.from(JSON.stringify({ exp, sub: "user-1", ...(aud ? { aud } : {}) })).toString("base64url");
-  return `${header}.${payload}.sig`;
-}
+import { QLIK_API_KEY_PAYLOAD, qlikApiKeyJwt } from "./fixtures/qlikApiKey.cjs";
 
 describe("Qlik API keys", () => {
   it("opens the tenant profile API keys page", () => {
@@ -26,34 +21,42 @@ describe("Qlik API keys", () => {
   });
 
   it("recognises a Qlik API key JWT on the clipboard", () => {
-    const key = jwt(2_000_000_000);
+    const key = qlikApiKeyJwt();
     expect(looksLikeQlikApiKey(key)).toBe(true);
     expect(apiKeyFromText(`  ${key}  `)).toBe(key);
     expect(looksLikeQlikApiKey("admin-key")).toBe(false);
     expect(apiKeyFromText("not a key")).toBeUndefined();
   });
 
-  it("accepts a tenant API key and rejects other clipboard text", () => {
-    const tenant = "https://tenant.example";
-    const key = jwt(2_000_000_000);
-    const otherTenant = jwt(2_000_000_000, "https://other.example");
-    const matching = jwt(2_000_000_000, "https://tenant.example/api");
-    expect(plausibleQlikApiKey(`  ${key}  `, tenant)).toBe(key);
-    expect(plausibleQlikApiKey(matching, tenant)).toBe(matching);
-    expect(plausibleQlikApiKey(otherTenant, tenant)).toBeUndefined();
-    expect(plausibleQlikApiKey("admin-key", tenant)).toBeUndefined();
-    expect(plausibleQlikApiKey("eyJhbGciOiJub25lIn0.e30.sig", tenant)).toBeUndefined();
+  it("accepts a real Qlik API key payload and rejects other clipboard text", () => {
+    const key = qlikApiKeyJwt();
+    const withoutAudience = qlikApiKeyJwt({ aud: undefined });
+    const withoutExpiry = qlikApiKeyJwt({ exp: undefined });
+    expect(QLIK_API_KEY_PAYLOAD).toEqual({
+      aud: "qlik.api",
+      iss: "qlik.api/api-keys",
+      sub: "user-1",
+      subType: "user",
+      tenantId: "tenant-1",
+      jti: "key-1",
+      exp: 2_000_000_000,
+    });
+    expect(plausibleQlikApiKey(`  ${key}  `)).toBe(key);
+    expect(plausibleQlikApiKey(withoutAudience)).toBe(withoutAudience);
+    expect(plausibleQlikApiKey(withoutExpiry)).toBe(withoutExpiry);
+    expect(plausibleQlikApiKey("admin-key")).toBeUndefined();
+    expect(plausibleQlikApiKey("eyJhbGciOiJub25lIn0.not-json.sig")).toBeUndefined();
   });
 
   it("reads the expiry from the JWT without verifying it", () => {
-    const expires = jwtExpiry(jwt(1_800_000_000));
+    const expires = jwtExpiry(qlikApiKeyJwt({ exp: 1_800_000_000 }));
     expect(expires?.toISOString()).toBe(new Date(1_800_000_000 * 1000).toISOString());
     expect(daysUntil(new Date("2026-01-08T00:00:00Z"), new Date("2026-01-01T00:00:00Z"))).toBe(7);
     expect(jwtExpiry("not-a-jwt")).toBeUndefined();
   });
 
   it("reads the stored key from qlik-cli contexts.yml and never needs another store", async () => {
-    const key = jwt(1_900_000_000);
+    const key = qlikApiKeyJwt({ exp: 1_900_000_000 });
     const yaml = `current-context: demo
 contexts:
     demo:
