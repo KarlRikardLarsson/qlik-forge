@@ -27,7 +27,7 @@ import { downloadAllDataProducts, downloadDataProduct } from "../core/dataProduc
 import { DataProductsUnlicensedError, InvalidJsonError } from "../core/errors";
 import { inspectUnbuiltApp } from "../core/inspect/reader";
 import { resolveDownloadPaths } from "../core/layout/manifest";
-import { toPosixPath } from "../core/layout/paths";
+import { findWorkspaceRoot, toPosixPath } from "../core/layout/paths";
 import type { BatchSummary, CliExecutor } from "../core/types";
 import { resolveSandboxApp, testInPersonalSandbox } from "../core/sandbox/personal";
 import { formatInitSummary, initVerifyConfig } from "../core/verify/init";
@@ -88,25 +88,79 @@ const COMMANDS: Record<string, (context: Context) => Promise<Outcome>> = {
 
 export async function executeCommand(parsed: ParsedCliArgs, runtime: CommandRuntime): Promise<CommandResult> {
   const { command = "(none)", subcommand } = parsed;
+  const workspaceRoot = findWorkspaceRoot(resolve(parsed.cwd ?? process.cwd()));
+  const cli = await bindCli(runtime.cli, workspaceRoot, command === "contexts" && subcommand === "ls");
+  if (command === "qlik") {
+    return runQlik(cli, parsed.qlikArgs ?? []);
+  }
   if (!Object.hasOwn(COMMANDS, command)) {
     throw new UsageError(`Unknown command: ${command}`);
   }
-  const workspaceRoot = resolve(parsed.cwd ?? process.cwd());
-  const binding = await readFolderTenant(workspaceRoot);
-  const contexts = binding ? await listContexts(runtime.cli).catch(() => []) : [];
-  const matched = binding ? resolveFolderContext(binding, contexts) : undefined;
-  if (binding && !matched && command !== "contexts") {
-    throw new UsageError(
-      `This folder is bound to ${binding.tenantUrl}, and context ${binding.context} is not on this computer. Connect that tenant, then run the command again.`,
-    );
-  }
   const outcome = await COMMANDS[command]({
     ...runtime,
-    cli: matched ? pinContext(runtime.cli, matched.name) : runtime.cli,
+    cli,
     parsed,
     workspaceRoot,
   });
   return { command: [command, subcommand].filter(Boolean).join(" "), ...outcome };
+}
+
+const MISSING_CONTEXT =
+  "Open this folder in VS Code and run Hypersmith: Connect Tenant.";
+
+/** Pin the folder tenant. A bound folder never falls back to the global context. */
+async function bindCli(cli: CliExecutor, workspaceRoot: string, allowUnboundList: boolean): Promise<CliExecutor> {
+  const binding = await readFolderTenant(workspaceRoot);
+  if (!binding) {
+    return cli;
+  }
+  const contexts = await listContexts(cli).catch(() => []);
+  const matched = resolveFolderContext(binding, contexts);
+  if (!matched) {
+    if (allowUnboundList) {
+      return cli;
+    }
+    throw new UsageError(MISSING_CONTEXT);
+  }
+  return pinContext(cli, matched.name);
+}
+
+const CONTEXT_WRITES = new Set(["use", "create", "rm", "remove", "update", "init"]);
+
+async function runQlik(cli: CliExecutor, args: string[]): Promise<CommandResult> {
+  if (args.length === 0) {
+    throw new UsageError("qlik requires a qlik-cli command");
+  }
+  if (args[0] === "context" && CONTEXT_WRITES.has(args[1] ?? "")) {
+    throw new UsageError("Do not change qlik-cli contexts. Open this folder in VS Code and run Hypersmith: Connect Tenant.");
+  }
+  const forced = forceBoundContext(args, cli.contextName);
+  const result = await cli.run(forced);
+  return {
+    command: "qlik",
+    data: { stdout: result.stdout, stderr: result.stderr, exitCode: result.exitCode },
+    human: result.exitCode === 0 ? result.stdout : `${result.stdout}${result.stderr}`,
+    exitCode: result.exitCode === 0 ? undefined : result.exitCode,
+    ...(result.exitCode === 0
+      ? {}
+      : { failure: { code: "QLIK_FAILED", message: (result.stderr || result.stdout || "qlik-cli failed").trim() } }),
+  };
+}
+
+/** A bound folder always names its own context. A caller cannot point the command at another one. */
+function forceBoundContext(args: string[], contextName: string | undefined): string[] {
+  if (!contextName || args[0] === "context" || args[0] === "version") {
+    return args;
+  }
+  const kept: string[] = [];
+  for (let index = 0; index < args.length; index += 1) {
+    if (args[index] === "--context") {
+      index += 1;
+      continue;
+    }
+    kept.push(args[index]!);
+  }
+  return [...kept, "--context", contextName];
 }
 
 /** The first argument of a command that needs one. */
