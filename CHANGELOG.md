@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.29.0
+
+- After a successful **Push Load Script**, offer **Create GitHub Integration**. Once a tenant is connected, that command stays in the Spaces & Apps menu even before the first build. ([#22](https://github.com/KarlRikardLarsson/qlik-forge/pull/22))
+- **Create GitHub Integration** commits and pushes the deploy workflow. If `main` cannot be updated, it opens a pull request. A missing `workflow` scope is refreshed before the push, and a refused push offers **Fix GitHub Permission**. The result is one summary with **Open in GitHub**, and the secrets page is not opened. ([#23](https://github.com/KarlRikardLarsson/qlik-forge/pull/23))
+- Changed load scripts deploy unless `deployScript` is `false`. A missing key deploys the script. If the script in Qlik differs from the last deployed version, the run warns that the cloud edit was overwritten and still deploys. An opted-out app is skipped with a warning that names the app. ([#24](https://github.com/KarlRikardLarsson/qlik-forge/pull/24))
+- A folder stores its tenant URL and context name in `.hypersmith/tenant.json`. Calls from that folder pass `--context`, so another window can stay on a different customer. A clone whose context is missing opens **Connect Tenant** with the tenant already known and asks only for a key. ([#25](https://github.com/KarlRikardLarsson/qlik-forge/pull/25))
+
 ## 0.28.1
 
 - Connect Tenant and clipboard pickup accept a real Qlik API key. Real keys carry audience `qlik.api`, not the tenant host, and a missing expiry is left to the expiry reminder. ([#20](https://github.com/KarlRikardLarsson/qlik-forge/pull/20))
