@@ -335,7 +335,7 @@
         },
         {
           "command": "hypersmith.generateGitHubDeployWorkflow",
-          "when": "view == hypersmith.spacesApps && hypersmith.hasBuilt",
+          "when": "view == hypersmith.spacesApps && !hypersmith.cliMissing && !hypersmith.noContexts",
           "group": "1_create@4"
         },
         {

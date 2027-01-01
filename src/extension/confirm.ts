@@ -100,24 +100,24 @@ export async function confirmAndBuild(session: Session, target: PushTarget): Pro
   return built === true;
 }
 
-export async function confirmAndPushScript(session: Session, target: PushTarget): Promise<void> {
+export async function confirmAndPushScript(session: Session, target: PushTarget): Promise<boolean> {
   const { app, request } = target;
   if (vscode.workspace.textDocuments.some((doc) => doc.isDirty && doc.uri.fsPath === request.scriptPath)) {
     session.showError(new Error("Save the load script before you push it."));
-    return;
+    return false;
   }
   const tenant = await readTenantName(session);
   const comparison = await run(session, `Checking the load script of ${app.name}`, () =>
     compareScriptWithCloud(session.cli(), request),
   );
   if (!comparison) {
-    return;
+    return false;
   }
   const [change] = comparison.changes;
   if (!change) {
     await comparison.dispose();
     void vscode.window.showInformationMessage(`The load script of ${app.name} already matches the cloud app.`);
-    return;
+    return false;
   }
   const pushLabel = change.cloudChanged ? "Overwrite Cloud Script" : "Push";
   const warning = change.cloudChanged
@@ -134,18 +134,18 @@ export async function confirmAndPushScript(session: Session, target: PushTarget)
   );
   if (choice === "Review Changes") {
     await reviewChanges(app.name, request, comparison);
-    return;
+    return false;
   }
   await comparison.dispose();
   if (choice !== pushLabel || !(await isStillTenant(session, tenant))) {
-    return;
+    return false;
   }
   const pushed = await run(session, `Push load script: ${app.name}`, async () => {
     await pushScript(session.cli(), request);
     return true;
   });
   if (!pushed) {
-    return;
+    return false;
   }
   const next = await vscode.window.showInformationMessage(
     `Pushed the load script to ${app.name} in ${tenant}.`,
@@ -154,6 +154,7 @@ export async function confirmAndPushScript(session: Session, target: PushTarget)
   if (next === "Reload App") {
     await vscode.commands.executeCommand("hypersmith.reloadApp", { app });
   }
+  return true;
 }
 
 export function tenantName(session: Session): string {

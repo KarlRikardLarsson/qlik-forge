@@ -568,8 +568,9 @@ export function registerCommands(
     },
     pushScript: async (source?: AppSource) => {
       const target = await pushTarget("Push Load Script", source);
-      if (target && (await confirmTenant(target.app.id))) {
-        await confirmAndPushScript(session, target);
+      if (target && (await confirmTenant(target.app.id)) && (await confirmAndPushScript(session, target))) {
+        await markBuilt();
+        void offerGitHubAfterBuild();
       }
     },
     testPersonalSandbox: async (source?: AppSource) => {
