@@ -29,6 +29,8 @@ export interface ParsedCliArgs {
   command?: string;
   subcommand?: string;
   positionals: string[];
+  /** Arguments after `hypersmith qlik`, passed through to qlik-cli. */
+  qlikArgs?: string[];
   error?: string;
 }
 
@@ -143,6 +145,10 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
       return { ...parsed, error: `Unknown flag: ${token}` };
     } else {
       words.push(token);
+      if (words.length === 1 && token === "qlik") {
+        parsed.qlikArgs = tokens.splice(0);
+        break;
+      }
     }
   }
 

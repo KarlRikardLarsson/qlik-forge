@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 export const APPS_DIR = "apps";
 export const SRC_DIR = "src";
@@ -50,6 +50,27 @@ export function dataDir(workspaceRoot: string): string {
 
 export function manifestPath(workspaceRoot: string): string {
   return join(workspaceRoot, dataDir(workspaceRoot), MANIFEST_FILE);
+}
+
+/** Walk up from a folder until the Hypersmith manifest, or a leftover tenant file, is found. */
+export function findWorkspaceRoot(start: string): string {
+  const origin = resolve(start);
+  let current = origin;
+  for (;;) {
+    if (
+      existsSync(join(current, DATA_DIR, MANIFEST_FILE)) ||
+      existsSync(join(current, LEGACY_DATA_DIR, MANIFEST_FILE)) ||
+      existsSync(join(current, DATA_DIR, "tenant.json")) ||
+      existsSync(join(current, LEGACY_DATA_DIR, "tenant.json"))
+    ) {
+      return current;
+    }
+    const parent = dirname(current);
+    if (parent === current) {
+      return origin;
+    }
+    current = parent;
+  }
 }
 
 export function toPosixPath(value: string): string {
