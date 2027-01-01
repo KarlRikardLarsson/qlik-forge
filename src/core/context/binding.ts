@@ -40,6 +40,8 @@ export async function writeFolderTenant(workspaceRoot: string, binding: FolderTe
   const manifest = await readForgeManifest(workspaceRoot);
   await writeForgeManifest(workspaceRoot, { ...manifest, tenant });
   await removeLegacyTenantFile(workspaceRoot);
+  const { refreshAgentsIfInstalled } = await import("../agents/setup.js");
+  await refreshAgentsIfInstalled(workspaceRoot);
 }
 
 /**
