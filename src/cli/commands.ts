@@ -35,6 +35,11 @@ import { verifySandboxData } from "../core/verify/sandboxVerify";
 import type { VerifyDataReport } from "../core/verify/summary";
 import { formatWorkspace } from "../core/unbuild/format";
 import { cleanUnbuild } from "../core/unbuild/pipeline";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { gitHubApi } from "../core/gitops/githubApi";
+import { sendForReview } from "../core/review/send";
+import { appHasLocalChanges, readGitHubRepoName, readOpenReviewUrl, readPublishFailure } from "../core/review/status";
 import { defaultGitRunner, type GitRunner } from "../core/unbuild/gitCheck";
 import type { ParsedCliArgs } from "./args";
 import { UsageError } from "./errors";
@@ -84,6 +89,8 @@ const COMMANDS: Record<string, (context: Context) => Promise<Outcome>> = {
   "data-products": runDataProducts,
   sandbox: runSandbox,
   "verify-data": runVerifyData,
+  review: runReview,
+  status: runStatus,
 };
 
 export async function executeCommand(parsed: ParsedCliArgs, runtime: CommandRuntime): Promise<CommandResult> {
@@ -537,6 +544,57 @@ async function runVerifyData({ parsed, cli, workspaceRoot }: Context): Promise<O
           failure: { code: "VERIFY_FAILED", message: summaryMessage },
         }),
   };
+}
+
+const execFileAsync = promisify(execFile);
+
+async function cliGitHubToken(): Promise<string> {
+  const fromEnv = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
+  if (fromEnv) {
+    return fromEnv;
+  }
+  try {
+    const { stdout } = await execFileAsync("gh", ["auth", "token"], {
+      timeout: 10_000,
+      windowsHide: true,
+      env: { ...process.env, GH_PROMPT_DISABLED: "1" },
+    });
+    if (stdout.trim()) {
+      return stdout.trim();
+    }
+  } catch {
+    // The command below reports the missing sign-in.
+  }
+  throw new UsageError("Sign in to GitHub before sending changes for review.");
+}
+
+async function runReview({ workspaceRoot, git }: Context): Promise<Outcome> {
+  const token = await cliGitHubToken();
+  const sent = await sendForReview({ root: workspaceRoot, token, api: gitHubApi(token), git });
+  return { data: sent, human: `Sent for review. ${sent.url}\n` };
+}
+
+async function runStatus({ workspaceRoot, git }: Context): Promise<Outcome> {
+  const runner = git ?? defaultGitRunner;
+  const repo = await readGitHubRepoName(workspaceRoot, runner);
+  const draft = await appHasLocalChanges(workspaceRoot, ["apps", "qlik cloud"], runner);
+  let status = draft ? "Draft" : "Published";
+  let url: string | undefined;
+  if (repo) {
+    const token = await cliGitHubToken().catch(() => undefined);
+    if (token) {
+      const api = gitHubApi(token);
+      const branch = (await runner(["branch", "--show-current"], workspaceRoot)).stdout.trim();
+      url = branch ? await readOpenReviewUrl(repo, branch, api).catch(() => undefined) : undefined;
+      if (url) {
+        status = "In review";
+      } else if (await readPublishFailure(repo, api).catch(() => undefined)) {
+        status = "Failed";
+      }
+    }
+  }
+  const data = { status, ...(url ? { url } : {}), ...(repo ? { github: repo } : {}) };
+  return { data, human: `${status}${url ? ` ${url}` : ""}\n` };
 }
 
 async function runVerifyDataInit({ parsed, cli, workspaceRoot }: Context): Promise<Outcome> {

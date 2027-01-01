@@ -12,3 +12,4 @@
 | [Command line](command-line.md) | `cli` |
 | [Verify data](verify-data.md) | `verify-data` |
 | [First run](first-run.md) | `first-run` |
+| [Colleague review](colleague-review.md) | `colleague` |

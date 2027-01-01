@@ -33,8 +33,41 @@ export async function appHasLocalChanges(
 }
 
 export function statusLabel(record: ReviewRecord): string {
-  if (record.status === "In review" && record.url) {
-    return `In review`;
-  }
   return record.status;
+}
+
+/** The open review for this branch, if GitHub has one. */
+export async function readOpenReviewUrl(
+  repo: string,
+  branch: string,
+  api: (method: string, path: string) => Promise<{ status: number; json: unknown }>,
+): Promise<string | undefined> {
+  const owner = repo.split("/")[0] ?? "";
+  const listed = await api("GET", `/repos/${repo}/pulls?state=open&head=${encodeURIComponent(`${owner}:${branch}`)}`);
+  const pull = Array.isArray(listed.json) ? listed.json[0] : undefined;
+  return pull && typeof pull === "object" && "html_url" in pull && typeof pull.html_url === "string"
+    ? pull.html_url
+    : undefined;
+}
+
+/** Failed when the latest finished publish on the default line did not succeed. */
+export async function readPublishFailure(
+  repo: string,
+  api: (method: string, path: string) => Promise<{ status: number; json: unknown }>,
+): Promise<string | undefined> {
+  const listed = await api("GET", `/repos/${repo}/actions/runs?branch=main&per_page=1`);
+  const runs =
+    listed.json && typeof listed.json === "object" && "workflow_runs" in listed.json && Array.isArray(listed.json.workflow_runs)
+      ? listed.json.workflow_runs
+      : [];
+  const latest = runs[0];
+  if (!latest || typeof latest !== "object") {
+    return undefined;
+  }
+  const conclusion = "conclusion" in latest ? latest.conclusion : undefined;
+  const status = "status" in latest ? latest.status : undefined;
+  if (status === "completed" && conclusion && conclusion !== "success") {
+    return "Publishing failed. Open GitHub to see why, then try again.";
+  }
+  return undefined;
 }

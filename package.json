@@ -176,6 +176,18 @@
         "icon": "$(github)"
       },
       {
+        "command": "hypersmith.sendForReview",
+        "title": "Send for review",
+        "category": "Hypersmith",
+        "icon": "$(git-pull-request)"
+      },
+      {
+        "command": "hypersmith.approveAndPublish",
+        "title": "Approve & publish",
+        "category": "Hypersmith",
+        "icon": "$(check)"
+      },
+      {
         "command": "hypersmith.cleanUnbuild",
         "title": "Download App",
         "category": "Hypersmith",
@@ -439,6 +451,11 @@
           "group": "inline@3"
         },
         {
+          "command": "hypersmith.sendForReview",
+          "when": "view == hypersmith.spacesApps && viewItem =~ /^downloadedApp/ && hypersmith.githubConnected",
+          "group": "inline@4"
+        },
+        {
           "command": "hypersmith.signInQlik",
           "when": "view == hypersmith.spacesApps && viewItem == connectionQlik",
           "group": "inline"
@@ -489,9 +506,19 @@
           "group": "2_push@2"
         },
         {
+          "command": "hypersmith.sendForReview",
+          "when": "view == hypersmith.spacesApps && viewItem =~ /^downloadedApp/ && hypersmith.githubConnected",
+          "group": "2_push@3"
+        },
+        {
+          "command": "hypersmith.approveAndPublish",
+          "when": "view == hypersmith.spacesApps && hypersmith.inReview",
+          "group": "2_push@4"
+        },
+        {
           "command": "hypersmith.pushScript",
           "when": "view == hypersmith.spacesApps && viewItem =~ /^downloadedApp/",
-          "group": "2_push@3"
+          "group": "2_push@5"
         },
         {
           "command": "hypersmith.testPersonalSandbox",

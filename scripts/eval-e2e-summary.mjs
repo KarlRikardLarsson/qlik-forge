@@ -9,6 +9,7 @@ export const EXPECTED_JOURNEYS = [
   "sandbox",
   "verify-data",
   "first-run",
+  "colleague",
 ];
 
 function escapeCell(value) {

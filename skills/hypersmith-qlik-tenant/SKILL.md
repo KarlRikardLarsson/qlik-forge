@@ -33,5 +33,6 @@ Then tell the user: "Open this folder in VS Code and run **Hypersmith: Connect T
 
 ## Changes go through git
 - GitHub is the source of truth. Edit files in the repo, commit on a branch, and open a PR.
+- `hypersmith review` sends the changed files for review. `hypersmith status` shows Draft, In review, Published, or Failed.
 - When a PR merges to `main`, the deploy workflow publishes measures and load scripts.
 - Reading from the tenant is fine. Don't edit apps directly in the cloud when the change belongs in git.
