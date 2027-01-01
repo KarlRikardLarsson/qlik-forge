@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.28.1
+
+- Connect Tenant and clipboard pickup accept a real Qlik API key. Real keys carry audience `qlik.api`, not the tenant host, and a missing expiry is left to the expiry reminder. ([#20](https://github.com/KarlRikardLarsson/qlik-forge/pull/20))
+
 ## 0.28.0
 
 - Keep the first run to one hint at a time: **Install qlik-cli** is the missing-CLI action, the Spaces menu stays short until the first Safe Build, a copied API key is used from the key prompt, and GitHub setup waits until after that first build. ([#15](https://github.com/KarlRikardLarsson/qlik-forge/pull/15))
