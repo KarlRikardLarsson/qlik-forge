@@ -57,7 +57,7 @@ You need an API key of your own for your Qlik Cloud tenant. Hypersmith can insta
 2. Click **Get started**. If qlik-cli is missing, install it. Then enter the tenant URL. Hypersmith opens the tenant's API keys page. Generate a key, choose the longest expiry (at least 90 days), copy it, and choose **Use copied key**. See [Create a context](#create-a-context).
 3. Click **Download** on an app, edit the opened `measures.json`, then click **Safe Build**. You see your changes and confirm them before anything is sent.
 
-A tenant admin can set up GitHub deploy after the first download. See [Deploy with GitHub Actions](docs/deploy.md). To check data on pull requests, run **Set Up Data Checks**. If you changed the load script, right-click the app and choose **Push Load Script**, then **Reload App**. The **Get started with Hypersmith** walkthrough lists the same three steps.
+A tenant admin can set up GitHub deploy after the first download. GitHub deploys changed load scripts by default. Set `"deployScript": false` in `.hypersmith/manifest.json` to leave an app's script alone. See [Deploy with GitHub Actions](docs/deploy.md). To check data on pull requests, run **Set Up Data Checks**. If you changed the load script, right-click the app and choose **Push Load Script**, then **Reload App**. The **Get started with Hypersmith** walkthrough lists the same three steps.
 
 ### Create a context
 

@@ -15,6 +15,7 @@ import { downloadedAppsFromResourceMap, readResourceMap } from "./resourceMap";
 
 const DEFAULT_MANIFEST_DEFAULTS: ForgeManifestDefaults = {
   autoPublish: false,
+  deployScript: true,
 };
 
 export interface ForgeManifest {
@@ -39,7 +40,7 @@ export async function readForgeManifest(workspaceRoot: string): Promise<ForgeMan
       version: 1,
       defaults: {
         autoPublish: readBoolean(defaultsRecord, ["autoPublish"]) ?? false,
-        deployScript: readBoolean(defaultsRecord, ["deployScript"]),
+        deployScript: readBoolean(defaultsRecord, ["deployScript"]) ?? true,
       },
       apps,
     };

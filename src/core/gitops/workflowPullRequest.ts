@@ -98,7 +98,7 @@ function pullRequestBody(extraFiles: WorkflowPullRequestFile[]): string {
 **Merging this deploys nothing by itself.** After it is merged:
 
 - Every pull request to \`main\` is checked for broken references and other problems in the apps.${verifyLine}- Every push to \`main\`, including a merge, sends the measures, dimensions, sheets, and other objects that changed under \`apps/\` to the app in Qlik Cloud.
-- Load scripts are sent only for apps with \`deployScript\` set to \`true\` in \`.hypersmith/manifest.json\`.
+- Load scripts are sent unless \`deployScript\` is \`false\` for the app or in the defaults of \`.hypersmith/manifest.json\`.
 - Apps are published only when \`autoPublish\` is \`true\` there.
 - Apps are not reloaded.
 

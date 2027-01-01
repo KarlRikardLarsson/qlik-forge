@@ -27,7 +27,7 @@ Use Node.js 20 or newer.
 - Keep download output in `apps/<App name>/src/` and `qlik cloud/<App name>.app.qvs`. Never leave `script.qvs`, `script.txt`, `variables.json`, or `variable.json` in `src/`.
 - Read `resource-map.json` when present. Do not rewrite Qlik Code fields.
 - Preserve `.hypersmith/manifest.json` `defaults` and per-app `autoPublish`, `deployScript`, `publishedAppId`, `targetSpaceId`, `sandboxAppId`, and `sandboxAppName` when refreshing downloaded apps.
-- Personal sandbox builds may run `qlik app script set` only against `sandboxAppId`. Safe Build never touches the load script. Only Push Load Script, after a comparison and confirmation (or `--force`), and a deploy workflow with `deployScript` set to `true` may write it to a development app.
+- Personal sandbox builds may run `qlik app script set` only against `sandboxAppId`. Safe Build never touches the load script. Only Push Load Script, after a comparison and confirmation (or `--force`), and the deploy workflow may write it to a development app. The workflow skips a script only when `deployScript` is `false`.
 - Abort if `sandboxAppId` is not verified as a personal-space app from `qlik app get` attributes, `resourceAttributes`, and space metadata. GitHub Actions must keep using `appId`, never `sandboxAppId`.
 - Never log API keys, OAuth client secrets, or unredacted `qlik context create` arguments.
 - The GitHub deploy setup, also in Create Both, creates access to a tenant, so it needs a person's confirmation in the extension. Do not add it to the `hypersmith` CLI. Pass the client secret to `gh` through stdin only, and never include qlik-cli stdout in an error from a command that returns a secret.

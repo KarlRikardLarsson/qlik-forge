@@ -23,7 +23,7 @@ If something else is missing, the command says what, and offers one next action:
 | Space | Role for the client |
 | --- | --- |
 | Shared space of each downloaded app | Can edit |
-| The same space, when `deployScript` is `true` | Can edit data in applications |
+| The same space, unless `deployScript` is `false` | Can edit data in applications |
 | Managed space, when `autoPublish` is `true` | Can publish |
 
 The client's user also takes one Professional license. Qlik Cloud assigns it automatically when one is free and dynamic assignment is on. Otherwise, the command says what to do. It only reads the licenses, and never assigns or removes one. If a deploy fails with `403 Forbidden`, check the space role and the license.
@@ -72,7 +72,7 @@ Publishing to a managed space is opt-in and runs only after a successful Safe Bu
 ```json
 {
   "version": 1,
-  "defaults": { "autoPublish": false, "deployScript": false },
+  "defaults": { "autoPublish": false, "deployScript": true },
   "apps": [
     {
       "appId": "dev-app-id",
@@ -93,7 +93,8 @@ Publishing to a managed space is opt-in and runs only after a successful Safe Bu
 - When effective `autoPublish` is `true` and `publishedAppId` is set, the workflow runs `qlik app publish update <appId> --targetId <publishedAppId>`.
 - When effective `autoPublish` is `true` and only `targetSpaceId` is set, the workflow runs `qlik app publish create <appId> --spaceId <targetSpaceId>` for a first publish. After that, set `publishedAppId` so later merges republish the same managed-space app.
 - If `autoPublish` is `true` and neither `publishedAppId` nor `targetSpaceId` is set, the deploy step fails and names the missing manifest fields.
-- Load scripts are deployed only when `deployScript` is `true` for the app, or in `defaults` when the app does not set it. The workflow then runs `qlik app script set` for changed files under `qlik cloud/`. It does not reload the app, and it does not check whether the script changed in the cloud.
+- `defaults.deployScript` defaults to `true`. A missing `deployScript` key deploys the script. Set `"deployScript": false` on an app, or in `defaults`, to opt out.
+- Load scripts deploy by default. The workflow runs `qlik app script set` for changed files under `qlik cloud/`. Git wins, and the deploy does not stop when the cloud script changed. If the script in Qlik differs from the last deployed version, the run adds a warning and a job-summary line that the cloud edit was overwritten. An app opted out with `deployScript: false` is skipped with a warning that names the app. It does not reload the app.
 - Clean Unbuild and Update All Apps preserve existing `defaults`, `autoPublish`, `deployScript`, `publishedAppId`, `targetSpaceId`, `sandboxAppId`, and `sandboxAppName` values.
 
 ## Opt-in PR sandbox data verification

@@ -34,7 +34,10 @@ const remote = path.join(process.env.QLIK_SIM_DIR, "remote.git");
 const pointGit = (cwd, repository) => {
   if (!fs.existsSync(remote)) execFileSync("git", ["init", "--bare", "-q", remote]);
   try {
-    git(cwd, "remote", "set-url", "--push", "origin", remote);
+    const origin = git(cwd, "remote", "get-url", "origin");
+    if (origin.includes(`github.com/${repository}`)) {
+      git(cwd, "remote", "set-url", "--push", "origin", remote);
+    }
   } catch {
     // The folder may not have origin yet.
   }
