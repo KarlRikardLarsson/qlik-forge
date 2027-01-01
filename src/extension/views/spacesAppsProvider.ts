@@ -2,9 +2,18 @@ import { join } from "node:path";
 import * as vscode from "vscode";
 import { listSpacesWithApps } from "../../core/catalog";
 import { PACKAGE_ROOT } from "../../core/packageRoot";
-import { appHasLocalChanges, readGitHubRepoName, type ChangeStatus } from "../../core/review/status";
+import { gitHubApi } from "../../core/gitops/githubApi";
+import {
+  appHasLocalChanges,
+  readGitHubRepoName,
+  readOpenReviewUrl,
+  readPublishFailure,
+  type ChangeStatus,
+} from "../../core/review/status";
+import { gitHubAccessToken } from "../githubSession";
 import type { QlikApp, QlikSpace } from "../../core/types";
 import type { AppProblems } from "../checks";
+import { defaultGitRunner } from "../../core/unbuild/gitCheck";
 import { downloadedApps, localRoot } from "../paths";
 import type { Session } from "../session";
 
@@ -91,7 +100,7 @@ export class AppItem extends vscode.TreeItem {
       app.id,
       app.description,
       this.managed ? "Published app. Change it in the development app, then publish again." : "",
-      downloaded ? status : "",
+      downloaded ? (status === "Failed" ? "Failed. Publishing did not finish." : status) : "",
       found.length > 0
         ? `App checks found ${found.join(" and ")}. The Explorer shows files with errors in red.`
         : "",
@@ -164,6 +173,7 @@ export class SpacesAppsProvider implements vscode.TreeDataProvider<SpacesNode> {
         names.set(app.name, (names.get(app.name) ?? 0) + 1);
       }
       const root = localRoot();
+      const folder = await this.folderStatus();
       const rows: AppItem[] = [];
       for (const app of element.apps) {
         const local = downloaded.get(app.id);
@@ -171,6 +181,7 @@ export class SpacesAppsProvider implements vscode.TreeDataProvider<SpacesNode> {
           Boolean(local) &&
           Boolean(root) &&
           (await appHasLocalChanges(root!, [local!.srcDir, join(root!, "qlik cloud", `${app.name}.app.qvs`)]));
+        const status: ChangeStatus = local && folder !== "Published" ? folder : draft ? "Draft" : "Published";
         rows.push(
           new AppItem(
             app,
@@ -178,7 +189,7 @@ export class SpacesAppsProvider implements vscode.TreeDataProvider<SpacesNode> {
             Boolean(local),
             local && this.problems(local.srcDir),
             (names.get(app.name) ?? 0) > 1,
-            draft ? "Draft" : "Published",
+            status,
           ),
         );
       }
@@ -219,6 +230,29 @@ export class SpacesAppsProvider implements vscode.TreeDataProvider<SpacesNode> {
       await vscode.commands.executeCommand("setContext", "hypersmith.noSpaces", true);
       return connections;
     }
+  }
+
+  private async folderStatus(): Promise<ChangeStatus> {
+    const root = localRoot();
+    const repo = root ? await readGitHubRepoName(root) : undefined;
+    if (!root || !repo) {
+      await vscode.commands.executeCommand("setContext", "hypersmith.inReview", false);
+      return "Published";
+    }
+    const token = await gitHubAccessToken(false);
+    if (!token) {
+      await vscode.commands.executeCommand("setContext", "hypersmith.inReview", false);
+      return "Published";
+    }
+    const api = gitHubApi(token);
+    const branch = (await defaultGitRunner(["rev-parse", "--abbrev-ref", "HEAD"], root)).stdout.trim();
+    const review = branch ? await readOpenReviewUrl(repo, branch, api).catch(() => undefined) : undefined;
+    await vscode.commands.executeCommand("setContext", "hypersmith.inReview", Boolean(review));
+    if (review) {
+      return "In review";
+    }
+    const failed = await readPublishFailure(repo, api).catch(() => undefined);
+    return failed ? "Failed" : "Published";
   }
 
   private async connectionRows(): Promise<ConnectionItem[]> {

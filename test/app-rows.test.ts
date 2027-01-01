@@ -24,7 +24,7 @@ function row(type: string, downloaded: boolean, errors = 0, warnings = 0): AppIt
 function commands(item: AppItem, inline: boolean): string[] {
   return contributes.menus["view/item/context"]
     .filter(({ when, group }) => {
-      const [, operator, value] = /^view == hypersmith\.spacesApps && viewItem (==|=~) (.+)$/.exec(when) ?? [];
+      const [, operator, value] = /^view == hypersmith\.spacesApps && viewItem (==|=~) (\S+)/.exec(when) ?? [];
       const matches =
         operator === "=="
           ? item.contextValue === value
@@ -36,7 +36,7 @@ function commands(item: AppItem, inline: boolean): string[] {
 
 it("shows only the daily actions on an app row", () => {
   expect(commands(row("shared", false), true)).toEqual(["cleanUnbuild"]);
-  expect(commands(row("shared", true), true)).toEqual(["showInExplorer", "safeBuild"]);
+  expect(commands(row("shared", true), true)).toEqual(["showInExplorer", "safeBuild", "sendForReview"]);
   expect(commands(row("shared", true), false)).toEqual(
     expect.arrayContaining(["openInspector", "compareWithCloud", "cleanUnbuild", "pushScript", "reloadApp"]),
   );
@@ -71,7 +71,7 @@ it("shows the number of problems on the row", () => {
   expect(row("shared", true).description).toBe("Published");
   expect(row("shared", true, 2, 3).description).toBe("Published · 2 errors");
   expect(row("shared", true, 0, 1).description).toBe("Published · 1 warning");
-  expect(commands(row("shared", true, 0, 1), true)).toEqual(["showProblems", "showInExplorer", "safeBuild"]);
+  expect(commands(row("shared", true, 0, 1), true)).toEqual(["showProblems", "showInExplorer", "safeBuild", "sendForReview"]);
 });
 
 it("does not download a published copy into a folder recorded only in resource-map.json", async () => {

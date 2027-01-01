@@ -7,6 +7,9 @@ import { offerRenewOnUnauthorized, remindIfExpiring } from "./keyExpiry";
 import { disposeComparisons } from "./compare";
 import { LEGACY_SECTION, readConfig } from "./config";
 import { replaceQlikForge } from "./replaceQlikForge";
+import { readGitHubRepoName } from "../core/review/status";
+import { gitHubSignedIn } from "./githubSession";
+import { localRoot } from "./paths";
 import { Session } from "./session";
 import { DownloadsWatcher } from "./downloadsWatcher";
 import { TenantStatus } from "./tenantStatus";
@@ -37,6 +40,18 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   let refreshes = 0;
   let askedForMissingFolderTenant = false;
+  let askedForGitHubSignIn = false;
+  const offerGitHubSignIn = async (): Promise<void> => {
+    const root = localRoot();
+    if (!root || askedForGitHubSignIn || !(await readGitHubRepoName(root)) || (await gitHubSignedIn())) {
+      return;
+    }
+    askedForGitHubSignIn = true;
+    const choice = await vscode.window.showInformationMessage("Sign in to GitHub to send changes for review.", "Sign in to GitHub");
+    if (choice === "Sign in to GitHub") {
+      await vscode.commands.executeCommand("hypersmith.signInGitHub");
+    }
+  };
   const refreshAll = async (): Promise<void> => {
     refreshes += 1;
     const current = refreshes;
@@ -46,7 +61,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     await tenantStatus.update();
     if (session.needsFolderConnect() && !askedForMissingFolderTenant) {
       askedForMissingFolderTenant = true;
-      void vscode.commands.executeCommand("hypersmith.connectTenant");
+      void vscode.commands.executeCommand("hypersmith.signInQlik");
+    }
+    if (!session.needsFolderConnect() && session.folderBinding()) {
+      void offerGitHubSignIn();
     }
     if (!session.needsFolderConnect()) {
       askedForMissingFolderTenant = false;

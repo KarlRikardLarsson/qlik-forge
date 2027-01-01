@@ -22,6 +22,8 @@ Commands:
   verify-data [appIdOrName]           Reload a temporary sandbox app, check model health, anchors, and diff KPIs
   verify-data init [flags]            Scan apps for Master Measures and anchors; scaffold hypersmith.verify.json
   agents init                         Add instructions for AI agents to this repository
+  review                              Send the changed files for review
+  status                              Show whether changes are draft, in review, published, or failed
   qlik <args>                         Run qlik-cli with this folder's bound --context
 
 Global flags:

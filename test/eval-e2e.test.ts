@@ -70,7 +70,7 @@ describe("E2E eval scorecard", () => {
     expect(markdown).toContain("No `results.json` entries were produced");
   });
 
-  it("stays aligned with the 10 journeys declared in verify.mjs", async () => {
+  it("stays aligned with the journeys declared in verify.mjs", async () => {
     const { EXPECTED_JOURNEYS } = await loadSummary();
     const verifySource = await readFile(
       join(process.cwd(), ".claude/skills/verify-hypersmith/scripts/verify.mjs"),
@@ -91,7 +91,7 @@ describe("E2E eval scorecard", () => {
       });
 
     expect(declared).toEqual([...EXPECTED_JOURNEYS]);
-    expect(declared).toHaveLength(10);
+    expect(declared).toHaveLength(EXPECTED_JOURNEYS.length);
   });
 
   it("shows first-run step counts on the scorecard", async () => {

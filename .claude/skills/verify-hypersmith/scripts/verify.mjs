@@ -29,7 +29,74 @@ const { values: options, positionals } = parseArgs({
 const codeServer = process.env.CODE_SERVER ?? "code-server";
 const evidence = resolve(options.evidence);
 
-const journeys = { cli, browse, setup, connected, yourself, download, build, sandbox, "verify-data": verifyData, "first-run": firstRun };
+/** A colleague opens a configured folder, edits a measure, tests in dev, and sends the change for review. */
+async function colleague(t) {
+  const pulls = [];
+  const server = createHttpServer(async (request, response) => {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const send = (status, value) => {
+      response.writeHead(status, { "Content-Type": "application/json" });
+      response.end(JSON.stringify(value));
+    };
+    const url = request.url ?? "";
+    if (url === "/user") return send(200, { login: "acme" });
+    if (url.startsWith("/repos/acme/reports/pulls?")) return send(200, pulls);
+    if (request.method === "POST" && url === "/repos/acme/reports/pulls") {
+      const created = {
+        number: pulls.length + 1,
+        html_url: `https://github.com/acme/reports/pull/${pulls.length + 1}`,
+        title: JSON.parse(Buffer.concat(chunks).toString() || "{}").title,
+      };
+      pulls.push(created);
+      return send(201, created);
+    }
+    if (url.includes("/actions/runs")) return send(200, { workflow_runs: [] });
+    return send(404, { message: `No simulated GitHub route for ${url}` });
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  t.env.HYPERSMITH_GITHUB_API = `http://127.0.0.1:${server.address().port}`;
+  const close = t.close;
+  t.close = async () => {
+    server.closeAllConnections();
+    server.close();
+    await close();
+  };
+
+  await writeFile(join(t.sim, "github.json"), JSON.stringify({ scopes: ["repo", "workflow"], pulls: [] }));
+  assert.equal((await t.cli("unbuild", "app-stock", "--json")).code, 0);
+  const manifest = JSON.parse(await t.read(".hypersmith/manifest.json"));
+  manifest.tenant = { url: "https://demo.eu.qlikcloud.com", context: "demo" };
+  await writeFile(t.path(".hypersmith/manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
+  t.git("checkout", "-B", "main");
+  t.commit();
+  t.git("remote", "add", "origin", "https://github.com/acme/reports.git");
+  t.git("remote", "set-url", "--push", "origin", join(t.sim, "remote.git"));
+  execFileSync("git", ["init", "--bare", "-q", join(t.sim, "remote.git")]);
+  t.git("push", "-q", "origin", "HEAD:main");
+
+  await t.launch();
+  await t.row("Qlik: demo").waitFor();
+  await t.row("GitHub: acme/reports").waitFor();
+  await t.shot("connections");
+  await t.expand("Development");
+  await t.edit("apps/Stock/src/measures.json", "Sum(Amount)", "Sum(Amount) * 2");
+  await t.page.waitForTimeout(1000);
+  await t.button("Stock", "Test in dev");
+  await t.dialog("Test in dev Stock to demo?", "Build");
+  await t.notice("Tested Stock in demo");
+  await t.shot("tested");
+  await t.button("Stock", "Send for review");
+  await t.notice(/Sent for review/);
+  await t.shot("sent");
+  assert.equal(pulls.length, 1, "Send for review must open one review");
+  assert.match(pulls[0].title, /Stock/);
+  const status = await t.cli("status", "--json");
+  assert.equal(status.code, 0, status.stderr);
+  assert.equal(status.json.data.status, "In review");
+}
+
+const journeys = { cli, browse, setup, connected, yourself, download, build, sandbox, "verify-data": verifyData, "first-run": firstRun, colleague };
 const [action = "run", ...names] = positionals;
 if (action === "doctor") {
   doctor();

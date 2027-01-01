@@ -39,6 +39,8 @@ import {
 } from "./confirm";
 import { connectRepository, setUpGitHubDeploy } from "./deploySetup";
 import { gitHubAccessToken } from "./githubSession";
+import { gitHubApi } from "../core/gitops/githubApi";
+import { approveAndPublish, sendForReview } from "../core/review/send";
 import { withGitHub as withGitHubAccess } from "./gitHubAccess";
 import { InspectorPanel } from "./inspector/panel";
 import {
@@ -133,7 +135,7 @@ export function registerCommands(
     const binding = session.folderBinding();
     const request = await promptConnectTenant(
       session.contexts(),
-      CREATE_CONTEXT,
+      session.needsFolderConnect() ? "Sign in to Qlik" : CREATE_CONTEXT,
       false,
       () => Promise.resolve(true),
       session.needsFolderConnect() && binding ? { tenantUrl: binding.tenantUrl, contextName: binding.context } : undefined,
@@ -599,6 +601,46 @@ export function registerCommands(
         await run(session, `Compare with cloud: ${target.app.name}`, async () => {
           void reviewChanges(target.app.name, target.request, await compareWithCloud(session.cli(), target.request));
         });
+      }
+    },
+    sendForReview: async () => {
+      const root = workspaceRoot();
+      if (!root) {
+        return;
+      }
+      const token = await gitHubAccessToken(true);
+      if (!token) {
+        void vscode.window.showWarningMessage("Sign in to GitHub to send changes for review.");
+        return;
+      }
+      try {
+        const sent = await sendForReview({ root, token, api: gitHubApi(token) });
+        const open = "Open";
+        const choice = await vscode.window.showInformationMessage(`Sent for review. ${sent.url}`, open);
+        if (choice === open) {
+          await vscode.env.openExternal(vscode.Uri.parse(sent.url));
+        }
+        await refreshAll();
+      } catch (error) {
+        session.showError(error);
+      }
+    },
+    approveAndPublish: async () => {
+      const root = workspaceRoot();
+      if (!root) {
+        return;
+      }
+      const token = await gitHubAccessToken(true);
+      if (!token) {
+        void vscode.window.showWarningMessage("Sign in to GitHub to approve and publish.");
+        return;
+      }
+      try {
+        const published = await approveAndPublish({ root, api: gitHubApi(token) });
+        inform(`Published. ${published.url}`);
+        await refreshAll();
+      } catch (error) {
+        session.showError(error);
       }
     },
     safeBuild: async (source?: AppSource) => {
