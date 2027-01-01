@@ -1,4 +1,4 @@
-import { contextCreateArgs, contextRemoveArgs, contextUpdateArgs, contextUseArgs, userMeArgs } from "../cli/commands";
+import { contextCreateArgs, contextRemoveArgs, contextUpdateArgs, userMeArgs } from "../cli/commands";
 import { redactSecretsInText } from "../cli/redact";
 import { combinedOutput, runChecked } from "../cli/runner";
 import { withQlikSecretConfig } from "../cli/secretConfig";
@@ -112,7 +112,6 @@ async function replaceTenant(
         await withQlikSecretConfig({ "api-key": previousKey }, (configPath) =>
           cli.run(contextUpdateArgs(request.name, request.tenantUrl, configPath), { timeoutMs: 30_000 }),
         ).catch(() => undefined);
-        await cli.run(contextUseArgs(request.name), { timeoutMs: 15_000 }).catch(() => undefined);
       }
       throw error;
     }
@@ -127,14 +126,7 @@ async function activateAndVerify(
   tenantUrl: string,
   secrets: string[],
 ): Promise<ConnectTenantResult> {
-  const used = await cli.run(contextUseArgs(name), { timeoutMs: 15_000 });
-  if (used.exitCode !== 0) {
-    throw new CliCommandError(
-      "qlik context use",
-      redactSecretsInText(combinedOutput(used) || `exit ${used.exitCode}`, secrets),
-    );
-  }
-  const user = await verifyContext(cli, undefined, secrets);
+  const user = await verifyContext(cli, name, secrets);
   return { name, tenantUrl, user };
 }
 

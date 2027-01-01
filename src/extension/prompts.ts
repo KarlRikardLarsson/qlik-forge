@@ -152,6 +152,8 @@ export async function promptConnectTenant(
   adminOnly: boolean,
   /** Says whether to go on with this tenant, before the person enters a key. */
   acceptTenant: (tenantUrl: string) => Promise<boolean>,
+  /** A cloned folder already knows the tenant. The person only pastes a key. */
+  known?: { tenantUrl: string; contextName: string },
 ): Promise<ConnectTenantRequest | undefined> {
   const ask = (
     prompt: string,
@@ -179,8 +181,10 @@ export async function promptConnectTenant(
   };
 
   let method: "api-key" | "oauth" = "api-key";
-  let url: string | undefined;
-  if (adminOnly) {
+  let url: string | undefined = known?.tenantUrl;
+  if (known?.tenantUrl) {
+    url = known.tenantUrl;
+  } else if (adminOnly) {
     url = await ask(
       "You need to be a tenant admin, and to paste an API key in the next step. Tenant URL, for example https://my-tenant.eu.qlikcloud.com",
       normalizeTenantUrl,
@@ -202,9 +206,13 @@ export async function promptConnectTenant(
     return undefined;
   }
   const names = contexts.map((context) => context.name);
-  const suggested = defaultContextNameFromTenantUrl(tenantUrl);
+  const suggested = known?.contextName && !names.includes(known.contextName)
+    ? known.contextName
+    : defaultContextNameFromTenantUrl(tenantUrl);
   // Only a name that is taken needs an answer.
-  const name = names.includes(suggested)
+  const name = known?.contextName && !names.includes(known.contextName)
+    ? known.contextName
+    : names.includes(suggested)
     ? (
         await ask(
           `You already have a context named ${suggested}. Name for the new one`,

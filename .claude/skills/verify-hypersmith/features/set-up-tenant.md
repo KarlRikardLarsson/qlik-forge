@@ -12,6 +12,7 @@ Get started connects a tenant. After the first download, a tenant admin can crea
 - One confirmation, and one result for both parts, with **Open in GitHub**
 - Trying only GitHub again after it failed
 - Going on without GitHub, only when the person chooses it
+- A cloned folder whose context is missing opens Connect Tenant with the tenant URL already known, and only asks for a key
 
 ## How to get to it (user POV)
 
@@ -31,7 +32,8 @@ Preconditions: no context, no GitHub sign-in, and a folder that is not on GitHub
 - **GitHub fails.** The dialog says so, and that the person is connected (`github-failed.png`). Try GitHub Again finishes it with the same client.
 - **Finish.** `qlik-calls.log` has one `oauth-client create` and one `context create`. `127`, the person's own login, is active. See `done.png`.
 - **Create Both again without a GitHub sign-in.** It stops and says so (`signed-out.png`). After Continue Without GitHub, the result says that GitHub is not done. See `without-github.png`.
-- **Create Context.** It asks for the tenant URL, then an API key. Client ID and Secret is the Advanced button on the URL box. See `sign-in-choices.png`.
+- **Connect Tenant.** The folder already names the tenant, so it asks only for an API key. See `sign-in-choices.png`.
+- **Cloned folder.** With the binding and no context on this computer, Connect Tenant asks only for a key. See `cloned-folder.png`.
 
 ## Gotchas
 

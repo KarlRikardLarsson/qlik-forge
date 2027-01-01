@@ -1,31 +1,59 @@
 import * as vscode from "vscode";
 import { listContexts } from "../core/catalog";
+import { pinContext } from "../core/cloud/oauthClient";
 import { findCli } from "../core/cli/detect";
 import { QlikCliRunner } from "../core/cli/runner";
+import { readFolderTenant, resolveFolderContext, writeFolderTenant, type FolderTenantBinding } from "../core/context/binding";
 import { errorMessage, HypersmithError, ReloadFailedError } from "../core/errors";
-import type { QlikContext } from "../core/types";
+import type { CliExecutor, QlikContext } from "../core/types";
 import { readConfig } from "./config";
+import { localRoot } from "./paths";
 
 export class Session {
   private runner: QlikCliRunner;
   private cliAvailable = false;
   private knownContexts: QlikContext[] = [];
+  private binding: FolderTenantBinding | undefined;
+  private missingBoundContext = false;
 
   constructor(private readonly output: vscode.OutputChannel) {
     this.runner = new QlikCliRunner(readConfig().cliPath);
   }
 
-  cli(): QlikCliRunner {
-    return this.runner;
+  cli(): CliExecutor {
+    const name = this.tenant()?.name;
+    return name && this.binding ? pinContext(this.runner, name) : this.runner;
   }
 
   contexts(): QlikContext[] {
     return this.knownContexts;
   }
 
-  /** The active tenant when it was last read. */
+  /** The folder's tenant when the folder is bound, otherwise the global current context. */
   tenant(): QlikContext | undefined {
+    if (this.binding) {
+      return resolveFolderContext(this.binding, this.knownContexts);
+    }
     return this.knownContexts.find((context) => context.current);
+  }
+
+  folderBinding(): FolderTenantBinding | undefined {
+    return this.binding;
+  }
+
+  /** True when the open folder names a tenant that this computer cannot use yet. */
+  needsFolderConnect(): boolean {
+    return this.missingBoundContext;
+  }
+
+  async bindFolder(binding: FolderTenantBinding): Promise<void> {
+    const root = localRoot();
+    if (!root) {
+      return;
+    }
+    await writeFolderTenant(root, binding);
+    this.binding = binding;
+    this.missingBoundContext = false;
   }
 
   /**
@@ -33,7 +61,15 @@ export class Session {
    * other windows, so it can change without this extension.
    */
   async loadContexts(): Promise<void> {
-    this.knownContexts = this.cliAvailable ? await listContexts(this.cli()) : [];
+    this.knownContexts = this.cliAvailable ? await listContexts(this.runner) : [];
+    const root = localRoot();
+    this.binding = root ? await readFolderTenant(root) : undefined;
+    const matched = this.binding ? resolveFolderContext(this.binding, this.knownContexts) : undefined;
+    if (root && this.binding && matched && matched.name !== this.binding.context) {
+      this.binding = { tenantUrl: this.binding.tenantUrl, context: matched.name };
+      await writeFolderTenant(root, this.binding);
+    }
+    this.missingBoundContext = Boolean(this.binding && !matched);
     await vscode.commands.executeCommand(
       "setContext",
       "hypersmith.noContexts",

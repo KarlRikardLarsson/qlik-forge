@@ -584,7 +584,8 @@ async function browse(t) {
   await t.command("Hypersmith: Switch Tenant");
   await t.pick("other");
   await t.page.getByText("Tenant: other").waitFor();
-  assert.ok((await t.calls()).includes("context use other"));
+  assert.equal(JSON.parse(await t.read(".hypersmith/tenant.json")).context, "other");
+  assert.ok(!(await t.calls()).includes("context use other"));
   await t.shot("other-tenant");
 
   await t.command("Hypersmith: Switch Tenant");
@@ -707,16 +708,30 @@ async function setup(t) {
   await t.shot("without-github");
   await t.dialog(["127 is connected, but GitHub is not.", "Run Create GitHub Integration"], "OK");
 
-  // Connect Tenant only connects.
+  // Connect Tenant only connects. The folder already names the tenant, so it asks only for a key.
   await writeFile(join(t.sim, "contexts.json"), "[]");
   await t.command("Hypersmith: Connect Tenant");
-  await t.page.getByText("Tenant URL").waitFor();
-  await t.shot("sign-in-choices");
-  await t.type(tenant);
   await t.page.getByText("Paste an API key").waitFor();
+  await t.shot("sign-in-choices");
   await t.submitApiKey(fakeApiKey(180));
   await t.page.getByText("Tenant: 127 ·").waitFor();
   assert.equal(await dialog.count(), 0);
+
+  // A colleague who clones the folder has the binding, and no context on this computer.
+  const binding = JSON.parse(await t.read(".hypersmith/tenant.json"));
+  assert.deepEqual(Object.keys(binding).sort(), ["context", "tenantUrl"]);
+  assert.equal(binding.tenantUrl, tenant);
+  assert.equal(JSON.stringify(binding).includes("eyJ"), false);
+  await writeFile(join(t.sim, "contexts.json"), "[]");
+  await t.launch();
+  await t.page.getByText("Paste an API key").waitFor();
+  const prefilled = await t.page.locator(".quick-input-widget .quick-input-box input").inputValue().catch(() => "");
+  assert.equal(prefilled.includes("Tenant URL"), false);
+  await t.shot("cloned-folder");
+  await t.submitApiKey(fakeApiKey(180));
+  await t.page.getByText("Tenant: 127").waitFor();
+  const restored = JSON.parse(await readFile(join(t.sim, "contexts.json"), "utf8"));
+  assert.equal(restored.some((entry) => entry.name === binding.context), true);
 }
 
 /** With a tenant connected, no key is asked for, and a folder of another tenant is left alone. */
@@ -873,6 +888,7 @@ async function yourself(t) {
   // A client that is in no space gets an explanation.
   await writeFile(contexts, "[]");
   await writeFile(join(folder, "spaces.json"), "[]");
+  await rm(t.path(".hypersmith/tenant.json"), { force: true });
   await t.command("Hypersmith: Connect Tenant");
   await t.page.getByText("Tenant URL").waitFor();
   await t.page.locator(".quick-input-widget .quick-input-box input").fill(tenant);

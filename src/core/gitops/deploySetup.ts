@@ -120,7 +120,8 @@ export async function planDeploySetup(
   gh: GitHubCli = defaultGitHubCli,
   contextName?: string,
 ): Promise<DeploySetupPlan> {
-  const context = (await listContexts(cli)).find(({ name, current }) => (contextName ? name === contextName : current));
+  const wanted = contextName ?? cli.contextName;
+  const context = (await listContexts(cli)).find(({ name, current }) => (wanted ? name === wanted : current));
   const host = tenantHost(context);
   if (!context?.server || !host) {
     throw new HypersmithError("NO_TENANT", "Connect to a Qlik Cloud tenant first.");

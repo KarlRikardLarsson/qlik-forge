@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import * as vscode from "vscode";
 import { useContext } from "../core/catalog";
+import { writeFolderTenant } from "../core/context/binding";
 import {
   buildAndRecord,
   compareScriptWithCloud,
@@ -195,7 +196,14 @@ export async function confirmFolderTenant(
     continueLabel,
   );
   if (match && choice === switchLabel) {
-    await run(session, `Switching to ${match.name}`, () => useContext(session.cli(), match.name));
+    await run(session, `Switching to ${match.name}`, async () => {
+      const root = localRoot();
+      if (root && match.server) {
+        await writeFolderTenant(root, { tenantUrl: match.server, context: match.name });
+        return;
+      }
+      await useContext(session.cli(), match.name);
+    });
     await refreshAll();
     void vscode.window.showInformationMessage(`Switched to ${match.name}. Run the command again.`);
     return false;

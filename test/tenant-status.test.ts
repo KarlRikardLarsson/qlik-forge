@@ -60,6 +60,7 @@ async function statusFor(contexts: QlikContext[], cliAvailable = true) {
   const session = {
     contexts: () => contexts,
     tenant: () => contexts.find((context) => context.current),
+    folderBinding: () => undefined,
     isCliAvailable: async () => cliAvailable,
   } as unknown as Session;
   await new TenantStatus(session, view).update();

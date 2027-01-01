@@ -69,7 +69,18 @@ export class NotTenantAdminError extends HypersmithError {
 
 /** The active context can change in a terminal at any time, so every command names its context. */
 export function pinContext(cli: CliExecutor, contextName: string): CliExecutor {
-  return { run: (args, options) => cli.run([...args, "--context", contextName], options) };
+  return {
+    contextName,
+    run: (args, options) => cli.run(withContextFlag(args, contextName), options),
+  };
+}
+
+/** Local qlik-cli commands stay unbound. A command that already names a context keeps that name. */
+export function withContextFlag(args: string[], contextName: string): string[] {
+  if (!contextName || args[0] === "context" || args[0] === "version" || args.includes("--context")) {
+    return args;
+  }
+  return [...args, "--context", contextName];
 }
 
 export function roleLabels(space: ClientSpace): string {

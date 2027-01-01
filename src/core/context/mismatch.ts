@@ -18,7 +18,10 @@ export function tenantHost(context: QlikContext | undefined): string | undefined
 /** Undefined when qlik-cli cannot tell, which must not stop a download. */
 export async function activeTenantHost(cli: CliExecutor): Promise<string | undefined> {
   const contexts = await listContexts(cli).catch(() => []);
-  return tenantHost(contexts.find((context) => context.current));
+  const active = cli.contextName
+    ? contexts.find((context) => context.name === cli.contextName)
+    : contexts.find((context) => context.current);
+  return tenantHost(active);
 }
 
 /**
