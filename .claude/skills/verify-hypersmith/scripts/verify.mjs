@@ -15,6 +15,7 @@ import { DEMO, seed } from "./seed.mjs";
 
 const scripts = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(scripts, "../../../..");
+const { qlikApiKeyJwt } = createRequire(import.meta.url)(join(repo, "test/fixtures/qlikApiKey.cjs"));
 const { values: options, positionals } = parseArgs({
   allowPositionals: true,
   options: {
@@ -1254,11 +1255,7 @@ function redactEvidence(text) {
 }
 
 function fakeApiKey(days) {
-  const header = Buffer.from(JSON.stringify({ alg: "none", typ: "JWT" })).toString("base64url");
-  const payload = Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + days * 86_400, sub: "user-1" })).toString(
-    "base64url",
-  );
-  return `${header}.${payload}.sig`;
+  return qlikApiKeyJwt({ exp: Math.floor(Date.now() / 1000) + days * 86_400 });
 }
 
 function pathWithoutQlik(pathValue) {

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as vscode from "vscode";
 import type { QlikContext } from "../src/core/types";
+import { qlikApiKeyJwt } from "./fixtures/qlikApiKey.cjs";
 import { contextTable, FakeCli } from "./helpers/fakeCli";
 
 const mocks = vi.hoisted(() => {
@@ -260,11 +261,7 @@ import type { Session } from "../src/extension/session";
 
 const TENANT_URL = "https://acme.eu.qlikcloud.com";
 const TENANT_HOST = "acme.eu.qlikcloud.com";
-const API_KEY = (() => {
-  const header = Buffer.from(JSON.stringify({ alg: "none", typ: "JWT" })).toString("base64url");
-  const payload = Buffer.from(JSON.stringify({ exp: 2_000_000_000, sub: "user-1" })).toString("base64url");
-  return `${header}.${payload}.sig`;
-})();
+const API_KEY = qlikApiKeyJwt();
 const temps: string[] = [];
 
 function createSession(options: {

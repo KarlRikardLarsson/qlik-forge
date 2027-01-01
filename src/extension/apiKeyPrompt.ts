@@ -51,7 +51,7 @@ export function askApiKey(title: string, tenantUrl: string): Promise<string | un
       if (settled) {
         return;
       }
-      const key = plausibleQlikApiKey(text, tenantUrl);
+      const key = plausibleQlikApiKey(text);
       if (!key || key === offered) {
         return;
       }
@@ -83,9 +83,9 @@ export function askApiKey(title: string, tenantUrl: string): Promise<string | un
         input.validationMessage = "API key is required.";
         return;
       }
-      const key = plausibleQlikApiKey(input.value, tenantUrl);
+      const key = plausibleQlikApiKey(input.value);
       if (!key) {
-        input.validationMessage = "Paste a Qlik API key for this tenant.";
+        input.validationMessage = "Paste a Qlik API key.";
         return;
       }
       finish(key);

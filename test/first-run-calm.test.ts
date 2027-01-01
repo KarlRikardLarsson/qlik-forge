@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { askApiKey } from "../src/extension/apiKeyPrompt";
+import { qlikApiKeyJwt } from "./fixtures/qlikApiKey.cjs";
 
 const mocks = vi.hoisted(() => {
   const created: Array<{
@@ -59,14 +60,6 @@ vi.mock("vscode", () => ({
   },
 }));
 
-function jwt(tenant: string): string {
-  const header = Buffer.from(JSON.stringify({ alg: "none", typ: "JWT" })).toString("base64url");
-  const payload = Buffer.from(
-    JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 86_400, aud: tenant, sub: "user-1" }),
-  ).toString("base64url");
-  return `${header}.${payload}.sig`;
-}
-
 describe("calmer first run", () => {
   it("offers Install qlik-cli as the only missing-CLI welcome button", async () => {
     const manifest = JSON.parse(await readFile(join(process.cwd(), "package.json"), "utf8")) as {
@@ -107,8 +100,8 @@ describe("calmer first run", () => {
     const tenant = "https://demo.eu.qlikcloud.com";
     const pending = askApiKey("Create Context", tenant);
     const box = mocks.created.at(-1)!;
-    box.validationMessage = "Paste a Qlik API key for this tenant.";
-    mocks.clipboard.text = jwt(tenant);
+    box.validationMessage = "Paste a Qlik API key.";
+    mocks.clipboard.text = qlikApiKeyJwt({ exp: Math.floor(Date.now() / 1000) + 86_400 });
     await vi.waitFor(() => {
       expect(box.buttons.some((button) => button.tooltip === "Use copied key")).toBe(true);
     });

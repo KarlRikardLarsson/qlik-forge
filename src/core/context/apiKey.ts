@@ -24,52 +24,29 @@ export function looksLikeQlikApiKey(text: string): boolean {
 }
 
 /**
- * A pasted or copied value that can be a Qlik API key for `tenantUrl`.
- * The token must be a JWT with an `exp` claim. When it also names an audience,
- * that audience must be this tenant.
+ * A pasted or copied value that can be a Qlik API key.
+ * Real Qlik Cloud keys are JWTs whose audience is `qlik.api` or absent.
+ * There is no key-to-tenant check. A missing `exp` is left to the expiry reminder.
  */
-export function plausibleQlikApiKey(text: string, tenantUrl: string): string | undefined {
+export function plausibleQlikApiKey(text: string): string | undefined {
   const key = apiKeyFromText(text);
-  if (!key || !jwtExpiry(key)) {
-    return undefined;
-  }
-  const audience = jwtAudience(key);
-  if (audience !== undefined && !audienceMatchesTenant(audience, tenantUrl)) {
+  if (!key || !jwtPayload(key)) {
     return undefined;
   }
   return key;
 }
 
-function jwtAudience(token: string): unknown {
+function jwtPayload(token: string): Record<string, unknown> | undefined {
   const payload = token.split(".")[1];
   if (!payload) {
     return undefined;
   }
   try {
-    return (JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { aud?: unknown }).aud;
+    const json = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as unknown;
+    return json && typeof json === "object" && !Array.isArray(json) ? (json as Record<string, unknown>) : undefined;
   } catch {
     return undefined;
   }
-}
-
-function audienceMatchesTenant(audience: unknown, tenantUrl: string): boolean {
-  let host: string;
-  try {
-    host = new URL(tenantUrl).host.toLowerCase();
-  } catch {
-    return false;
-  }
-  const values = Array.isArray(audience) ? audience : [audience];
-  return values.some((value) => {
-    if (typeof value !== "string" || !value.trim()) {
-      return false;
-    }
-    try {
-      return new URL(value).host.toLowerCase() === host;
-    } catch {
-      return value.trim().toLowerCase() === host;
-    }
-  });
 }
 
 /** The JWT `exp` claim, without verifying the signature. */
