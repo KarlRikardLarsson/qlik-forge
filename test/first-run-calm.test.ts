@@ -81,6 +81,9 @@ describe("calmer first run", () => {
     expect(menu.find((entry) => entry.command === "hypersmith.installCli")?.when).toContain("hypersmith.cliMissing");
     expect(menu.find((entry) => entry.command === "hypersmith.setCliPath")?.when).toContain("hypersmith.cliMissing");
     expect(menu.find((entry) => entry.command === "hypersmith.generateGitHubDeployWorkflow")?.when).toContain(
+      "!hypersmith.noContexts",
+    );
+    expect(menu.find((entry) => entry.command === "hypersmith.generateGitHubDeployWorkflow")?.when).not.toContain(
       "hypersmith.hasBuilt",
     );
     expect(menu.find((entry) => entry.command === "hypersmith.setUpAgents")?.when).toContain("hypersmith.hasBuilt");
