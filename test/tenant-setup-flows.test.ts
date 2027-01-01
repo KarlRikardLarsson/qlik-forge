@@ -286,6 +286,9 @@ function createSession(options: {
     cli: () => cli,
     contexts: () => contexts,
     tenant: () => contexts.find((entry) => entry.current),
+    folderBinding: () => undefined,
+    needsFolderConnect: () => false,
+    bindFolder: async () => undefined,
     isCliAvailable: async () => options.cliAvailable ?? true,
     loadContexts: async () => undefined,
     log: (message: string) => logs.push(message),
@@ -481,7 +484,7 @@ describe("asAdmin and connectAsYourself flows", () => {
     });
 
     expect(ranWith).toEqual(["acme"]);
-    expect(cli.invocations()).toContain("context use acme-team");
+    expect(cli.invocations().some((line) => line.startsWith("context use"))).toBe(false);
     expect(refreshAll).toHaveBeenCalledTimes(1);
   });
 

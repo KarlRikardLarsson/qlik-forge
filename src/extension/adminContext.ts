@@ -26,7 +26,7 @@ export type AsAdmin = (title: string, task: (contextName: string) => Promise<voi
  */
 export function asAdmin(session: Session, refreshAll: () => Promise<void>): AsAdmin {
   return async (title, task, others = []) => {
-    const found = await run(session, "Checking your login", () => findAdminContexts(session.cli()));
+    const found = await run(session, "Checking your login", () => findAdminContexts(session.cli(), session.tenant()?.name));
     if (!found) {
       return;
     }
@@ -73,12 +73,12 @@ async function chooseLogin(
   return picked?.choice;
 }
 
-/** Connects with a key for the task, and then goes back to the context that was active. */
+/** Connects with a key for the task. The folder binding stays on the tenant already in use. */
 async function withNewKey(
   session: Session,
   refreshAll: () => Promise<void>,
   title: string,
-  { active }: AdminContexts,
+  _found: AdminContexts,
   task: (contextName: string) => Promise<void>,
 ): Promise<void> {
   const tenantUrl = session.tenant()?.server;
@@ -94,9 +94,6 @@ async function withNewKey(
     await task(name);
   }
   await session.loadContexts().catch(() => undefined);
-  if (session.tenant()?.name === name) {
-    await run(session, `Switching back to ${active}`, () => useContext(session.cli(), active));
-  }
   await refreshAll();
 }
 
@@ -110,7 +107,9 @@ export async function connectAsYourself(
   /** Says why, before anything changes. False to stop. */
   explain: () => Promise<boolean> = () => Promise.resolve(true),
 ): Promise<boolean> {
-  const login = await run(session, "Checking your login", () => findPersonalContexts(session.cli()));
+  const login = await run(session, "Checking your login", () =>
+    findPersonalContexts(session.cli(), session.tenant()?.name),
+  );
   if (!login) {
     return false;
   }
@@ -125,7 +124,15 @@ export async function connectAsYourself(
     return false;
   }
   if (name !== NEW_KEY) {
-    const switched = await run(session, `Switching to ${name}`, () => useContext(session.cli(), name).then(() => true));
+    const switched = await run(session, `Switching to ${name}`, async () => {
+      const chosen = session.contexts().find((context) => context.name === name);
+      if (chosen?.server) {
+        await session.bindFolder({ tenantUrl: chosen.server, context: chosen.name });
+        return true;
+      }
+      await useContext(session.cli(), name);
+      return true;
+    });
     await refreshAll();
     return switched === true;
   }
@@ -140,11 +147,11 @@ export async function connectAsYourself(
     authMethod: "api-key" as const,
     apiKey,
   };
-  const connected = await run(session, `Connecting ${request.name}`, () => connectTenant(session.cli(), request));
-  if (!connected) {
-    // A key that does not work must not leave the person without a login.
-    await useContext(session.cli(), login.name).catch(() => undefined);
-  }
+  const connected = await run(session, `Connecting ${request.name}`, async () => {
+    const result = await connectTenant(session.cli(), request);
+    await session.bindFolder({ tenantUrl: request.tenantUrl, context: request.name });
+    return result;
+  });
   await refreshAll();
   return connected !== undefined;
 }

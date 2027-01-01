@@ -32,7 +32,7 @@ export class TenantStatus implements vscode.Disposable {
     }
 
     const tenant = this.session.tenant();
-    const connected = this.session.contexts().length > 0;
+    const connected = this.session.contexts().length > 0 || Boolean(this.session.folderBinding());
     const folder = root ? vscode.workspace.workspaceFolders?.[0]?.name : undefined;
     const mismatch = root ? await findTenantMismatch(root, tenantHost(tenant)) : [];
 
@@ -46,7 +46,7 @@ export class TenantStatus implements vscode.Disposable {
     // Not in the view title, where the toolbar buttons would cover it.
     this.view.message = warning ?? (tenant ? place.join("  ·  ") : undefined);
     this.item.text = [
-      `$(cloud) ${tenant?.name ?? (connected ? "Choose tenant" : "Connect Tenant")}`,
+      `$(cloud) ${tenant?.name ?? this.session.folderBinding()?.context ?? (connected ? "Choose tenant" : "Connect Tenant")}`,
       folder ? `$(folder) ${folder}` : "",
     ]
       .filter(Boolean)

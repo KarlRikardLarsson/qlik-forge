@@ -17,6 +17,8 @@ import {
 import { setUpAgents } from "../core/agents/setup";
 import { checkWorkspace, toGitHubAnnotation } from "../core/check/workspace";
 import { listContexts, useContext } from "../core/catalog";
+import { pinContext } from "../core/cloud/oauthClient";
+import { readFolderTenant, resolveFolderContext, writeFolderTenant } from "../core/context/binding";
 import { assertFolderTenant } from "../core/context/mismatch";
 import { QlikCliRunner } from "../core/cli/runner";
 import { detectDataProductsCapability } from "../core/dataProducts/capability";
@@ -89,10 +91,20 @@ export async function executeCommand(parsed: ParsedCliArgs, runtime: CommandRunt
   if (!Object.hasOwn(COMMANDS, command)) {
     throw new UsageError(`Unknown command: ${command}`);
   }
+  const workspaceRoot = resolve(parsed.cwd ?? process.cwd());
+  const binding = await readFolderTenant(workspaceRoot);
+  const contexts = binding ? await listContexts(runtime.cli).catch(() => []) : [];
+  const matched = binding ? resolveFolderContext(binding, contexts) : undefined;
+  if (binding && !matched && command !== "contexts") {
+    throw new UsageError(
+      `This folder is bound to ${binding.tenantUrl}, and context ${binding.context} is not on this computer. Connect that tenant, then run the command again.`,
+    );
+  }
   const outcome = await COMMANDS[command]({
     ...runtime,
+    cli: matched ? pinContext(runtime.cli, matched.name) : runtime.cli,
     parsed,
-    workspaceRoot: resolve(parsed.cwd ?? process.cwd()),
+    workspaceRoot,
   });
   return { command: [command, subcommand].filter(Boolean).join(" "), ...outcome };
 }
@@ -110,13 +122,19 @@ export function createCliExecutor(qlikPath?: string): CliExecutor {
   return new QlikCliRunner(qlikPath ?? process.env.HYPERSMITH_QLIK_PATH ?? process.env.QLIK_FORGE_QLIK_PATH ?? "qlik");
 }
 
-async function runContexts({ parsed, cli }: Context): Promise<Outcome> {
+async function runContexts({ parsed, cli, workspaceRoot }: Context): Promise<Outcome> {
   if (parsed.subcommand === "ls") {
     const contexts = await listContexts(cli);
     return { data: { contexts } };
   }
   if (parsed.subcommand === "use") {
     const name = required(parsed, "contexts use requires a context name");
+    const contexts = await listContexts(cli);
+    const chosen = contexts.find((context) => context.name === name);
+    if (chosen?.server && (await readFolderTenant(workspaceRoot))) {
+      await writeFolderTenant(workspaceRoot, { tenantUrl: chosen.server, context: chosen.name });
+      return { data: { name, current: true } };
+    }
     await useContext(cli, name);
     return { data: { name, current: true } };
   }

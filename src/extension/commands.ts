@@ -9,6 +9,7 @@ import { downloadAppsInSpace, updateAllDownloadedApps } from "../core/batch/apps
 import { reloadApp } from "../core/build/reload";
 import { listPrivateSheets, publishSheets } from "../core/build/sheets";
 import { listSpaces, useContext } from "../core/catalog";
+import { writeFolderTenant } from "../core/context/binding";
 import { compareWithCloud } from "../core/compare/cloud";
 import { installQlikCli } from "../core/cli/installQlik";
 import { connectTenant, removeContext, type ConnectTenantRequest } from "../core/context/connect";
@@ -84,11 +85,26 @@ export function registerCommands(
       session.showError(new Error("Open a folder before you download from Qlik Cloud."));
       return undefined;
     }
-    return (await confirmTenant(appId)) ? root : undefined;
+    if (!(await confirmTenant(appId))) {
+      return undefined;
+    }
+    const tenant = session.tenant();
+    if (tenant?.server && !session.folderBinding()) {
+      await session.bindFolder({ tenantUrl: tenant.server, context: tenant.name });
+    }
+    return root;
   };
 
   const switchTo = async (name: string): Promise<void> => {
-    await run(session, `Switching to ${name}`, () => useContext(session.cli(), name));
+    const chosen = session.contexts().find((context) => context.name === name);
+    const root = localRoot();
+    if (root && chosen?.server) {
+      await run(session, `Switching to ${name}`, () =>
+        writeFolderTenant(root, { tenantUrl: chosen.server!, context: chosen.name }),
+      );
+    } else {
+      await run(session, `Switching to ${name}`, () => useContext(session.cli(), name));
+    }
     await refreshAll();
   };
 
@@ -113,7 +129,14 @@ export function registerCommands(
       return;
     }
     await session.loadContexts().catch(() => undefined);
-    const request = await promptConnectTenant(session.contexts(), CREATE_CONTEXT, false, () => Promise.resolve(true));
+    const binding = session.folderBinding();
+    const request = await promptConnectTenant(
+      session.contexts(),
+      CREATE_CONTEXT,
+      false,
+      () => Promise.resolve(true),
+      session.needsFolderConnect() && binding ? { tenantUrl: binding.tenantUrl, contextName: binding.context } : undefined,
+    );
     const message = request && (await connect(request));
     if (message && !(await warnWithoutSpaces(request.authMethod === "oauth", message))) {
       void vscode.window.setStatusBarMessage(`${message}. Click Download on an app.`, 8_000);
@@ -126,6 +149,7 @@ export function registerCommands(
   const connect = async (request: ConnectTenantRequest): Promise<string | undefined> => {
     const message = await run(session, `Connecting ${request.name}`, async () => {
       const { user } = await connectTenant(session.cli(), request);
+      await session.bindFolder({ tenantUrl: request.tenantUrl, context: request.name });
       return `Connected as ${user.name || user.subject || user.id}`;
     });
     await refreshAll();

@@ -16,6 +16,8 @@ export interface RunOptions {
 
 export interface CliExecutor {
   run(args: string[], options?: RunOptions): Promise<CliResult>;
+  /** When set, commands in this window use this qlik-cli context instead of the global current one. */
+  contextName?: string;
 }
 
 export interface QlikContext {

@@ -17,9 +17,11 @@ export interface AdminContexts {
 }
 
 /** Which contexts on this computer can manage OAuth clients in the active tenant. Changes nothing. */
-export async function findAdminContexts(cli: CliExecutor): Promise<AdminContexts> {
+export async function findAdminContexts(cli: CliExecutor, activeName = cli.contextName): Promise<AdminContexts> {
   const contexts = await listContexts(cli);
-  const active = contexts.find((entry) => entry.current);
+  const active = activeName
+    ? contexts.find((entry) => entry.name === activeName)
+    : contexts.find((entry) => entry.current);
   const host = tenantHost(active);
   if (!active || !host) {
     throw new HypersmithError("NO_TENANT", "Connect to a Qlik Cloud tenant first.");
@@ -51,9 +53,11 @@ export interface ActiveLogin {
 }
 
 /** Whose login is active, and which others on this computer are a person's. Changes nothing. */
-export async function findPersonalContexts(cli: CliExecutor): Promise<ActiveLogin> {
+export async function findPersonalContexts(cli: CliExecutor, activeName = cli.contextName): Promise<ActiveLogin> {
   const contexts = await listContexts(cli);
-  const active = contexts.find((entry) => entry.current);
+  const active = activeName
+    ? contexts.find((entry) => entry.name === activeName)
+    : contexts.find((entry) => entry.current);
   const host = tenantHost(active);
   if (!active?.server || !host) {
     throw new HypersmithError("NO_TENANT", "Connect to a Qlik Cloud tenant first.");

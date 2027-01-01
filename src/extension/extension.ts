@@ -36,6 +36,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   });
 
   let refreshes = 0;
+  let askedForMissingFolderTenant = false;
   const refreshAll = async (): Promise<void> => {
     refreshes += 1;
     const current = refreshes;
@@ -43,6 +44,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     await session.refreshCliState();
     await session.loadContexts().catch((error: unknown) => session.showError(error));
     await tenantStatus.update();
+    if (session.needsFolderConnect() && !askedForMissingFolderTenant) {
+      askedForMissingFolderTenant = true;
+      void vscode.commands.executeCommand("hypersmith.connectTenant");
+    }
+    if (!session.needsFolderConnect()) {
+      askedForMissingFolderTenant = false;
+    }
     spacesAppsProvider.refresh();
     automationsProvider.refresh();
     // Several calls to Qlik Cloud, only to decide whether to show one section, so nothing waits for them.
