@@ -9,7 +9,7 @@ Get started connects a tenant. After the first download, a tenant admin can crea
 - Opens the tenant API keys page, and picks up a copied key from the clipboard
 - Signing in to the GitHub CLI, and publishing the folder to a new private repository
 - Choosing the spaces, because no apps are downloaded yet
-- One confirmation, and one result for both parts, with **View Pull Request** and **View GitHub Secrets**
+- One confirmation, and one result for both parts, with **Open in GitHub**
 - Trying only GitHub again after it failed
 - Going on without GitHub, only when the person chooses it
 

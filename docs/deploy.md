@@ -6,7 +6,7 @@ After the first download, a tenant admin can run **Hypersmith: Create GitHub Int
 2. Signs in as the client. Qlik Cloud creates the client's bot user at that point.
 3. Adds the bot user to the spaces that the downloaded apps need, or to the ones you choose when no apps are downloaded yet, and checks that it can open the apps and has, or can automatically get, a Professional license.
 4. Saves `QLIK_TENANT_URL` and `QLIK_OAUTH_CLIENT_ID` as repository variables, and `QLIK_OAUTH_CLIENT_SECRET` as a secret. Then it signs in with the client credentials grant and checks that those names exist.
-5. Opens a pull request that adds only `.github/workflows/qlik-deploy.yml`. Merge it to turn deployment on. Merging it deploys nothing by itself. Your branch, your files, and your other changes stay as they are.
+5. Writes `.github/workflows/qlik-deploy.yml`, commits it, and pushes it to `main`. If `main` is protected or the push is rejected, it pushes a branch and opens a pull request. A repository with no commits yet gets the workflow in that first push.
 
 You need:
 
@@ -14,7 +14,7 @@ You need:
 - the [GitHub CLI](https://cli.github.com), signed in to an account that can manage secrets in the repository. The command opens the sign-in if you need it
 - a repository on github.com as the `origin` remote, with its top folder open. If the folder has no remote, the command can publish it to a new private repository, after you confirm the name and what is uploaded
 
-If GitHub refuses the pull request, the command writes the workflow file to the open folder, so that you can commit and push it. The GitHub CLI needs the `workflow` permission to open it: `gh auth refresh -h github.com -s workflow`.
+Before the push, Hypersmith checks the GitHub CLI sign-in. If the `workflow` permission is missing, it says so and runs `gh auth refresh -h github.com -s workflow`, then `gh auth setup-git`, and pushes. If GitHub still refuses the workflow file, the message says that and offers **Fix GitHub Permission**. It does not open the repository secrets page. The result names the tenant, the deploy client, the saved variables and secret, and whether the workflow was pushed to `main` or a pull request was opened. **Open in GitHub** goes to the Actions run or the pull request.
 
 The command stops before it creates anything when the folder or its repository seems to belong to another tenant: the apps were downloaded from another one, none of them are in this one, or the repository already has Qlik secrets that Hypersmith did not create for this tenant. Open the right folder. To move a repository to another tenant on purpose, or to replace secrets that you added by hand, first delete its secrets that start with `QLIK_` on GitHub.
 
@@ -36,7 +36,7 @@ Run the command again after you add apps from other spaces, or turn on `autoPubl
 
 Earlier versions created a client for each repository, named `Hypersmith deploy: <owner>/<repo>`. Such a repository keeps its client until the tenant has the shared one. After that, the next setup moves it, and tells you which client to delete to free its license.
 
-**Update Workflow Only** just opens a pull request with the latest workflow. It needs no tenant admin. If a pull request from Hypersmith is already open, it is updated. If a step fails, the message says what was created, and running the command again continues from there.
+**Update Workflow Only** commits and pushes the latest workflow. It needs no tenant admin. If a step fails, the message says what was created, and running the command again continues from there.
 
 The client secret is never shown, logged, or written to disk, and is not passed as a command argument. Everyone who can push to the repository can use the client through a workflow, in every space that the client is in. To remove only GitHub's access, delete its secret in Qlik Cloud under **Administration > OAuth**. To remove the access of all repositories, delete the client in Qlik Cloud under **Administration > OAuth**, and its bot user under **Users**.
 
