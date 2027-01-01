@@ -1,9 +1,11 @@
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { pinContext } from "../src/core/cloud/oauthClient";
 import { readFolderTenant, resolveFolderContext, writeFolderTenant } from "../src/core/context/binding";
+import { readForgeManifest, upsertDownloadedApp } from "../src/core/layout/manifest";
 import { promptConnectTenant } from "../src/extension/prompts";
 import { FakeCli } from "./helpers/fakeCli";
 import { qlikApiKeyJwt } from "./fixtures/qlikApiKey.cjs";
@@ -50,19 +52,74 @@ describe("folder tenant binding", () => {
       tenantUrl: "https://acme.eu.qlikcloud.com",
       context: "acme",
     });
-    const text = await readFile(join(root, ".hypersmith", "tenant.json"), "utf8");
-    expect(JSON.parse(text)).toEqual({
+    const text = await readFile(join(root, ".hypersmith", "manifest.json"), "utf8");
+    expect(JSON.parse(text).tenant).toEqual({
+      url: "https://acme.eu.qlikcloud.com",
+      context: "acme",
+    });
+    expect(existsSync(join(root, ".hypersmith", "tenant.json"))).toBe(false);
+    expect(text).not.toContain(key);
+    expect(text).not.toMatch(/apiKey|api-key|secret|Bearer/i);
+  });
+
+  it("migrates tenant.json into the manifest once and deletes it", async () => {
+    const root = await mkdtemp(join(tmpdir(), "hypersmith-migrate-"));
+    await mkdir(join(root, ".hypersmith"), { recursive: true });
+    await writeFile(
+      join(root, ".hypersmith", "manifest.json"),
+      `${JSON.stringify({ version: 1, defaults: { autoPublish: false, deployScript: true }, apps: [] })}\n`,
+    );
+    await writeFile(
+      join(root, ".hypersmith", "tenant.json"),
+      `${JSON.stringify({ tenantUrl: "https://acme.eu.qlikcloud.com", context: "acme", apiKey: "secret" })}\n`,
+    );
+
+    await expect(readFolderTenant(root)).resolves.toEqual({
       tenantUrl: "https://acme.eu.qlikcloud.com",
       context: "acme",
     });
-    expect(text).not.toContain(key);
-    expect(text).not.toMatch(/apiKey|api-key|secret|Bearer/i);
+    const manifest = JSON.parse(await readFile(join(root, ".hypersmith", "manifest.json"), "utf8"));
+    expect(manifest.tenant).toEqual({ url: "https://acme.eu.qlikcloud.com", context: "acme" });
+    expect(JSON.stringify(manifest)).not.toContain("secret");
+    expect(existsSync(join(root, ".hypersmith", "tenant.json"))).toBe(false);
+
+    await writeFile(join(root, ".hypersmith", "tenant.json"), "{not json");
+    await expect(readFolderTenant(root)).resolves.toEqual({
+      tenantUrl: "https://acme.eu.qlikcloud.com",
+      context: "acme",
+    });
+  });
+
+  it("keeps the tenant when a download updates the manifest", async () => {
+    const root = await mkdtemp(join(tmpdir(), "hypersmith-keep-tenant-"));
+    await writeFolderTenant(root, { tenantUrl: "https://acme.eu.qlikcloud.com", context: "acme" });
+    await upsertDownloadedApp(root, {
+      appId: "app-1",
+      appName: "Sales",
+      srcPath: "apps/Sales/src",
+      scriptPath: "qlik cloud/Sales.app.qvs",
+    });
+    expect((await readForgeManifest(root)).tenant).toEqual({
+      url: "https://acme.eu.qlikcloud.com",
+      context: "acme",
+    });
   });
 
   it("matches a cloned folder to a context for the same tenant host", () => {
     const match = resolveFolderContext(
       { tenantUrl: "https://acme.eu.qlikcloud.com", context: "acme" },
       [{ name: "acme-laptop", current: false, server: "https://acme.eu.qlikcloud.com" }],
+    );
+    expect(match?.name).toBe("acme-laptop");
+  });
+
+  it("ignores a saved context name that belongs to another tenant", () => {
+    const match = resolveFolderContext(
+      { tenantUrl: "https://acme.eu.qlikcloud.com", context: "other" },
+      [
+        { name: "other", current: true, server: "https://other.example" },
+        { name: "acme-laptop", current: false, server: "https://acme.eu.qlikcloud.com" },
+      ],
     );
     expect(match?.name).toBe("acme-laptop");
   });

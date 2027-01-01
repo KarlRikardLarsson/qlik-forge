@@ -799,7 +799,22 @@ function renderAuthStep(
         if: ${condition}
         run: |
           set -euo pipefail
-          server="$QLIK_TENANT_URL"
+          server="$(python3 - <<'PY'
+          import json, os, pathlib
+          for path in (pathlib.Path(".hypersmith/manifest.json"), pathlib.Path(".qlik-forge/manifest.json")):
+              if not path.exists():
+                  continue
+              try:
+                  tenant = json.loads(path.read_text(encoding="utf-8")).get("tenant") or {}
+              except Exception:
+                  continue
+              url = tenant.get("url") if isinstance(tenant, dict) else None
+              if isinstance(url, str) and url.strip():
+                  print(url.strip())
+                  raise SystemExit(0)
+          print((os.environ.get("QLIK_TENANT_URL") or "").strip())
+          PY
+          )"
           case "$server" in
             http://*|https://*) ;;
             *) server="https://$server" ;;

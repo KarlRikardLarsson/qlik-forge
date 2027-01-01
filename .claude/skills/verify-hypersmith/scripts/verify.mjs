@@ -584,7 +584,7 @@ async function browse(t) {
   await t.command("Hypersmith: Switch Tenant");
   await t.pick("other");
   await t.page.getByText("Tenant: other").waitFor();
-  assert.equal(JSON.parse(await t.read(".hypersmith/tenant.json")).context, "other");
+  assert.equal(JSON.parse(await t.read(".hypersmith/manifest.json")).tenant.context, "other");
   assert.ok(!(await t.calls()).includes("context use other"));
   await t.shot("other-tenant");
 
@@ -718,9 +718,9 @@ async function setup(t) {
   assert.equal(await dialog.count(), 0);
 
   // A colleague who clones the folder has the binding, and no context on this computer.
-  const binding = JSON.parse(await t.read(".hypersmith/tenant.json"));
-  assert.deepEqual(Object.keys(binding).sort(), ["context", "tenantUrl"]);
-  assert.equal(binding.tenantUrl, tenant);
+  const binding = JSON.parse(await t.read(".hypersmith/manifest.json")).tenant;
+  assert.deepEqual(Object.keys(binding).sort(), ["context", "url"]);
+  assert.equal(binding.url, tenant);
   assert.equal(JSON.stringify(binding).includes("eyJ"), false);
   await writeFile(join(t.sim, "contexts.json"), "[]");
   await t.launch();
@@ -888,7 +888,12 @@ async function yourself(t) {
   // A client that is in no space gets an explanation.
   await writeFile(contexts, "[]");
   await writeFile(join(folder, "spaces.json"), "[]");
-  await rm(t.path(".hypersmith/tenant.json"), { force: true });
+  {
+    const manifestPath = t.path(".hypersmith/manifest.json");
+    const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+    delete manifest.tenant;
+    await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+  }
   await t.command("Hypersmith: Connect Tenant");
   await t.page.getByText("Tenant URL").waitFor();
   await t.page.locator(".quick-input-widget .quick-input-box input").fill(tenant);

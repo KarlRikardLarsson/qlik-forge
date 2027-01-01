@@ -26,7 +26,7 @@ Use Node.js 20 or newer.
 - Reloads go through `qlik reload create` and `qlik reload get`.
 - Keep download output in `apps/<App name>/src/` and `qlik cloud/<App name>.app.qvs`. Never leave `script.qvs`, `script.txt`, `variables.json`, or `variable.json` in `src/`.
 - Read `resource-map.json` when present. Do not rewrite Qlik Code fields.
-- Preserve `.hypersmith/manifest.json` `defaults` and per-app `autoPublish`, `deployScript`, `publishedAppId`, `targetSpaceId`, `sandboxAppId`, and `sandboxAppName` when refreshing downloaded apps.
+- Preserve `.hypersmith/manifest.json` `defaults`, `tenant`, and per-app `autoPublish`, `deployScript`, `publishedAppId`, `targetSpaceId`, `sandboxAppId`, and `sandboxAppName` when refreshing downloaded apps.
 - Personal sandbox builds may run `qlik app script set` only against `sandboxAppId`. Safe Build never touches the load script. Only Push Load Script, after a comparison and confirmation (or `--force`), and the deploy workflow may write it to a development app. The workflow skips a script only when `deployScript` is `false`.
 - Abort if `sandboxAppId` is not verified as a personal-space app from `qlik app get` attributes, `resourceAttributes`, and space metadata. GitHub Actions must keep using `appId`, never `sandboxAppId`.
 - Never log API keys, OAuth client secrets, or unredacted `qlik context create` arguments.
