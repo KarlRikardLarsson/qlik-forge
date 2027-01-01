@@ -46,6 +46,7 @@ const mocks = vi.hoisted(() => {
     withCurrentClient: vi.fn(),
     readGitHubRepository: vi.fn(),
     openWorkflowPullRequest: vi.fn(),
+    deliverDeployWorkflow: vi.fn(),
     findAdminContexts: vi.fn(),
     findPersonalContexts: vi.fn(),
     showQuickPick: vi.fn(async (items: unknown) => {
@@ -238,6 +239,14 @@ vi.mock("../src/core/gitops/workflowPullRequest", async (importOriginal) => {
   return {
     ...actual,
     openWorkflowPullRequest: mocks.openWorkflowPullRequest,
+  };
+});
+
+vi.mock("../src/core/gitops/commitWorkflow", async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return {
+    ...actual,
+    deliverDeployWorkflow: mocks.deliverDeployWorkflow,
   };
 });
 
@@ -510,13 +519,14 @@ describe("connectRepository and deploySetup flows", () => {
     });
     mocks.planDeploySetup.mockResolvedValue(deployPlan);
     mocks.runDeploySetup.mockResolvedValue({ clientId: "client-1", problems: [] });
-    mocks.openWorkflowPullRequest.mockResolvedValue({
-      status: "opened",
-      url: "https://github.com/acme/qlik-apps/pull/1",
+    mocks.deliverDeployWorkflow.mockResolvedValue({
+      outcome: "pushed",
+      url: "https://github.com/acme/qlik-apps/actions/workflows/qlik-deploy.yml",
+      summary: "Workflow pushed to main.",
     });
 
     mocks.quickPickQueue.push((items: unknown[]) => items); // pickSpaces selects Sales
-    mocks.warningQueue.push("Set Up", "View Pull Request", "View GitHub Secrets", undefined);
+    mocks.warningQueue.push("Set Up", "Open in GitHub");
 
     const done = await connectRepository(
       session,
@@ -531,12 +541,16 @@ describe("connectRepository and deploySetup flows", () => {
     const confirmCall = mocks.showWarningMessage.mock.calls[0] as unknown[];
     const confirmOpts = confirmCall[1] as { detail: string };
     expect(confirmCall[0]).toBe("Let GitHub deploy this repository to the tenant?");
-    expect(confirmOpts.detail).toContain("Nothing deploys until you merge the pull request.");
+    expect(confirmOpts.detail).toContain("put the deploy workflow on main");
     expect(confirmOpts.detail).not.toMatch(/HTTP|OAuth client type/);
+    const resultCall = mocks.showWarningMessage.mock.calls[1] as unknown[];
+    expect(resultCall[0]).toBe(
+      'GitHub can now deploy this folder to acme.eu.qlikcloud.com. Created deploy client "Hypersmith" in the tenant. Saved QLIK_TENANT_URL and QLIK_OAUTH_CLIENT_ID as GitHub variables and the client secret as a GitHub secret. Workflow pushed to main.',
+    );
     expect(mocks.openedExternals).toEqual([
-      "https://github.com/acme/qlik-apps/pull/1",
-      "https://github.com/acme/qlik-apps/settings/secrets/actions",
+      "https://github.com/acme/qlik-apps/actions/workflows/qlik-deploy.yml",
     ]);
+    expect(mocks.openedExternals.join("\n")).not.toContain("settings/secrets");
   });
 
   it("offers to retry GitHub setup when runDeploySetup fails", async () => {
@@ -550,9 +564,10 @@ describe("connectRepository and deploySetup flows", () => {
     mocks.runDeploySetup
       .mockRejectedValueOnce(new Error("transient GitHub error"))
       .mockResolvedValueOnce({ clientId: "client-1", problems: [] });
-    mocks.openWorkflowPullRequest.mockResolvedValue({
-      status: "opened",
-      url: "https://github.com/acme/qlik-apps/pull/2",
+    mocks.deliverDeployWorkflow.mockResolvedValue({
+      outcome: "pushed",
+      url: "https://github.com/acme/qlik-apps/actions/workflows/qlik-deploy.yml",
+      summary: "Workflow pushed to main.",
     });
 
     mocks.quickPickQueue.push((items: unknown[]) => items);
@@ -567,14 +582,14 @@ describe("connectRepository and deploySetup flows", () => {
     expect(mocks.withCurrentClient).toHaveBeenCalledTimes(1);
   });
 
-  it("writes the workflow file locally when opening a pull request fails", async () => {
+  it("keeps the workflow file when GitHub refuses the push", async () => {
     const root = await mkdtemp(join(tmpdir(), "hypersmith-wf-fallback-"));
     temps.push(root);
 
     const { session } = createSession();
     mocks.planDeploySetup.mockResolvedValue(sampleDeployPlan({ choices: [] }));
     mocks.runDeploySetup.mockResolvedValue({ clientId: "client-1", problems: [] });
-    mocks.openWorkflowPullRequest.mockRejectedValue(new Error("HTTP 403 workflow scope missing"));
+    mocks.deliverDeployWorkflow.mockRejectedValue(new Error("GitHub did not accept the deploy workflow."));
 
     mocks.warningQueue.push("Set Up", undefined);
 
@@ -582,8 +597,8 @@ describe("connectRepository and deploySetup flows", () => {
 
     const resultCall = mocks.showWarningMessage.mock.calls[1] as unknown[];
     const resultOpts = resultCall[1] as { detail: string };
-    expect(resultOpts.detail).toContain("Wrote .github/workflows/qlik-deploy.yml to this folder");
-    expect(resultOpts.detail).toContain("HTTP 403 workflow scope missing");
+    expect(String(resultCall[0])).toContain("is connected to");
+    expect(resultOpts.detail).toContain("GitHub did not accept the deploy workflow.");
     expect(await readFile(join(root, ".github/workflows/qlik-deploy.yml"), "utf8")).toContain("name: Qlik Deploy");
   });
 
@@ -651,9 +666,10 @@ describe("connectRepository and deploySetup flows", () => {
     const { session } = createSession({ cli });
     mocks.planDeploySetup.mockResolvedValue(sampleDeployPlan({ choices: [] }));
     mocks.runDeploySetup.mockResolvedValue({ clientId: "client-1", problems: [] });
-    mocks.openWorkflowPullRequest.mockResolvedValue({
-      status: "opened",
-      url: "https://github.com/acme/qlik-apps/pull/42",
+    mocks.deliverDeployWorkflow.mockResolvedValue({
+      outcome: "pushed",
+      url: "https://github.com/acme/qlik-apps/actions/workflows/qlik-deploy.yml",
+      summary: "Workflow pushed to main.",
     });
 
     mocks.warningQueue.push("Set Up");
@@ -663,16 +679,12 @@ describe("connectRepository and deploySetup flows", () => {
     const done = await connectRepository(session, root, "0.19.0", "acme");
 
     expect(done).toBe(true);
-    expect(mocks.openWorkflowPullRequest).toHaveBeenCalledTimes(1);
-    const prCall = mocks.openWorkflowPullRequest.mock.calls[0] as [
-      unknown,
-      string,
-      unknown,
-      { extraFiles?: Array<{ path: string; content: string }> } | undefined,
-    ];
-    expect(prCall[3]?.extraFiles).toHaveLength(1);
-    expect(prCall[3]?.extraFiles?.[0]?.path).toBe("hypersmith.verify.json");
-    const verifyConfig = JSON.parse(prCall[3]!.extraFiles![0]!.content) as {
+    expect(mocks.deliverDeployWorkflow).toHaveBeenCalledTimes(1);
+    expect(mocks.deliverDeployWorkflow.mock.calls[0]?.[1]).toEqual([
+      ".github/workflows/qlik-deploy.yml",
+      "hypersmith.verify.json",
+    ]);
+    const verifyConfig = JSON.parse(await readFile(join(root, "hypersmith.verify.json"), "utf8")) as {
       app: string;
       modelHealth: { expectedTables: string[] };
       measures: Array<{ name: string; expression: string; tolerancePct: number }>;
@@ -692,17 +704,18 @@ describe("connectRepository and deploySetup flows", () => {
     const { session: skipSession } = createSession();
     mocks.planDeploySetup.mockResolvedValue(sampleDeployPlan({ choices: [] }));
     mocks.runDeploySetup.mockResolvedValue({ clientId: "client-1", problems: [] });
-    mocks.openWorkflowPullRequest.mockResolvedValue({
-      status: "opened",
-      url: "https://github.com/acme/qlik-apps/pull/43",
+    mocks.deliverDeployWorkflow.mockResolvedValue({
+      outcome: "pushed",
+      url: "https://github.com/acme/qlik-apps/actions/workflows/qlik-deploy.yml",
+      summary: "Workflow pushed to main.",
     });
     mocks.warningQueue.push("Set Up");
     mocks.quickPickQueue.push("Skip");
     mocks.infoQueue.push(undefined);
 
     expect(await connectRepository(skipSession, root, "0.19.0", "acme")).toBe(true);
-    expect(mocks.openWorkflowPullRequest).toHaveBeenCalledTimes(1);
-    expect(mocks.openWorkflowPullRequest.mock.calls[0]?.[3]).toBeUndefined();
+    expect(mocks.deliverDeployWorkflow).toHaveBeenCalledTimes(1);
+    expect(mocks.deliverDeployWorkflow.mock.calls[0]?.[1]).toEqual([".github/workflows/qlik-deploy.yml"]);
 
     // Case 2: user picks Yes, but 0 measures exist in target space
     vi.clearAllMocks();
@@ -718,17 +731,18 @@ describe("connectRepository and deploySetup flows", () => {
     const { session: emptySession } = createSession({ cli: emptyCli });
     mocks.planDeploySetup.mockResolvedValue(sampleDeployPlan({ choices: [] }));
     mocks.runDeploySetup.mockResolvedValue({ clientId: "client-1", problems: [] });
-    mocks.openWorkflowPullRequest.mockResolvedValue({
-      status: "opened",
-      url: "https://github.com/acme/qlik-apps/pull/44",
+    mocks.deliverDeployWorkflow.mockResolvedValue({
+      outcome: "pushed",
+      url: "https://github.com/acme/qlik-apps/actions/workflows/qlik-deploy.yml",
+      summary: "Workflow pushed to main.",
     });
     mocks.warningQueue.push("Set Up");
     mocks.quickPickQueue.push(0); // Yes, generate hypersmith.verify.json
     mocks.infoQueue.push(undefined);
 
     expect(await connectRepository(emptySession, root, "0.19.0", "acme")).toBe(true);
-    expect(mocks.openWorkflowPullRequest).toHaveBeenCalledTimes(1);
-    expect(mocks.openWorkflowPullRequest.mock.calls[0]?.[3]).toBeUndefined();
+    expect(mocks.deliverDeployWorkflow).toHaveBeenCalledTimes(1);
+    expect(mocks.deliverDeployWorkflow.mock.calls[0]?.[1]).toEqual([".github/workflows/qlik-deploy.yml"]);
   });
 });
 
@@ -805,9 +819,10 @@ describe("command entry points for Create Context, Create Both, and Create GitHu
     });
     mocks.planDeploySetup.mockResolvedValue(sampleDeployPlan({ choices: [] }));
     mocks.runDeploySetup.mockResolvedValue({ clientId: "client-1", problems: [] });
-    mocks.openWorkflowPullRequest.mockResolvedValue({
-      status: "opened",
-      url: "https://github.com/acme/qlik-apps/pull/10",
+    mocks.deliverDeployWorkflow.mockResolvedValue({
+      outcome: "pushed",
+      url: "https://github.com/acme/qlik-apps/actions/workflows/qlik-deploy.yml",
+      summary: "Workflow pushed to main.",
     });
 
     mocks.inputBoxQueue.push(TENANT_URL);
@@ -819,7 +834,7 @@ describe("command entry points for Create Context, Create Both, and Create GitHu
     await mocks.registered.get("hypersmith.createContextAndGitHub")!();
 
     expect(mocks.runDeploySetup).toHaveBeenCalledTimes(1);
-    expect(mocks.openWorkflowPullRequest).toHaveBeenCalledTimes(1);
+    expect(mocks.deliverDeployWorkflow).toHaveBeenCalledTimes(1);
   });
 
   it("offers Create Both when Create GitHub Integration is run with no connected contexts", async () => {

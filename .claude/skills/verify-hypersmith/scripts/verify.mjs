@@ -662,7 +662,7 @@ async function setup(t) {
 
   // GitHub fails after the client was created. Trying again uses the same client.
   await writeFile(join(t.sim, "github.json"), JSON.stringify({ ...(await github()), refuseSecrets: true }));
-  await t.dialog(["Let GitHub deploy this repository to the tenant?", "Nothing deploys until you merge the pull request."], "Set Up");
+  await t.dialog(["Let GitHub deploy this repository to the tenant?", "put the deploy workflow on main"], "Set Up");
   await dialog.filter({ hasText: "GitHub is not connected yet." }).waitFor();
   const failureText = await dialog.innerText();
   assert.doesNotMatch(failureText, /HTTP|OAuth client type|team-client|Administration > OAuth|QLIK_OAUTH/);
@@ -672,9 +672,9 @@ async function setup(t) {
   await writeFile(join(t.sim, "github.json"), JSON.stringify({ ...(await github()), refuseSecrets: false }));
   await t.dialog("GitHub is not connected yet.", "Try GitHub Again");
   await t.pick("Skip");
-  await dialog.filter({ hasText: "is connected to" }).waitFor();
+  await dialog.filter({ hasText: "GitHub can now deploy this folder" }).waitFor();
   await t.shot("done");
-  await t.dialog(["acme/reports is connected to", "Opened a pull request", "View Pull Request", "View GitHub Secrets"], "Cancel");
+  await t.dialog(["GitHub can now deploy this folder to", "deploy client \"Hypersmith\"", "QLIK_TENANT_URL and QLIK_OAUTH_CLIENT_ID", "Workflow pushed to main", "Open in GitHub"], "Cancel");
   await t.page.getByText("Tenant: 127").waitFor();
   const calls = await t.calls();
   assert.deepEqual(
@@ -691,7 +691,8 @@ async function setup(t) {
   assert.equal(saved.variables.QLIK_OAUTH_CLIENT_ID, "team-client");
   assert.ok(saved.variables.QLIK_TENANT_URL);
   assert.match(saved.variables.QLIK_OAUTH_SECRET_HINT, /^team-client s/);
-  assert.equal(saved.pulls.length, 1);
+  assert.equal(saved.pulls.length, 0);
+  assert.match(execFileSync("git", ["--git-dir", join(t.sim, "remote.git"), "ls-tree", "-r", "--name-only", "main"], { encoding: "utf8" }), /\.github\/workflows\/qlik-deploy\.yml/);
 
   // Without a GitHub sign-in, it goes on only when the person says so, and the end repeats it.
   await rm(join(t.sim, "github.json"));
@@ -725,6 +726,12 @@ async function connected(t) {
   const other = join(t.sim, "other.eu.qlikcloud.com");
   await writeFile(join(t.sim, "github.json"), "{}");
   t.git("remote", "add", "origin", "https://github.com/acme/reports.git");
+  t.git("remote", "set-url", "--push", "origin", join(t.sim, "remote.git"));
+  execFileSync("git", ["init", "--bare", "-q", join(t.sim, "remote.git")]);
+  await writeFile(t.path("README.md"), "apps\n");
+  t.git("checkout", "-B", "main");
+  t.commit();
+  t.git("push", "-q", "origin", "HEAD:main");
   await t.launch();
   await t.row("Development").waitFor();
   const list = t.page.locator(".quick-input-list");
@@ -738,9 +745,9 @@ async function connected(t) {
   await t.pick("Use the Connected Tenant (demo)");
   await list.getByText("Development").click();
   await t.page.keyboard.press("Enter");
-  await t.dialog(["Let GitHub deploy this repository to the tenant?", "Nothing deploys until you merge the pull request."], "Set Up");
+  await t.dialog(["Let GitHub deploy this repository to the tenant?", "put the deploy workflow on main"], "Set Up");
   await t.pick("Yes, generate hypersmith.verify.json");
-  await t.dialog(["with demo", "acme/reports is connected", "hypersmith.verify.json"], "Cancel");
+  await t.dialog(["GitHub can now deploy this folder to", "Workflow pushed to main", "Open in GitHub"], "Cancel");
   await t.page.getByText("Tenant: demo").waitFor();
   assert.ok(!(await t.calls()).some((call) => call.startsWith("context create")), "no key was needed");
 
@@ -752,13 +759,13 @@ async function connected(t) {
   await list.getByText("Use demo").waitFor();
   await t.shot("not-an-admin");
   await t.pick("Use demo");
-  await t.dialog(["Let GitHub deploy this repository to the tenant?", "Nothing deploys until you merge the pull request."], "Cancel");
+  await t.dialog(["Let GitHub deploy this repository to the tenant?", "put the deploy workflow on main"], "Cancel");
   await t.page.getByText("Tenant: 127-team").waitFor();
 
   // The latest workflow needs no admin.
   await t.command("Hypersmith: Create GitHub Integration");
   await t.pick("Update Workflow Only");
-  await waitFor("the second pull request", async () => (await github()).pulls.length === 2);
+  await waitFor("the workflow on main", async () => execFileSync("git", ["--git-dir", join(t.sim, "remote.git"), "ls-tree", "-r", "--name-only", "main"], { encoding: "utf8" }).includes(".github/workflows/qlik-deploy.yml"));
 
   // Without an admin login, paste the client ID and secret the admin sent.
   await writeFile(contexts, JSON.stringify(JSON.parse(await readFile(contexts, "utf8")).filter(({ name }) => name !== "demo")));
@@ -774,7 +781,7 @@ async function connected(t) {
   if (await verifyPick.waitFor({ timeout: 3_000 }).then(() => true, () => false)) {
     await t.pick("Skip");
   }
-  await t.notice(/is connected to/);
+  await t.notice(/GitHub can now deploy this folder/);
   await writeFile(
     contexts,
     JSON.stringify([

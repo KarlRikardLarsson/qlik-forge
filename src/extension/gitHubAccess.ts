@@ -114,16 +114,42 @@ function remedy(problem: unknown): { help?: string; actions: string[] } {
   }
 }
 
+/** Opens the browser confirmation that adds the workflow scope, then lets git use that sign-in. */
+export async function refreshWorkflowPermission(): Promise<void> {
+  await runGhTerminal("Allow GitHub workflow updates", "Confirm GitHub workflow permission in the browser", [
+    "auth",
+    "refresh",
+    "-h",
+    "github.com",
+    "-s",
+    "workflow",
+  ]);
+}
+
 /** The GitHub CLI signs in itself, so Hypersmith never sees the token. It needs workflow for the pull request. */
 async function signIn(): Promise<void> {
+  await runGhTerminal("Sign in to GitHub", "Sign in to GitHub in the terminal", [
+    "auth",
+    "login",
+    "--hostname",
+    "github.com",
+    "--git-protocol",
+    "https",
+    "--web",
+    "--scopes",
+    "workflow",
+  ]);
+}
+
+async function runGhTerminal(name: string, title: string, shellArgs: string[]): Promise<void> {
   const terminal = vscode.window.createTerminal({
-    name: "Sign in to GitHub",
+    name,
     shellPath: process.platform === "win32" ? "gh.exe" : "gh",
-    shellArgs: ["auth", "login", "--hostname", "github.com", "--git-protocol", "https", "--web", "--scopes", "workflow"],
+    shellArgs,
   });
   terminal.show();
   await vscode.window.withProgress(
-    { location: vscode.ProgressLocation.Notification, title: "Sign in to GitHub in the terminal", cancellable: true },
+    { location: vscode.ProgressLocation.Notification, title, cancellable: true },
     (_progress, cancelled) =>
       new Promise<void>((resolve) => {
         const closed = vscode.window.onDidCloseTerminal((entry) => {

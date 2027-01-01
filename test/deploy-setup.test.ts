@@ -156,7 +156,10 @@ beforeEach(async () => {
   execFileSync("git", ["remote", "add", "origin", "https://github.com/acme/reports.git"], { cwd: root });
 });
 
-afterEach(() => rm(root, { recursive: true, force: true }));
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true });
+  await rm(join(root, "..", "remote.git"), { recursive: true, force: true });
+});
 
 describe("planning the GitHub setup", () => {
   it("asks for the smallest space roles that the apps need, and changes nothing", async () => {
@@ -619,7 +622,19 @@ describe("the command", () => {
     );
     vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
   }
+  beforeEach(() => {
+    window.showWarningMessage.mockResolvedValue(undefined);
+    window.showInformationMessage.mockResolvedValue(undefined);
+  });
   afterEach(() => vi.unstubAllEnvs());
+
+  async function allowPush(): Promise<void> {
+    const remote = join(root, "..", "remote.git");
+    execFileSync("git", ["init", "--bare", "-q", remote]);
+    execFileSync("git", ["config", "user.name", "acme"], { cwd: root });
+    execFileSync("git", ["config", "user.email", "acme@example.com"], { cwd: root });
+    execFileSync("git", ["remote", "set-url", "--push", "origin", remote], { cwd: root });
+  }
 
   it.skipIf(process.platform === "win32")("names the tenant and repository, and creates nothing when cancelled", async () => {
     await installGh();
@@ -633,7 +648,7 @@ describe("the command", () => {
     expect(message).toBe("Let GitHub deploy this repository to the tenant?");
     expect(modal).toBe(true);
     expect(detail).toBe(
-      "Hypersmith will create the GitHub access this repository needs. Nothing deploys until you merge the pull request.",
+      "Hypersmith will create the GitHub access this repository needs and put the deploy workflow on main. If main cannot be updated, it opens a pull request.",
     );
     expect(detail).not.toMatch(/HTTP|OAuth client type/);
     expect(changes(cli)).toEqual([]);
@@ -645,34 +660,45 @@ describe("the command", () => {
   };
   const secretNames = ["QLIK_TENANT_URL", "QLIK_OAUTH_CLIENT_ID", "QLIK_OAUTH_CLIENT_SECRET"];
 
-  it.skipIf(process.platform === "win32")("opens the pull request without another question or a local file", async () => {
-    await installGh(secretNames, `echo '{"html_url":"https://github.com/acme/reports/pull/1"}'`);
+  it.skipIf(process.platform === "win32")("commits and pushes the workflow without opening the secrets page", async () => {
+    await installGh(secretNames);
+    await allowPush();
     await addApps({});
     window.showWarningMessage.mockResolvedValueOnce("Update Workflow Only");
     window.showInformationMessage.mockResolvedValueOnce(undefined);
     const cli = tenantCli(connected);
     await setUpGitHubDeploy(session(cli), root, "1.2.3", async () => true, withAdmin);
     const detail = (window.showWarningMessage.mock.calls[0] as [string, { detail: string }])[1].detail;
-    expect(detail).toContain("Nothing deploys until you merge the pull request.");
-    expect(window.showWarningMessage).toHaveBeenCalledTimes(1);
-    expect(window.showInformationMessage).toHaveBeenCalledWith(
-      expect.stringContaining("Opened a pull request"),
-      "View Pull Request",
-      "View GitHub Secrets",
-    );
+    expect(detail).toContain("put the deploy workflow on main");
+    expect(window.showInformationMessage).toHaveBeenCalledWith("Workflow pushed to main.", "Open in GitHub");
     expect(changes(cli)).toEqual([]);
-    await expect(access(join(root, GITHUB_DEPLOY_WORKFLOW_PATH))).rejects.toThrow();
+    await access(join(root, GITHUB_DEPLOY_WORKFLOW_PATH));
+    expect(execFileSync("git", ["ls-tree", "-r", "--name-only", "main"], { cwd: join(root, "..", "remote.git"), encoding: "utf8" })).toContain(
+      GITHUB_DEPLOY_WORKFLOW_PATH,
+    );
+    const { env } = await import("vscode");
+    expect(vi.mocked(env.openExternal).mock.calls.map(([uri]) => String(uri)).join("\n")).not.toContain("settings/secrets");
   });
 
-  it.skipIf(process.platform === "win32")("writes the file when GitHub refuses the pull request", async () => {
+  it.skipIf(process.platform === "win32")("offers Fix GitHub Permission when the push is refused for the workflow scope", async () => {
     await installGh(secretNames);
+    await allowPush();
+    await writeFile(
+      join(root, "..", "remote.git", "hooks", "pre-receive"),
+      "#!/bin/sh\necho \"refusing to allow an OAuth App to create or update workflow without \\`workflow\\` scope\" >&2\nexit 1\n",
+      { mode: 0o755 },
+    );
     await addApps({});
-    window.showWarningMessage
-      .mockResolvedValueOnce("Update Workflow Only")
-      .mockResolvedValueOnce(undefined);
+    window.showWarningMessage.mockResolvedValueOnce("Update Workflow Only").mockResolvedValueOnce(undefined);
     await setUpGitHubDeploy(session(tenantCli(connected)), root, "1.2.3", async () => true, withAdmin);
-    await access(join(root, GITHUB_DEPLOY_WORKFLOW_PATH));
-    expect(window.showWarningMessage.mock.calls[1]![0]).toContain("Commit and push it");
+    const refusal = window.showWarningMessage.mock.calls.find(([message]) =>
+      String(message).includes("GitHub needs permission to update the deploy workflow"),
+    );
+    expect(refusal?.[0]).toBe(
+      "GitHub needs permission to update the deploy workflow. Allow it in the browser, then Hypersmith can push the file.",
+    );
+    expect(refusal).toContain("Fix GitHub Permission");
+    expect(JSON.stringify(window.showWarningMessage.mock.calls)).not.toContain("refusing to allow");
   });
 
   it("does nothing in the wrong tenant", async () => {
