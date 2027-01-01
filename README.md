@@ -28,7 +28,7 @@ macOS or Linux:
 curl -fsSL -o /tmp/hypersmith.vsix https://github.com/KarlRikardLarsson/qlik-forge/releases/latest/download/hypersmith.vsix && code --install-extension /tmp/hypersmith.vsix --force && code --list-extensions --show-versions | grep hypersmith
 ```
 
-The last line shows the installed version, for example `hypersmith.hypersmith@0.30.0`. It should match the newest version on the [releases page](https://github.com/KarlRikardLarsson/qlik-forge/releases). VS Code also reports success when it installs the version you already had, so check that line and not the success message.
+The last line shows the installed version, for example `hypersmith.hypersmith@0.31.0`. It should match the newest version on the [releases page](https://github.com/KarlRikardLarsson/qlik-forge/releases). VS Code also reports success when it installs the version you already had, so check that line and not the success message.
 
 Hypersmith checks for a new release once a day and shows an **Update** button. Run **Hypersmith: Check for Updates** to check now, or run the install command again. To turn the daily check off, set `hypersmith.updates.enabled` to `false`.
 
@@ -55,9 +55,9 @@ You need an API key of your own for your Qlik Cloud tenant. Hypersmith can insta
 
 1. Open a folder, preferably a git repository, and click the **Hypersmith** icon in the activity bar.
 2. Click **Get started**. If qlik-cli is missing, install it. Then enter the tenant URL. Hypersmith opens the tenant's API keys page. Generate a key, choose the longest expiry (at least 90 days), copy it, and choose **Use copied key**. See [Create a context](#create-a-context).
-3. Click **Download** on an app, edit the opened `measures.json`, then click **Safe Build**. You see your changes and confirm them before anything is sent.
+3. Click **Download** on an app, edit the opened `measures.json`, then click **Test in dev**. You see your changes and confirm them before anything is sent. When GitHub is connected, **Send for review** asks someone to publish the change.
 
-A tenant admin can set up GitHub deploy after the first download. GitHub deploys changed load scripts by default. Set `"deployScript": false` in `.hypersmith/manifest.json` to leave an app's script alone. See [Deploy with GitHub Actions](docs/deploy.md). To check data on pull requests, run **Set Up Data Checks**. If you changed the load script, right-click the app and choose **Push Load Script**, then **Reload App**. The **Get started with Hypersmith** walkthrough lists the same three steps.
+A tenant admin can set up GitHub deploy after the first download. GitHub deploys changed load scripts by default. Set `"deployScript": false` in `.hypersmith/manifest.json` to leave an app's script alone. See [Deploy with GitHub Actions](docs/deploy.md). To check data on pull requests, run **Set Up Data Checks**. If you changed the load script, right-click the app and choose **Update Load Script**, then **Reload App**. The **Get started with Hypersmith** walkthrough lists the same three steps.
 
 ### Create a context
 
@@ -66,7 +66,7 @@ A context is a connected Qlik Cloud tenant. qlik-cli stores it on your computer.
 | Command | What it does |
 | --- | --- |
 | **Connect Tenant** | Connects a tenant as yourself, with your API key. Client ID and Secret is the Advanced button on the URL box. |
-| **Create GitHub Integration** | Lets the open folder's GitHub repository deploy its apps when you merge to `main`. See [Deploy with GitHub Actions](docs/deploy.md). |
+| **Connect GitHub** | Lets the open folder's GitHub repository deploy its apps when a review is published. See [Deploy with GitHub Actions](docs/deploy.md). |
 | **Create Both** | Both in one go, with one API key, for a tenant admin |
 
 You work as **yourself**, so your sandboxes land in your own personal space, and Qlik Cloud shows your changes as yours. Everyone on the team connects with a key of their own.
@@ -78,7 +78,7 @@ After the tenant URL, Hypersmith opens `https://<tenant>/settings/api-keys`. Gen
 **GitHub** uses an OAuth client of its own, named `Hypersmith`. The tenant URL and client ID are repository variables; the client secret is a GitHub secret. A tenant admin sets it up once for each repository. If you are not an admin, Hypersmith copies a request for your admin, and you can paste the client ID and secret they send:
 
 1. Open the folder for this tenant's apps.
-2. Run **Create Both**, or **Create GitHub Integration** if you are connected already. It needs the [GitHub CLI](https://cli.github.com). It helps you sign in, and publishes the folder to a private repository if it is not on GitHub yet.
+2. Run **Create Both**, or **Connect GitHub** if you are connected already. It needs the [GitHub CLI](https://cli.github.com). It helps you sign in, and publishes the folder to a private repository if it is not on GitHub yet.
 3. Choose the spaces that GitHub deploys to, if no apps are downloaded yet. Otherwise the apps decide.
 4. Confirm the list of changes, and merge the pull request at the end.
 
@@ -94,8 +94,10 @@ Right-click an app in the list, or run a command from the Command Palette and pi
 | **Download App** | Writes the app to files. Stops if the files have changes that are not in git. |
 | **Download All Apps in Space**, **Update All Downloaded Apps** | The same for several apps. Skips an app with changes, and continues if one fails. |
 | **Compare with Cloud** | Lists what differs from the cloud app, and who changed it: you, or someone in the cloud |
-| **Safe Build** | Sends only the files you changed, after you confirm. Warns before it overwrites changes made in the cloud. |
-| **Push Load Script** | Replaces the app's load script, after you confirm |
+| **Test in dev** | Sends only the files you changed, after you confirm. Warns before it overwrites changes made in the cloud. |
+| **Send for review** | Saves the changed files and asks for a review, with a plain description of the measure and script changes |
+| **Approve & publish** | Publishes the open review |
+| **Update Load Script** | Replaces the app's load script, after you confirm |
 | **Test in Personal Sandbox** | Builds and reloads a personal copy named `[Sandbox] <App name>`. The real app is not touched. |
 | **Reload App** | Reloads the app. If it fails, **Show Log** opens the full script log. |
 | **Open Inspector** | A searchable overview of the script, sheets, fields, and master items |
@@ -103,17 +105,17 @@ Right-click an app in the list, or run a command from the Command Palette and pi
 | **Switch Tenant** | Switches to, adds, or removes a context. You can also click the tenant in the status bar. |
 | **Connect Tenant**, **Create Both** | See [Create a context](#create-a-context) |
 | **Set Up AI Agents** | See [AI agents](#ai-agents) |
-| **Create GitHub Integration** | See [Deploy with GitHub Actions](docs/deploy.md) |
+| **Connect GitHub** | See [Deploy with GitHub Actions](docs/deploy.md) |
 
 The view also lists **Automations**, and **Data Products** when the tenant has them. Download them with the button on each row.
 
-Apps marked **local** are downloaded to the open folder. Apps in managed spaces are published copies, so change the development app and publish it again.
+A downloaded app shows **Draft**, **In review**, **Published**, or **Failed**. Apps in managed spaces are published copies, so change the development app and publish it again.
 
 ### Safety
 
 - Each download records its tenant. If another tenant is active, Hypersmith asks before it changes anything.
 - Before it builds, Hypersmith checks that you can open the app, because qlik-cli otherwise creates an empty app.
-- Safe Build never sends the load script, variables, or connections, and never reloads the app.
+- Test in dev never sends the load script, variables, or connections, and never reloads the app.
 - Your private sheets stay out of the files. See [Private sheets](#private-sheets).
 - Passwords and tokens in downloaded JSON and YAML are blanked. Variables are not downloaded.
 - API keys and secrets are never shown or logged.
@@ -134,7 +136,7 @@ If two apps share a name, the second one downloaded is written to `apps/<App nam
 
 ### Private sheets
 
-A download leaves out sheets that are not public, and names them. They are then not in git, not in a Safe Build, and not in a deploy. To include one, publish it with **Publish Sheet** and download the app again.
+A download leaves out sheets that are not public, and names them. They are then not in git, not in Test in dev, and not in a deploy. To include one, publish it with **Publish Sheet** and download the app again.
 
 - A private sheet that is already in the files stays there, such as a new sheet that you built from a file. To take one out that an earlier version downloaded, delete its file and commit. The next downloads leave it out.
 - An app in your personal space keeps all its sheets.
@@ -210,7 +212,7 @@ Exit codes: `3` dirty git, `4` Access Denied, `5` stray app, `6` forbidden file,
 | `hypersmith.cliPath` | `qlik` | Path to qlik-cli, if it is not on `PATH` |
 | `hypersmith.unbuild.directory` | empty | Folder for downloads. Empty uses the open folder. |
 | `hypersmith.unbuild.requireCleanGit` | `true` | Stop a download that would replace changes that are not in git |
-| `hypersmith.build.publishSheets` | `false` | Make the sheets in a Safe Build public. Your other private sheets stay private. |
+| `hypersmith.build.publishSheets` | `false` | Make the sheets in Test in dev public. Your other private sheets stay private. |
 | `hypersmith.checks.enabled` | `true` | Show [app checks](#app-checks) in the Problems panel |
 | `hypersmith.updates.enabled` | `true` | Check for a new version once a day |
 
@@ -221,7 +223,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Design principles: [docs/design-principl
 ## Limitations
 
 - `qlik app unbuild` is experimental in qlik-cli, and leaves out bookmarks, media, and some personal content.
-- Safe Build updates objects, measures, and dimensions. Use Push Load Script for the script.
+- Test in dev updates objects, measures, and dimensions. Use Update Load Script for the script.
 - Connect Tenant needs an API key or an OAuth client. There is no sign-in through the browser.
 
 ## License
