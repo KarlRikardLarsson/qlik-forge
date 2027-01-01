@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.30.0
+
+- A folder stores its tenant in `.hypersmith/manifest.json` as `"tenant": { "url", "context" }`. The URL is the tenant and the context name is a local hint. A leftover `.hypersmith/tenant.json` is copied into the manifest once and deleted. The file never stores a key. The deploy workflow reads `tenant.url` and falls back to `QLIK_TENANT_URL`. ([#27](https://github.com/KarlRikardLarsson/qlik-forge/pull/27))
+- The `hypersmith` CLI walks up to the bound manifest and always passes that tenant's `--context` to qlik-cli. If the context is missing locally, it stops and says to open the folder in VS Code and run **Connect Tenant**. `hypersmith qlik` runs any other qlik-cli command with the same context. ([#28](https://github.com/KarlRikardLarsson/qlik-forge/pull/28))
+- **Set Up AI Agents** installs the tenant skill from one template and fills the bound URL from the manifest. Claude Code may run `hypersmith` and `qlik --context`. `qlik context use` is no longer pre-approved. ([#29](https://github.com/KarlRikardLarsson/qlik-forge/pull/29))
+
 ## 0.29.0
 
 - After a successful **Push Load Script**, offer **Create GitHub Integration**. Once a tenant is connected, that command stays in the Spaces & Apps menu even before the first build. ([#22](https://github.com/KarlRikardLarsson/qlik-forge/pull/22))

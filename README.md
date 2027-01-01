@@ -28,7 +28,7 @@ macOS or Linux:
 curl -fsSL -o /tmp/hypersmith.vsix https://github.com/KarlRikardLarsson/qlik-forge/releases/latest/download/hypersmith.vsix && code --install-extension /tmp/hypersmith.vsix --force && code --list-extensions --show-versions | grep hypersmith
 ```
 
-The last line shows the installed version, for example `hypersmith.hypersmith@0.29.0`. It should match the newest version on the [releases page](https://github.com/KarlRikardLarsson/qlik-forge/releases). VS Code also reports success when it installs the version you already had, so check that line and not the success message.
+The last line shows the installed version, for example `hypersmith.hypersmith@0.30.0`. It should match the newest version on the [releases page](https://github.com/KarlRikardLarsson/qlik-forge/releases). VS Code also reports success when it installs the version you already had, so check that line and not the success message.
 
 Hypersmith checks for a new release once a day and shows an **Update** button. Run **Hypersmith: Check for Updates** to check now, or run the install command again. To turn the daily check off, set `hypersmith.updates.enabled` to `false`.
 
