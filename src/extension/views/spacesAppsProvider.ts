@@ -2,9 +2,10 @@ import { join } from "node:path";
 import * as vscode from "vscode";
 import { listSpacesWithApps } from "../../core/catalog";
 import { PACKAGE_ROOT } from "../../core/packageRoot";
+import { appHasLocalChanges, readGitHubRepoName, type ChangeStatus } from "../../core/review/status";
 import type { QlikApp, QlikSpace } from "../../core/types";
 import type { AppProblems } from "../checks";
-import { downloadedApps } from "../paths";
+import { downloadedApps, localRoot } from "../paths";
 import type { Session } from "../session";
 
 const SPACE_ICONS_DIR = join(PACKAGE_ROOT, "media", "spaces");
@@ -61,6 +62,7 @@ export class AppItem extends vscode.TreeItem {
     downloaded: boolean,
     readonly problems?: AppProblems,
     duplicateName = false,
+    status: ChangeStatus = "Published",
   ) {
     super(app.name, vscode.TreeItemCollapsibleState.None);
     this.managed = isManaged(space);
@@ -74,7 +76,7 @@ export class AppItem extends vscode.TreeItem {
         ].filter(Boolean)
       : [];
     // Warnings show on the row only when there are no errors, so that the row stays short.
-    this.description = [duplicateName ? shortAppId(app.id) : "", downloaded ? "local" : "Download", found[0]]
+    this.description = [duplicateName ? shortAppId(app.id) : "", downloaded ? status : "Download", found[0]]
       .filter(Boolean)
       .join(" · ");
     if (!downloaded) {
@@ -89,7 +91,7 @@ export class AppItem extends vscode.TreeItem {
       app.id,
       app.description,
       this.managed ? "Published app. Change it in the development app, then publish again." : "",
-      downloaded ? "Downloaded to the open folder" : "",
+      downloaded ? status : "",
       found.length > 0
         ? `App checks found ${found.join(" and ")}. The Explorer shows files with errors in red.`
         : "",
@@ -100,7 +102,20 @@ export class AppItem extends vscode.TreeItem {
   }
 }
 
-type SpacesNode = SpaceItem | AppItem;
+export class ConnectionItem extends vscode.TreeItem {
+  constructor(
+    readonly kind: "qlik" | "github",
+    label: string,
+    button: string,
+  ) {
+    super(label, vscode.TreeItemCollapsibleState.None);
+    this.contextValue = kind === "qlik" ? "connectionQlik" : "connectionGitHub";
+    this.iconPath = new vscode.ThemeIcon(kind === "qlik" ? "cloud" : "github");
+    this.tooltip = `${label}\n${button}`;
+  }
+}
+
+type SpacesNode = ConnectionItem | SpaceItem | AppItem;
 
 export class SpacesAppsProvider implements vscode.TreeDataProvider<SpacesNode> {
   private readonly emitter = new vscode.EventEmitter<SpacesNode | undefined>();
@@ -148,27 +163,46 @@ export class SpacesAppsProvider implements vscode.TreeDataProvider<SpacesNode> {
       for (const app of element.apps) {
         names.set(app.name, (names.get(app.name) ?? 0) + 1);
       }
-      return element.apps.map((app) => {
+      const root = localRoot();
+      const rows: AppItem[] = [];
+      for (const app of element.apps) {
         const local = downloaded.get(app.id);
-        return new AppItem(
-          app,
-          element.space,
-          Boolean(local),
-          local && this.problems(local.srcDir),
-          (names.get(app.name) ?? 0) > 1,
+        const draft =
+          Boolean(local) &&
+          Boolean(root) &&
+          (await appHasLocalChanges(root!, [local!.srcDir, join(root!, "qlik cloud", `${app.name}.app.qvs`)]));
+        rows.push(
+          new AppItem(
+            app,
+            element.space,
+            Boolean(local),
+            local && this.problems(local.srcDir),
+            (names.get(app.name) ?? 0) > 1,
+            draft ? "Draft" : "Published",
+          ),
         );
-      });
+      }
+      return rows;
     }
-    if (element instanceof AppItem) {
+    if (element instanceof AppItem || element instanceof ConnectionItem) {
       return [];
     }
 
+    const connections = await this.connectionRows();
     if (this.groups) {
-      return this.groups;
+      return [...connections, ...this.groups];
     }
-    if (!(await this.session.isCliAvailable()) || this.session.contexts().length === 0) {
+    if (!(await this.session.isCliAvailable())) {
       await vscode.commands.executeCommand("setContext", "hypersmith.noSpaces", false);
       return [];
+    }
+    if (this.session.contexts().length === 0 && !this.session.folderBinding()) {
+      await vscode.commands.executeCommand("setContext", "hypersmith.noSpaces", false);
+      return [];
+    }
+    if (this.session.contexts().length === 0) {
+      await vscode.commands.executeCommand("setContext", "hypersmith.noSpaces", false);
+      return connections;
     }
 
     try {
@@ -179,11 +213,25 @@ export class SpacesAppsProvider implements vscode.TreeDataProvider<SpacesNode> {
         groups.length === 0,
       );
       this.groups = groups.map((group) => new SpaceItem(group, group.apps));
-      return this.groups;
+      return [...connections, ...this.groups];
     } catch (error) {
       this.session.showError(error);
       await vscode.commands.executeCommand("setContext", "hypersmith.noSpaces", true);
-      return [];
+      return connections;
     }
+  }
+
+  private async connectionRows(): Promise<ConnectionItem[]> {
+    const tenant = this.session.tenant();
+    const qlik = tenant
+      ? new ConnectionItem("qlik", `Qlik: ${tenant.name}`, "Switch")
+      : new ConnectionItem("qlik", "Qlik: Not connected", "Sign in");
+    const root = localRoot();
+    const repo = root ? await readGitHubRepoName(root) : undefined;
+    await vscode.commands.executeCommand("setContext", "hypersmith.githubConnected", Boolean(repo));
+    const github = repo
+      ? new ConnectionItem("github", `GitHub: ${repo}`, "Sign in")
+      : new ConnectionItem("github", "GitHub: Not connected", "Connect");
+    return [qlik, github];
   }
 }

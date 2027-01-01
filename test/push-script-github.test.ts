@@ -100,7 +100,7 @@ describe("Push Load Script and GitHub", () => {
     expect(state.get("hypersmith.hasBuilt")).toBe(true);
     expect(mocks.contexts).toContainEqual({ id: "hypersmith.hasBuilt", value: true });
     await vi.waitFor(() => {
-      expect(mocks.offers.some((message) => message.includes("GitHub deploy"))).toBe(true);
+      expect(mocks.offers.some((message) => message.includes("Connect GitHub"))).toBe(true);
     });
   });
 

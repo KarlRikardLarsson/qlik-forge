@@ -643,7 +643,7 @@ async function setup(t) {
   }
   await t.row("Stock").click();
   await t.notice(/Downloaded Stock/);
-  await t.command("Hypersmith: Create GitHub Integration");
+  await t.command("Hypersmith: Connect GitHub");
 
   // After the first download, GitHub setup can publish the folder.
   await dialog.waitFor();
@@ -706,7 +706,7 @@ async function setup(t) {
   await t.dialog(["GitHub is not ready yet", "The GitHub CLI is not signed in"], "Continue Without GitHub");
   await dialog.filter({ hasText: "but GitHub is not" }).waitFor();
   await t.shot("without-github");
-  await t.dialog(["127 is connected, but GitHub is not.", "Run Create GitHub Integration"], "OK");
+  await t.dialog(["127 is connected, but GitHub is not.", "Run Connect GitHub"], "OK");
 
   // Connect Tenant only connects. The folder already names the tenant, so it asks only for a key.
   await writeFile(join(t.sim, "contexts.json"), "[]");
@@ -770,7 +770,7 @@ async function connected(t) {
   await useTeamContext(t, tenant);
   await t.command("Hypersmith: Refresh");
   await t.page.getByText("Tenant: 127-team").waitFor();
-  await t.command("Hypersmith: Create GitHub Integration");
+  await t.command("Hypersmith: Connect GitHub");
   await list.getByText("Use demo").waitFor();
   await t.shot("not-an-admin");
   await t.pick("Use demo");
@@ -778,13 +778,13 @@ async function connected(t) {
   await t.page.getByText("Tenant: 127-team").waitFor();
 
   // The latest workflow needs no admin.
-  await t.command("Hypersmith: Create GitHub Integration");
+  await t.command("Hypersmith: Connect GitHub");
   await t.pick("Update Workflow Only");
   await waitFor("the workflow on main", async () => execFileSync("git", ["--git-dir", join(t.sim, "remote.git"), "ls-tree", "-r", "--name-only", "main"], { encoding: "utf8" }).includes(".github/workflows/qlik-deploy.yml"));
 
   // Without an admin login, paste the client ID and secret the admin sent.
   await writeFile(contexts, JSON.stringify(JSON.parse(await readFile(contexts, "utf8")).filter(({ name }) => name !== "demo")));
-  await t.command("Hypersmith: Create GitHub Integration");
+  await t.command("Hypersmith: Connect GitHub");
   await dialog.filter({ hasText: "Copied a request for your tenant admin" }).waitFor();
   await t.shot("paste-credentials");
   await t.dialog("Copied a request for your tenant admin", "Paste client ID and secret");
@@ -808,7 +808,7 @@ async function connected(t) {
   // The repository has the secrets of another tenant's client.
   await writeFile(join(t.sim, "github.json"), JSON.stringify({ ...(await github()), variables: { QLIK_OAUTH_SECRET_HINT: "elsewhere s1" } }));
   const before = [await changed(), await github()];
-  await t.command("Hypersmith: Create GitHub Integration");
+  await t.command("Hypersmith: Connect GitHub");
   await t.pick("Use 127");
   await dialog.waitFor();
   await t.shot("wrong-repository");
@@ -831,7 +831,7 @@ async function connected(t) {
   await t.shot("wrong-folder");
   await t.dialog(["This folder belongs to another tenant", new URL(tenant).host, "not from new.eu.qlikcloud.com"], "Cancel");
   await writeFile(contexts, JSON.stringify([{ name: "other", server: "https://other.eu.qlikcloud.com", current: true }]));
-  await t.command("Hypersmith: Create GitHub Integration");
+  await t.command("Hypersmith: Connect GitHub");
   await t.dialog("This folder belongs to another tenant", "Cancel");
   assert.ok(!existsSync(join(other, "clients.json")), "nothing was created in the other tenant");
   assert.deepEqual([(await changed()).filter((call) => !call.startsWith("app ")), await github()], before);
@@ -855,7 +855,7 @@ async function yourself(t) {
   await t.launch();
   await t.page.getByText("Tenant: 127-team").waitFor();
   await t.expand("Development");
-  await waitFor("the row to say local", async () => (await t.row("Stock").innerText()).includes("local"));
+  await waitFor("the row to say Draft or Published", async () => /Draft|Published/.test(await t.row("Stock").innerText()));
   const test = "Test in Personal Sandbox (Build & Reload)";
   const before = (await t.calls()).filter((call) => call.startsWith("app create")).length;
   await t.menu("Stock", test);
@@ -956,9 +956,9 @@ async function download(t) {
   await t.expand("Development");
   await t.time("download one app", async () => {
     await t.button("Stock", "Download App");
-    await t.notice(/Downloaded Stock\. Edit a measure, then Safe Build.*Left out 1 private sheet: My scratch\./);
+    await t.notice(/Downloaded Stock\. Edit a measure, then Test in dev.*Left out 1 private sheet: My scratch\./);
   });
-  await waitFor("the row to say local", async () => (await t.row("Stock").innerText()).includes("local"));
+  await waitFor("the row to say Draft or Published", async () => /Draft|Published/.test(await t.row("Stock").innerText()));
   await t.shot("downloaded");
   assert.ok(existsSync(t.path("apps/Stock/src/objects/sheet-1.json")));
   assert.ok(!existsSync(t.path("apps/Stock/src/objects/sheet-3.json")), "a private sheet stays out of the files");
@@ -990,17 +990,17 @@ async function build(t) {
   t.commit();
   await t.launch();
   await t.expand("Development");
-  await waitFor("the row to say local", async () => (await t.row("Sales").innerText()).includes("local"));
+  await waitFor("the row to say Draft or Published", async () => /Draft|Published/.test(await t.row("Sales").innerText()));
 
   await t.edit("apps/Sales/src/measures.json", "Sum(Amount)", "Sum(Amount) * 2");
   await t.page.waitForTimeout(1000);
-  await t.button("Sales", "Safe Build");
-  await t.dialog(["Safe Build Sales to demo?", "Revenue"], "Cancel");
+  await t.button("Sales", "Test in dev");
+  await t.dialog(["Test in dev Sales to demo?", "Revenue"], "Cancel");
   assert.ok(!(await t.calls()).some((call) => call.startsWith("app build")), "Cancel must not build");
-  await t.button("Sales", "Safe Build");
+  await t.button("Sales", "Test in dev");
   await t.time("build after the confirmation", async () => {
-    await t.dialog("Safe Build Sales to demo?", "Build");
-    await t.notice("Built Sales in demo");
+    await t.dialog("Test in dev Sales to demo?", "Build");
+    await t.notice("Tested Sales in demo");
   });
   assert.match(JSON.stringify(await t.cloud("app-sales")), /Sum\(Amount\) \* 2/);
   await t.shot("built");
@@ -1010,15 +1010,15 @@ async function build(t) {
   });
   await t.edit("apps/Sales/src/objects/sheet-1.json", "Sales overview", "Mine");
   await t.page.waitForTimeout(1000);
-  await t.button("Sales", "Safe Build");
+  await t.button("Sales", "Test in dev");
   await t.dialog("Changed in the cloud since your last download", "Cancel");
   assert.match(JSON.stringify(await t.cloud("app-sales")), /Theirs/);
 
   await t.edit("qlik cloud/Sales.app.qvs", "LOAD *", "LOAD Amount");
   await t.page.waitForTimeout(1000);
-  await t.menu("Sales", "Push Load Script");
-  await t.dialog("Push the load script to Sales in demo?", "Push");
-  await t.notice("Pushed the load script");
+  await t.menu("Sales", "Update Load Script");
+  await t.dialog("Send the load script to Sales in demo?", "Send");
+  await t.notice("Sent the load script");
   assert.match((await t.cloud("app-sales")).script, /LOAD Amount/);
 
   await t.command("Hypersmith: Compare with Cloud");
@@ -1029,7 +1029,7 @@ async function build(t) {
 
   // The folder belongs to demo, so another tenant gets a question first.
   await t.cli("contexts", "use", "other");
-  await t.button("Sales", "Safe Build");
+  await t.button("Sales", "Test in dev");
   await t.dialog(["This folder belongs to another tenant", DEMO], "Cancel");
   await t.shot("after-tenant-warning");
 }
@@ -1040,7 +1040,7 @@ async function sandbox(t) {
   t.commit();
   await t.launch();
   await t.expand("Development");
-  await waitFor("the row to say local", async () => (await t.row("Stock").innerText()).includes("local"));
+  await waitFor("the row to say Draft or Published", async () => /Draft|Published/.test(await t.row("Stock").innerText()));
   await t.menu("Stock", "Test in Personal Sandbox (Build & Reload)");
   await t.notice("Sandbox [Sandbox] Stock reloaded (SUCCEEDED)");
   await t.shot("sandbox");
@@ -1070,7 +1070,7 @@ async function sandbox(t) {
 
 /**
  * A new colleague: empty home, no qlik-cli, packaged vsix. Records how many
- * actions and prompts it takes to reach the first Safe Build, and which dead ends remain.
+ * actions and prompts it takes to reach the first Test in dev, and which dead ends remain.
  */
 async function firstRun(t) {
   const baseline = JSON.parse(await readFile(join(scripts, "../first-run-baseline.json"), "utf8"));
@@ -1189,13 +1189,13 @@ async function firstRun(t) {
   }
   step(true);
   await t.notice(/Downloaded Stock/);
-  await waitFor("the row to say local", async () => (await t.row("Stock").innerText()).includes("local"));
+  await waitFor("the row to say Draft or Published", async () => /Draft|Published/.test(await t.row("Stock").innerText()));
   const downloadToasts = t.page.locator(".notifications-toasts .notification-list-item");
   assert.ok((await downloadToasts.count()) <= 1, `after download expected at most 1 toast, saw ${await downloadToasts.count()}`);
   assert.equal(
-    await t.page.locator(".notifications-toasts").getByRole("button", { name: "Create GitHub Integration" }).count(),
+    await t.page.locator(".notifications-toasts").getByRole("button", { name: "Connect GitHub" }).count(),
     0,
-    "GitHub setup must wait until after the first Safe Build",
+    "GitHub setup must wait until after the first Test in dev",
   );
   await t.shot("downloaded");
 
@@ -1214,9 +1214,9 @@ async function firstRun(t) {
     await t.page.getByRole("tab", { name: /measures\.json/ }).waitFor();
   }
 
-  await t.button("Stock", "Safe Build");
-  t.step("probe Safe Build with no edits");
-  const noEdits = t.page.locator(".notifications-toasts .notification-list-item-message").filter({ hasText: "Nothing to build for Stock" });
+  await t.button("Stock", "Test in dev");
+  t.step("probe Test in dev with no edits");
+  const noEdits = t.page.locator(".notifications-toasts .notification-list-item-message").filter({ hasText: "Nothing to test for Stock" });
   const noEditsShown = await noEdits.first().waitFor({ timeout: 8_000 }).then(() => true, () => false);
   if (noEditsShown) {
     const openFiles = await t.page.getByRole("button", { name: "Open Files" }).count();
@@ -1225,7 +1225,7 @@ async function firstRun(t) {
     } else {
       await t.page.keyboard.press("Escape");
     }
-    t.step("Safe Build with no edits");
+    t.step("Test in dev with no edits");
     await t.shot("no-edits");
   } else if (await t.page.locator(".monaco-dialog-box").count()) {
     await t.page.locator(".monaco-dialog-box").getByRole("button", { name: "Cancel", exact: true }).click();
@@ -1234,17 +1234,17 @@ async function firstRun(t) {
   await t.edit(measures, "Sum(Amount)", "Sum(Amount) * 2");
   step(true);
   await t.page.waitForTimeout(1000);
-  await t.button("Stock", "Safe Build");
+  await t.button("Stock", "Test in dev");
   step(true);
   prompt(true);
   const buildDialog = t.page.locator(".monaco-dialog-box");
   await buildDialog.waitFor();
   const buildButtons = (await buildDialog.getByRole("button").allInnerTexts()).map((text) => text.trim()).filter(Boolean);
   const primary = buildButtons.at(-1);
-  assert.equal(primary, "Build", `Safe Build primary button must be Build, saw ${buildButtons.join(", ")}`);
-  await t.dialog("Safe Build Stock to demo?", "Build");
+  assert.equal(primary, "Build", `Test in dev primary button must be Build, saw ${buildButtons.join(", ")}`);
+  await t.dialog("Test in dev Stock to demo?", "Build");
   step(true);
-  await t.notice("Built Stock in demo");
+  await t.notice("Tested Stock in demo");
   metrics.msToFirstBuild = Date.now() - afterCliStarted;
   t.timings.msToFirstBuild = metrics.msToFirstBuild;
   await t.shot("built");

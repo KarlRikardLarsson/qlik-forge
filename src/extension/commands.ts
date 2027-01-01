@@ -38,6 +38,7 @@ import {
   type PushTarget,
 } from "./confirm";
 import { connectRepository, setUpGitHubDeploy } from "./deploySetup";
+import { gitHubAccessToken } from "./githubSession";
 import { withGitHub as withGitHubAccess } from "./gitHubAccess";
 import { InspectorPanel } from "./inspector/panel";
 import {
@@ -225,7 +226,7 @@ export function registerCommands(
     if (!isShown) {
       await vscode.window.showWarningMessage(`${name} is connected, but GitHub is not.`, {
         modal: true,
-        detail: `${connected}\n\nNothing deploys from GitHub yet. Run Create GitHub Integration when you want it.`,
+        detail: `${connected}\n\nNothing deploys from GitHub yet. Run Connect GitHub when you want it.`,
       });
     }
   };
@@ -331,7 +332,7 @@ export function registerCommands(
         inform(
           managed
             ? `Downloaded the published copy of ${app.name} to ${directory}. To change the app, edit the development app and publish it again.`
-            : [`Downloaded ${app.name}. Edit a measure, then Safe Build`, leftOut].filter(Boolean).join(". "),
+            : [`Downloaded ${app.name}. Edit a measure, then Test in dev`, leftOut].filter(Boolean).join(". "),
         );
       } catch (error) {
         if (!(error instanceof DirtyGitError)) {
@@ -364,10 +365,11 @@ export function registerCommands(
     }
     await context.globalState.update("hypersmith.offeredGitHub", true);
     const choice = await vscode.window.showInformationMessage(
-      "A tenant admin can let GitHub deploy this repository when you merge to main.",
-      "Create GitHub Integration",
+      "Connect GitHub so a reviewer can publish these changes.",
+      "Connect",
+      "Later",
     );
-    if (choice === "Create GitHub Integration") {
+    if (choice === "Connect") {
       await vscode.commands.executeCommand("hypersmith.generateGitHubDeployWorkflow");
     }
   };
@@ -419,6 +421,22 @@ export function registerCommands(
       }
     },
 
+    signInQlik: async () => {
+      await vscode.commands.executeCommand("hypersmith.connectTenant");
+    },
+    signInGitHub: async () => {
+      const token = await gitHubAccessToken(true);
+      if (!token) {
+        void vscode.window.showWarningMessage("Sign in to GitHub to send changes for review.");
+        return;
+      }
+      inform("Signed in to GitHub.");
+      await refreshAll();
+    },
+    connectGitHub: async () => {
+      await vscode.commands.executeCommand("hypersmith.generateGitHubDeployWorkflow");
+    },
+
     switchTenant: async () => {
       const choice = await pickTenant(session.contexts());
       if (!choice) {
@@ -441,7 +459,7 @@ export function registerCommands(
         return;
       }
       await revealFirstSpace?.();
-      inform("Click Download on an app, edit a measure, then Safe Build.");
+      inform("Click Download on an app, edit a measure, then Test in dev.");
     },
     openGetStarted: async () => {
       await vscode.commands.executeCommand(
@@ -543,7 +561,7 @@ export function registerCommands(
         const changed = files.filter(({ status }) => status === "created" || status === "updated");
         inform(
           changed.length > 0
-            ? `AI agents can now work in this repository. Commit ${changed.map((file) => file.path).join(", ")} to share this with colleagues.`
+            ? `AI agents can now work in this repository. Save ${changed.map((file) => file.path).join(", ")} to share this with colleagues.`
             : "The instructions for AI agents are already up to date.",
         );
       } catch (error) {
@@ -584,14 +602,14 @@ export function registerCommands(
       }
     },
     safeBuild: async (source?: AppSource) => {
-      const target = await pushTarget("Safe Build", source);
+      const target = await pushTarget("Test in dev", source);
       if (target && (await confirmTenant(target.app.id)) && (await confirmAndBuild(session, target))) {
         await markBuilt();
         void offerGitHubAfterBuild();
       }
     },
     pushScript: async (source?: AppSource) => {
-      const target = await pushTarget("Push Load Script", source);
+      const target = await pushTarget("Update Load Script", source);
       if (target && (await confirmTenant(target.app.id)) && (await confirmAndPushScript(session, target))) {
         await markBuilt();
         void offerGitHubAfterBuild();
