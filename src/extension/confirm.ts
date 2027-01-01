@@ -43,8 +43,8 @@ export async function confirmAndBuild(session: Session, target: PushTarget): Pro
     const openFiles = "Open Files";
     const message =
       comparison.changes.length > 0
-        ? `Nothing to build for ${app.name}. The only differences are ones Safe Build does not push. Use Compare with Cloud to see them, or Push Load Script for the script.`
-        : `Nothing to build for ${app.name}. Edit a file, then Safe Build.`;
+        ? `Nothing to test for ${app.name}. The only differences are ones Test in dev does not send. Use Compare with Cloud to see them, or Update Load Script for the script.`
+        : `Nothing to test for ${app.name}. Edit a file, then Test in dev.`;
     void vscode.window.showInformationMessage(message, openFiles).then(async (choice) => {
       if (choice !== openFiles) {
         return;
@@ -62,7 +62,7 @@ export async function confirmAndBuild(session: Session, target: PushTarget): Pro
   const overwritten = overwrittenBy(comparison.changes, files);
   const buildLabel = overwritten.length > 0 ? "Overwrite Cloud Changes" : "Build";
   const choice = await vscode.window.showWarningMessage(
-    `Safe Build ${app.name} to ${tenant}?`,
+    `Test in dev ${app.name} to ${tenant}?`,
     { modal: true, detail: buildSummary(comparison.changes, files, overwritten) },
     buildLabel,
     "Review Changes",
@@ -89,13 +89,13 @@ export async function confirmAndBuild(session: Session, target: PushTarget): Pro
       return false;
     }
   }
-  const built = await run(session, `Safe build: ${app.name}`, async () => {
+  const built = await run(session, `Test in dev: ${app.name}`, async () => {
     const result = await buildAndRecord(session.cli(), { ...request, files, publishSheets });
     const published =
       result.publishedSheetIds.length > 0
         ? ` Published ${result.publishedSheetIds.length} sheet(s).`
         : "";
-    void vscode.window.showInformationMessage(`Built ${app.name} in ${tenant}.${published}`);
+    void vscode.window.showInformationMessage(`Tested ${app.name} in ${tenant}.${published}`);
     return true;
   });
   return built === true;
@@ -104,7 +104,7 @@ export async function confirmAndBuild(session: Session, target: PushTarget): Pro
 export async function confirmAndPushScript(session: Session, target: PushTarget): Promise<boolean> {
   const { app, request } = target;
   if (vscode.workspace.textDocuments.some((doc) => doc.isDirty && doc.uri.fsPath === request.scriptPath)) {
-    session.showError(new Error("Save the load script before you push it."));
+    session.showError(new Error("Save the load script before you send it."));
     return false;
   }
   const tenant = await readTenantName(session);
@@ -120,12 +120,12 @@ export async function confirmAndPushScript(session: Session, target: PushTarget)
     void vscode.window.showInformationMessage(`The load script of ${app.name} already matches the cloud app.`);
     return false;
   }
-  const pushLabel = change.cloudChanged ? "Overwrite Cloud Script" : "Push";
+  const pushLabel = change.cloudChanged ? "Overwrite Cloud Script" : "Send";
   const warning = change.cloudChanged
     ? "The script in the cloud changed since your last download, and will be overwritten.\n\n"
     : "";
   const choice = await vscode.window.showWarningMessage(
-    `Push the load script to ${app.name} in ${tenant}?`,
+    `Send the load script to ${app.name} in ${tenant}?`,
     {
       modal: true,
       detail: `${warning}This replaces the whole script. The data does not change until the app reloads.`,
@@ -141,7 +141,7 @@ export async function confirmAndPushScript(session: Session, target: PushTarget)
   if (choice !== pushLabel || !(await isStillTenant(session, tenant))) {
     return false;
   }
-  const pushed = await run(session, `Push load script: ${app.name}`, async () => {
+  const pushed = await run(session, `Update load script: ${app.name}`, async () => {
     await pushScript(session.cli(), request);
     return true;
   });
@@ -149,7 +149,7 @@ export async function confirmAndPushScript(session: Session, target: PushTarget)
     return false;
   }
   const next = await vscode.window.showInformationMessage(
-    `Pushed the load script to ${app.name} in ${tenant}.`,
+    `Sent the load script to ${app.name} in ${tenant}.`,
     "Reload App",
   );
   if (next === "Reload App") {

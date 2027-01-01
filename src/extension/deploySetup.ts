@@ -80,7 +80,7 @@ export async function setUpGitHubDeploy(
     return;
   }
   await withAdmin(
-    "Create GitHub Integration",
+    "Connect GitHub",
     async (contextName) => {
       await connectRepository(session, root, forgeVersion, contextName);
     },
@@ -248,7 +248,7 @@ async function pickSpaces({ choices }: DeploySetupPlan): Promise<ClientSpace[] |
   const picked = await vscode.window.showQuickPick(
     choices.map((space) => ({ label: space.name, description: roleLabels(space), space })),
     {
-      title: "Create GitHub Integration",
+      title: "Connect GitHub",
       placeHolder: "Choose the spaces that GitHub deploys to. It cannot see any other.",
       canPickMany: true,
       ignoreFocusOut: true,
@@ -649,7 +649,7 @@ async function writeWorkflowByHand(
       },
     ],
     {
-      title: "Create GitHub Integration",
+      title: "Connect GitHub",
       placeHolder: "Choose how GitHub Actions should authenticate to Qlik Cloud",
       ignoreFocusOut: true,
     },

@@ -88,7 +88,7 @@
     "viewsWelcome": [
       {
         "view": "hypersmith.spacesApps",
-        "contents": "Connect a Qlik Cloud tenant, download an app, and Safe Build your changes.\n[Get started](command:hypersmith.getStarted)",
+        "contents": "Connect a Qlik Cloud tenant, download an app, and Test in dev your changes.\n[Get started](command:hypersmith.getStarted)",
         "when": "!hypersmith.cliMissing && hypersmith.noContexts"
       },
       {
@@ -158,6 +158,24 @@
         "icon": "$(add)"
       },
       {
+        "command": "hypersmith.signInQlik",
+        "title": "Sign in to Qlik",
+        "category": "Hypersmith",
+        "icon": "$(sign-in)"
+      },
+      {
+        "command": "hypersmith.signInGitHub",
+        "title": "Sign in to GitHub",
+        "category": "Hypersmith",
+        "icon": "$(github)"
+      },
+      {
+        "command": "hypersmith.connectGitHub",
+        "title": "Connect GitHub",
+        "category": "Hypersmith",
+        "icon": "$(github)"
+      },
+      {
         "command": "hypersmith.cleanUnbuild",
         "title": "Download App",
         "category": "Hypersmith",
@@ -182,7 +200,7 @@
       },
       {
         "command": "hypersmith.generateGitHubDeployWorkflow",
-        "title": "Create GitHub Integration",
+        "title": "Connect GitHub",
         "category": "Hypersmith",
         "icon": "$(github)"
       },
@@ -240,7 +258,7 @@
       },
       {
         "command": "hypersmith.safeBuild",
-        "title": "Safe Build",
+        "title": "Test in dev",
         "category": "Hypersmith",
         "icon": "$(cloud-upload)"
       },
@@ -252,7 +270,7 @@
       },
       {
         "command": "hypersmith.pushScript",
-        "title": "Push Load Script",
+        "title": "Update Load Script",
         "category": "Hypersmith",
         "icon": "$(cloud-upload)"
       },
@@ -421,6 +439,21 @@
           "group": "inline@3"
         },
         {
+          "command": "hypersmith.signInQlik",
+          "when": "view == hypersmith.spacesApps && viewItem == connectionQlik",
+          "group": "inline"
+        },
+        {
+          "command": "hypersmith.signInGitHub",
+          "when": "view == hypersmith.spacesApps && viewItem == connectionGitHub && hypersmith.githubConnected",
+          "group": "inline"
+        },
+        {
+          "command": "hypersmith.connectGitHub",
+          "when": "view == hypersmith.spacesApps && viewItem == connectionGitHub && !hypersmith.githubConnected",
+          "group": "inline"
+        },
+        {
           "command": "hypersmith.showInExplorer",
           "when": "view == hypersmith.spacesApps && viewItem =~ /^downloaded/",
           "group": "1_local@1"
@@ -544,7 +577,7 @@
       {
         "id": "hypersmith.getStarted",
         "title": "Get started with Hypersmith",
-        "description": "Connect a tenant, download an app, and Safe Build your first change.",
+        "description": "Connect a tenant, download an app, and Test in dev your first change.",
         "steps": [
           {
             "id": "hypersmith.getStarted.connect",
@@ -560,8 +593,8 @@
           },
           {
             "id": "hypersmith.getStarted.build",
-            "title": "Safe Build",
-            "description": "Edit a measure, then Safe Build and confirm. GitHub deploy and data checks can wait until after this first build.\n[Safe Build](command:hypersmith.safeBuild)\n[Set Up Data Checks](command:hypersmith.setUpDataChecks)",
+            "title": "Test in dev",
+            "description": "Edit a measure, then Test in dev and confirm. GitHub and data checks can wait until after this first test.\n[Test in dev](command:hypersmith.safeBuild)\n[Set Up Data Checks](command:hypersmith.setUpDataChecks)",
             "completionEvents": ["onCommand:hypersmith.safeBuild"]
           }
         ]
@@ -599,7 +632,7 @@
         "hypersmith.build.publishSheets": {
           "type": "boolean",
           "default": false,
-          "description": "After a successful Safe Build, make the sheets in it public, so that everyone in the space sees them. Your other private sheets stay private."
+          "description": "After a successful Test in dev, make the sheets in it public, so that everyone in the space sees them. Your other private sheets stay private."
         }
       }
     }

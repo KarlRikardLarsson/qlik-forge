@@ -68,9 +68,9 @@ it("tells apart two apps that share a name", () => {
 });
 
 it("shows the number of problems on the row", () => {
-  expect(row("shared", true).description).toBe("local");
-  expect(row("shared", true, 2, 3).description).toBe("local · 2 errors");
-  expect(row("shared", true, 0, 1).description).toBe("local · 1 warning");
+  expect(row("shared", true).description).toBe("Published");
+  expect(row("shared", true, 2, 3).description).toBe("Published · 2 errors");
+  expect(row("shared", true, 0, 1).description).toBe("Published · 1 warning");
   expect(commands(row("shared", true, 0, 1), true)).toEqual(["showProblems", "showInExplorer", "safeBuild"]);
 });
 

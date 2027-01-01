@@ -410,7 +410,7 @@ async function missingGitHubCredentials(gh: GitHubCli, repository: string): Prom
     return [
       ...requiredGitHubVariables("oauth").filter((name) => !stored.variableNames.includes(name)),
       ...requiredGitHubSecrets("oauth").filter((name) => !stored.secretNames.includes(name)),
-    ].map((name) => `GitHub is missing ${name}. Run Create GitHub Integration again.`);
+    ].map((name) => `GitHub is missing ${name}. Run Connect GitHub again.`);
   } catch (error) {
     return [`Could not check GitHub credentials: ${errorMessage(error)}`];
   }
