@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.31.0
+
+- Default actions say **Test in dev** and **Update Load Script**. The Spaces & Apps list starts with the Qlik and GitHub connection rows, and a downloaded app shows Draft, In review, Published, or Failed. After the first successful test, **Connect GitHub** is offered once. ([#32](https://github.com/KarlRikardLarsson/qlik-forge/pull/32))
+- **Send for review** saves the changed files and opens a review with a plain description. **Approve & publish** publishes that review. Sign-in uses the VS Code GitHub session, with an existing GitHub login as the fallback. `hypersmith review` and `hypersmith status` do the same from the command line. ([#33](https://github.com/KarlRikardLarsson/qlik-forge/pull/33))
+
 ## 0.30.0
 
 - A folder stores its tenant in `.hypersmith/manifest.json` as `"tenant": { "url", "context" }`. The URL is the tenant and the context name is a local hint. A leftover `.hypersmith/tenant.json` is copied into the manifest once and deleted. The file never stores a key. The deploy workflow reads `tenant.url` and falls back to `QLIK_TENANT_URL`. ([#27](https://github.com/KarlRikardLarsson/qlik-forge/pull/27))
