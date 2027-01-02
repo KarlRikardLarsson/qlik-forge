@@ -55,7 +55,7 @@ export async function seed(dir, { extraSpaces = 12 } = {}) {
     { id: "app-sales", name: "Sales", spaceId: "s-dev" },
     { id: "app-stock", name: "Stock", spaceId: "s-dev" },
     { id: "app-sales-2", name: "Sales", spaceId: "s-dev" },
-    { id: "app-sales-prod", name: "Sales Published", spaceId: "s-prod" },
+    { id: "app-sales-prod", name: "Sales Published", spaceId: "s-prod", originAppId: "app-sales" },
     { id: "app-mine", name: "My Draft" },
     ...extra.map((space) => ({ id: `app-${space.id}`, name: `Report ${space.id}`, spaceId: space.id })),
   ];

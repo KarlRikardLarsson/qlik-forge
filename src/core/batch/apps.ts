@@ -3,6 +3,7 @@ import { DirtyGitError, errorMessage } from "../errors";
 import { discoverDownloadedApps, resolveAppPaths, type AppPaths } from "../layout/manifest";
 import { relativeWorkspacePath } from "../layout/paths";
 import { mapParallel } from "../parallel";
+import { describePublishedCopies, recordPublishedCopies } from "../publishedCopies";
 import type {
   BatchItemResult,
   BatchSummary,
@@ -82,6 +83,12 @@ export async function downloadAppBatch(
     }
     summary[result.status].push(result);
   }
+  // A skipped app keeps its files, but where it is published can still be filled in.
+  summary.publishedCopies = await recordPublishedCopies(
+    cli,
+    options.workspaceRoot,
+    [...summary.succeeded, ...summary.skipped].flatMap(({ id }) => id ?? []),
+  );
   return summary;
 }
 
@@ -156,6 +163,9 @@ export function formatBatchSummary(title: string, summary: BatchSummary): string
   }
   for (const item of summary.failed) {
     lines.push(`failed ${item.name}: ${item.reason ?? "failed"}`);
+  }
+  if (summary.publishedCopies) {
+    lines.push(...describePublishedCopies(summary.publishedCopies));
   }
   return lines.join("\n");
 }

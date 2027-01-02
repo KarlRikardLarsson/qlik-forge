@@ -102,6 +102,15 @@ export interface BatchSummary {
   succeeded: BatchItemResult[];
   skipped: BatchItemResult[];
   failed: BatchItemResult[];
+  /** For downloaded apps. */
+  publishedCopies?: PublishedCopiesReport;
+}
+
+export interface PublishedCopiesReport {
+  /** The apps whose published copy is now in the manifest, each with its space. */
+  saved: string[];
+  /** Apps with several copies, or why the lookup failed. */
+  warnings: string[];
 }
 
 export interface ReloadRecord {

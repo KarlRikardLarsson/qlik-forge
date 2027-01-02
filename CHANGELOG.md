@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Download App**, downloading a whole space, and **Update All Downloaded Apps** find where each app is published, and save it as `publishedAppId` and `targetSpaceId` in `.hypersmith/manifest.json`. They keep values that are already there, and do not turn on `autoPublish`. An app with several published copies gets a message that lists them, and none is chosen.
+
 ## 0.31.0
 
 - Default actions say **Test in dev** and **Update Load Script**. The Spaces & Apps list starts with the Qlik and GitHub connection rows, and a downloaded app shows Draft, In review, Published, or Failed. After the first successful test, **Connect GitHub** is offered once. ([#32](https://github.com/KarlRikardLarsson/qlik-forge/pull/32))

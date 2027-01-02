@@ -27,6 +27,7 @@ import { downloadAllDataProducts, downloadDataProduct } from "../core/dataProduc
 import { DataProductsUnlicensedError, InvalidJsonError } from "../core/errors";
 import { inspectUnbuiltApp } from "../core/inspect/reader";
 import { resolveDownloadPaths } from "../core/layout/manifest";
+import { recordPublishedCopies } from "../core/publishedCopies";
 import { findWorkspaceRoot, toPosixPath } from "../core/layout/paths";
 import type { BatchSummary, CliExecutor } from "../core/types";
 import { resolveSandboxApp, testInPersonalSandbox } from "../core/sandbox/personal";
@@ -219,10 +220,12 @@ async function runUnbuild({ parsed, cli, git, workspaceRoot }: Context): Promise
     },
     git,
   );
+  const publishedCopies = await recordPublishedCopies(cli, workspaceRoot, [app.id]);
   return {
     data: {
       appId: app.id,
       appName: app.name,
+      publishedCopies,
       directory: result.directory,
       scriptPath: result.scriptPath,
       staleObjectsRemoved: result.staleObjectsRemoved,

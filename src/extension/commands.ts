@@ -20,6 +20,7 @@ import { CliNotFoundError, DirtyGitError } from "../core/errors";
 import { readGitHubRepository } from "../core/gitops/github";
 import { resolveDownloadPaths } from "../core/layout/manifest";
 import { PACKAGE_ROOT } from "../core/packageRoot";
+import { describePublishedCopies, recordPublishedCopies } from "../core/publishedCopies";
 import { initVerifyConfig } from "../core/verify/init";
 import { verifyConfigFile } from "../core/verify/config";
 import { testInPersonalSandbox } from "../core/sandbox/personal";
@@ -327,6 +328,8 @@ export function registerCommands(
         if (leftOut) {
           session.log(leftOut);
         }
+        const publishedCopies = await recordPublishedCopies(session.cli(), root, [app.id]);
+        describePublishedCopies(publishedCopies).forEach((line) => session.log(line));
         const measuresFile = join(directory, "measures.json");
         if (!managed && (await fileExists(measuresFile))) {
           await vscode.window.showTextDocument(vscode.Uri.file(measuresFile));
@@ -334,7 +337,7 @@ export function registerCommands(
         inform(
           managed
             ? `Downloaded the published copy of ${app.name} to ${directory}. To change the app, edit the development app and publish it again.`
-            : [`Downloaded ${app.name}. Edit a measure, then Test in dev`, leftOut].filter(Boolean).join(". "),
+            : [`Downloaded ${app.name}. Edit a measure, then Test in dev`, leftOut, ...publishedCopies.warnings].filter(Boolean).join(". "),
         );
       } catch (error) {
         if (!(error instanceof DirtyGitError)) {

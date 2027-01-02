@@ -95,6 +95,7 @@ Publishing to a managed space is opt-in and runs only after a successful Safe Bu
 - If `autoPublish` is `true` and neither `publishedAppId` nor `targetSpaceId` is set, the deploy step fails and names the missing manifest fields.
 - `defaults.deployScript` defaults to `true`. A missing `deployScript` key deploys the script. Set `"deployScript": false` on an app, or in `defaults`, to opt out.
 - Load scripts deploy by default. The workflow runs `qlik app script set` for changed files under `qlik cloud/`. Git wins, and the deploy does not stop when the cloud script changed. If the script in Qlik differs from the last deployed version, the run adds a warning and a job-summary line that the cloud edit was overwritten. An app opted out with `deployScript: false` is skipped with a warning that names the app. It does not reload the app.
+- Every download looks up where the app is published, and fills in `publishedAppId` and `targetSpaceId` when they are empty. It does not change `autoPublish`. If the app has several published copies, it lists them and saves none, so set `publishedAppId` to the one to update. If `targetSpaceId` is set, only copies in that space count. Your login must be able to see the managed space.
 - Clean Unbuild and Update All Apps preserve existing `defaults`, `autoPublish`, `deployScript`, `publishedAppId`, `targetSpaceId`, `sandboxAppId`, and `sandboxAppName` values.
 
 ## Opt-in PR sandbox data verification

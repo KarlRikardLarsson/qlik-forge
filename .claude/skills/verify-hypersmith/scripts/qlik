@@ -138,6 +138,13 @@ function run() {
     return print(copy);
   }
   if (starts("license overview")) return print({ product: "Qlik Cloud Analytics Premium" });
+  if (starts("item ls") && flag("--resourceType") === "app") {
+    return print(
+      apps.map(({ id, name, spaceId, originAppId }) => ({
+        id: `item-${id}`, resourceId: id, name, spaceId, resourceType: "app", resourceAttributes: { id, originAppId },
+      })),
+    );
+  }
   if (starts("item ls")) return print({ data: [{ resourceId: "dp-1", name: "Sales Data", resourceType: "dataproduct" }] });
   if (starts("raw get data-governance") || starts("data-governance data-product ls")) return fail("404 not found");
   if (starts("data-governance data-product get")) {
