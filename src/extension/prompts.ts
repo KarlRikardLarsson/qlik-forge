@@ -49,7 +49,13 @@ export async function runBatch(
   if (summary) {
     const message = formatBatchSummary(title, summary);
     session.log(message);
-    void vscode.window.showInformationMessage(message.split("\n")[0]);
+    const [headline] = message.split("\n");
+    const warnings = summary.publishedCopies?.warnings ?? [];
+    if (warnings.length > 0) {
+      void vscode.window.showWarningMessage([headline, ...warnings].join(". "));
+    } else {
+      void vscode.window.showInformationMessage(headline);
+    }
   }
 }
 

@@ -402,6 +402,11 @@ export function licenseSettingsArgs(): string[] {
   return ["license", "settings", "ls", "--json"];
 }
 
+/** Unlike `qlik app ls`, documented to say which app a published copy came from. */
+export function appItemListArgs(): string[] {
+  return ["item", "ls", "--resourceType", "app", "--json", "--limit", LIST_LIMIT];
+}
+
 export function dataProductItemListArgs(): string[] {
   return ["item", "ls", "--resourceType", "dataproduct", "--json", "--limit", LIST_LIMIT];
 }

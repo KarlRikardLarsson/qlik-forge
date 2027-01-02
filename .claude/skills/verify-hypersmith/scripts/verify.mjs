@@ -447,6 +447,8 @@ async function cli(t) {
   assert.ok(manifest.apps.every((app) => app.tenant === DEMO));
   const first = manifest.apps.find((app) => app.srcPath === "apps/Sales/src");
   assert.equal(first.appId, "app-sales", "the first app keeps the plain folder name");
+  assert.deepEqual([first.publishedAppId, first.targetSpaceId, first.autoPublish], ["app-sales-prod", "s-prod", undefined]);
+  assert.ok(manifest.apps.every((app) => app === first || !app.publishedAppId), "only the published app gets a published copy");
   for (const gone of ["script.qvs", "variables.json"]) {
     assert.ok(!existsSync(t.path(`apps/Sales/src/${gone}`)), `${gone} must not stay in src`);
   }
