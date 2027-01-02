@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- **Download App**, downloading a whole space, and **Update All Downloaded Apps** find where each app is published, and save it as `publishedAppId` and `targetSpaceId` in `.hypersmith/manifest.json`. They keep values that are already there, and do not turn on `autoPublish`. An app with several published copies gets a message that lists them, and none is chosen.
+## 0.32.0
+
+- **Download App**, downloading a whole space, and **Update All Downloaded Apps** find where each app is published, and save it as `publishedAppId` and `targetSpaceId` in `.hypersmith/manifest.json`. They keep values that are already there, and do not turn on `autoPublish`. An app with several published copies gets a message that lists them, and none is chosen. ([#35](https://github.com/KarlRikardLarsson/qlik-forge/pull/35))
 
 ## 0.31.0
 

@@ -2,7 +2,7 @@
   "name": "hypersmith",
   "displayName": "Hypersmith",
   "description": "A modern, git- and AI-agent-friendly VS Code / Cursor extension that wraps qlik-cli for unbuild, safe build, reload, automations, data products, and app inspection.",
-  "version": "0.31.0",
+  "version": "0.32.0",
   "publisher": "hypersmith",
   "icon": "media/icon.png",
   "license": "MIT",
